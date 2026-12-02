@@ -141,6 +141,14 @@ python serve.py --open        # 或: python -m orpheus_core.cli serve --open
 # → http://127.0.0.1:8000 同时提供 API (/api) 和 UI (/)
 ```
 
+**组件生成与构建是两步，但首次安装不需要手动生成。** 内置组件的 `generated/` 源码已随仓库提交，第 2 步只校验这些文件并编译，不会重写它们。修改使用 `interfaces` 的源码组件配置或生成器后，如果构建提示「生成器输出已变化」或「组件配置已变化或尚未生成」，在仓库根目录用同一个 Python 环境重新生成报错的组件，再重跑第 2 步。例如：
+
+```powershell
+python .\scripts\generate_component.py .\components\orpheus\builtin\bulk_relay\component.yaml
+```
+
+把示例中的 `component.yaml` 路径换成实际报错的组件。维护内置组件时，请把更新后的 `generated/` 一并提交。
+
 PyCharm 调试：直接对根目录 `serve.py` 右键 Debug 即可，断点可命中 `orpheus_core/orpheus_core/server/` 内所有路由与编译代码。
 
 前端开发调试时改用热更新模式：`cd ui && npm start`（:3000，自动代理到 :8000 的 API）。
