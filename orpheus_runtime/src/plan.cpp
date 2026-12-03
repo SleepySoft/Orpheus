@@ -79,11 +79,15 @@ Plan Plan::load_from_file(const std::string& path) {
     }
 
     auto node_configs = j.value("node_configs", json::object());
+    const auto implementations = j.value("implementations", json::object());
     for (auto it = node_configs.begin(); it != node_configs.end(); ++it) {
         try {
         NodeConfig cfg;
         cfg.id = it.key();
         cfg.component = it.value().value("component", "");
+        if (j.contains("backend") && j["backend"] == "dynamic" && implementations.contains(cfg.component)) {
+            cfg.library_path = implementations[cfg.component].value("artifact", "");
+        }
         cfg.version = it.value().value("version", "");
         cfg.task = it.value().value("task", "default");
         cfg.output_drive_ports = it.value().value(

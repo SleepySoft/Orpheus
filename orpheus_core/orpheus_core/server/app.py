@@ -35,7 +35,7 @@ from orpheus_core.bridge import (
     local_pipe_address,
 )
 from orpheus_core.builder import BuildError, ComponentBuilder, run_cmake_with_msvc_env
-from orpheus_core.compiler import CompileError, ExecutionPlan, GraphCompiler
+from orpheus_core.compiler import Backend, CompileError, ExecutionPlan, GraphCompiler
 from orpheus_core.distill_topology import build_topology
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.lesson import evaluate_lesson
@@ -264,7 +264,8 @@ def create_app(project_root: Path, *,
 
     # ------------------------------------------------------------- helpers
 
-    def compile_record(rec: ProjectRecord, target: str | None = None) -> tuple[ExecutionPlan, Path]:
+    def compile_record(rec: ProjectRecord, target: str | None = None, *,
+                       backend: Backend | None = None) -> tuple[ExecutionPlan, Path]:
         """Flatten subcomponents, compile to a plan, and write plan.json.
 
         target：目标平台覆盖（None=工程 target 字段/auto）。平台解析（alter 组
@@ -272,7 +273,7 @@ def create_app(project_root: Path, *,
         try:
             project_registry = rec.project.registry or registry
             flat = flatten_project(rec.project)
-            plan = GraphCompiler(project_registry).compile(flat, target=target)
+            plan = GraphCompiler(project_registry).compile(flat, target=target, backend=backend)
         except CompileError as exc:
             raise HTTPException(status_code=400, detail=f"compile error: {exc}") from exc
         plan_path = rec.path.with_suffix(".plan.json")
@@ -319,7 +320,7 @@ def create_app(project_root: Path, *,
         （host_win.c，生成即可在 PC 直连声卡运行）；含 embed_in/embed_out（dsp
         平台）→ 文件时钟骨架 + platform_io.c 适配模板。平台不可达/断链由
         resolve 在编译期报错，此处不再另行拦截设备组件。"""
-        plan, _ = compile_record(rec)
+        plan, _ = compile_record(rec, backend="generated")
         gen_dir = rec.directory / "generated"
         CodeGenerator(rec.project.registry or registry, root).generate(plan, gen_dir)
         return plan, gen_dir
@@ -333,12 +334,13 @@ def create_app(project_root: Path, *,
             raise HTTPException(status_code=500, detail=f"cmake configure error: {exc}") from exc
         state["cmake_configured"] = True
 
-    def ensure_components_built(rec: ProjectRecord, flat) -> list[str]:
-        """Build every atomic component referenced by the flattened graph."""
+    def ensure_components_built(rec: ProjectRecord, plan: ExecutionPlan) -> list[str]:
+        """Only build source targets selected for this run."""
         built: list[str] = []
         project_registry = rec.project.registry or registry
         project_builder = ComponentBuilder(root, root / "build", project_registry)
-        component_ids = {n.component for n in flat.graph.nodes.values()}
+        component_ids = [cid for cid, implementation in plan.implementations.items()
+                         if implementation["kind"] == "source"]
         missing = [cid for cid in component_ids if project_builder.find_library(cid) is None]
         if missing:
             try:
@@ -821,12 +823,12 @@ def create_app(project_root: Path, *,
         return collect_todos(rec.project, include_done=include_done)
 
     @app.post("/api/projects/{name:project_name}/compile")
-    def compile_project(name: str) -> dict[str, Any]:
+    def compile_project(name: str, backend: Backend | None = None) -> dict[str, Any]:
         try:
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        plan, plan_path = compile_record(rec)
+        plan, plan_path = compile_record(rec, backend=backend)
         return {
             "status": "ok",
             "plan_path": str(plan_path),
@@ -871,11 +873,12 @@ def create_app(project_root: Path, *,
         active_flat, _ = GraphCompiler(rec.project.registry or registry).prepare_debug_project(flat)
         has_device = any(n.component in DEVICE_COMPONENTS for n in active_flat.graph.nodes.values())
 
-        built = ensure_components_built(rec, active_flat)
         # 动态路径只在 PC 上运行：含设备组件时锁定 win 解析（即使工程 target=dsp，
         # alter 组也会在 win 下激活 device_in/out，保证「▶ 运行」语义直观）
-        plan, plan_path = compile_record(rec, target="win" if has_device else None)
+        plan, plan_path = compile_record(rec, target="win" if has_device else None, backend="dynamic")
         require_single_source_host(plan)
+        built = ensure_components_built(rec, plan)
+        has_device = any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values())
 
         if has_device:
             suffix = ".exe" if sys.platform == "win32" else ""
@@ -1154,9 +1157,9 @@ def create_app(project_root: Path, *,
                 status_code=400,
                 detail=f"未知目标: {target}（可选 local / serial / tcp / pipe）",
             )
-        ensure_components_built(rec, flattened_project(rec))
-        plan, plan_path = compile_record(rec)
+        plan, plan_path = compile_record(rec, backend="dynamic")
         require_single_source_host(plan)
+        ensure_components_built(rec, plan)
         suffix = ".exe" if sys.platform == "win32" else ""
         rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
         try:

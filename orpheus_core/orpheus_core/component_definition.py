@@ -456,8 +456,8 @@ def _validate(raw):
         if not isinstance(item, dict):
             _fail("接口声明必须是映射", loc)
         kind = item.get("type")
-        port = kind in {"audio", "control", "bulk", "debug", "trigger"}
-        if kind not in {"audio", "control", "bulk", "debug", "trigger", "float", "int", "bool", "string"}:
+        port = kind in _DATA_PORT_TYPES
+        if not port and kind not in _PARAMETER_TYPES:
             _fail("未知接口类型", loc + ".type")
         if set(item) - (_PORT if port else _PARAM):
             _fail("存在不适用于此接口类型的字段", loc)
@@ -792,6 +792,56 @@ def _validate(raw):
         [{"id": key, **item} for key, item in interfaces.items() if "direction" in item],
         [{"id": key, **item} for key, item in interfaces.items() if "direction" not in item],
         component_bulk_resources(interfaces), location="interfaces")
+
+
+_DATA_PORT_TYPES = ("audio", "control", "bulk", "debug", "trigger")
+_PARAMETER_TYPES = ("float", "int", "bool", "string")
+
+
+def composite_interface_members(manifest: dict) -> tuple[list[dict], list[dict]]:
+    """Translate mapped interfaces to the same port/parameter view as native components."""
+    if "interfaces" not in manifest:
+        return manifest.get("ports", []) or [], manifest.get("parameters", []) or []
+    if "ports" in manifest or "parameters" in manifest:
+        _fail("复合组件不能混用 interfaces 和 ports/parameters", "interfaces")
+    interfaces = manifest["interfaces"]
+    if not isinstance(interfaces, dict):
+        _fail("接口声明必须是映射", "interfaces")
+    ports, parameters = [], []
+    for key, value in interfaces.items():
+        loc = f"interfaces.{key}"
+        _identifier(key, loc)
+        if not isinstance(value, dict) or "id" in value:
+            _fail("接口必须是映射且名称由键声明", loc)
+        _string(value.get("maps_to"), loc + ".maps_to", True)
+        item = {"id": key, **value}
+        if item.get("type") in _DATA_PORT_TYPES or (
+                "type" not in item and "direction" in item):
+            if item.get("direction") not in ("input", "output"):
+                _fail("数据端口必须声明 input/output 方向", loc)
+            if "process" in item and (item["direction"] != "input" or type(item["process"]) is not bool):
+                _fail("process 必须是输入端口上的布尔值", loc + ".process")
+            if "drive_port_no" in item and (item["direction"] != "output"
+                    or type(item["drive_port_no"]) is not int or not 1 <= item["drive_port_no"] <= 4294967294):
+                _fail("驱动编号必须用于输出且在 1..UINT32_MAX-1", loc + ".drive_port_no")
+            if "process" in item:
+                item.setdefault("propagate_drive", item["process"])
+            ports.append(item)
+        elif item.get("type") in _PARAMETER_TYPES:
+            item.setdefault("direction", "input")
+            parameters.append(item)
+        else:
+            _fail("未知接口类型", loc + ".type")
+    return ports, parameters
+
+
+def normalize_composite_manifest(manifest: dict) -> dict:
+    from orpheus_core import schemas
+
+    ports, parameters = composite_interface_members(manifest)
+    normalized = {**manifest, "ports": ports, "parameters": parameters}
+    schemas.validate(normalized, schemas.load_component_manifest_schema())
+    return normalized
 
 
 def load_component_definition(path: Path) -> dict:

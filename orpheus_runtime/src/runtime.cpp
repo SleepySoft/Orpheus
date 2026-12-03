@@ -114,6 +114,9 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         std::string lib_path = abs_component_dir + "/lib" + lib_name + ".so";
 #endif
 
+        if (!cfg.library_path.empty()) {
+            lib_path = cfg.library_path;
+        }
         const OrpheusComponentInterface* iface = loader_.load(lib_path);
         if (!iface) {
             std::cerr << "[Runtime] failed to load " << lib_path << std::endl;

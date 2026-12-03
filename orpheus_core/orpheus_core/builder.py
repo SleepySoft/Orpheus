@@ -189,7 +189,8 @@ class ComponentBuilder:
         info = self.registry.get(component_id)
         if info is None:
             raise BuildError(f"component not in registry: {component_id}")
-        if "interfaces" in info.manifest and not info.manifest.get("execution", {}).get("none"):
+        if (info.package_type == "source" and "interfaces" in info.manifest
+                and not info.manifest.get("execution", {}).get("none")):
             from orpheus_core.component_codegen import check_generated
             from orpheus_core.component_definition import ComponentDefinitionError
             try:
@@ -197,11 +198,12 @@ class ComponentBuilder:
             except ComponentDefinitionError as exc:
                 raise BuildError(f"组件生成物不可用：{info.id}：{exc}") from exc
         if info.package_type == "binary":
-            # Binary package: verify artifact exists
-            artifact = self._resolve_binary_artifact(info)
-            if artifact is None or not artifact.exists():
-                raise BuildError(f"binary artifact missing for {component_id}")
-            return artifact
+            from orpheus_core.resolve import ResolutionError, select_binary
+
+            try:
+                return select_binary(info, "win", "dynamic")
+            except ResolutionError as exc:
+                raise BuildError(str(exc)) from exc
 
         target = self._cmake_target_name(component_id)
         args = ["cmake", "--build", str(self.build_dir), "--target", target]
@@ -213,12 +215,3 @@ class ComponentBuilder:
         if lib_path is None:
             raise BuildError(f"library not found after building {component_id}")
         return lib_path
-
-    def _resolve_binary_artifact(self, info: ComponentInfo) -> Path | None:
-        binaries = info.manifest.get("binaries", [])
-        # 简化：取第一个存在的 artifact
-        for b in binaries:
-            p = info.root_dir / b["artifact"]
-            if p.exists():
-                return p
-        return None

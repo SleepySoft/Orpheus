@@ -9,7 +9,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from orpheus_core.compiler import ExecutionPlan
+from orpheus_core.compiler import CompileError, ExecutionPlan
 from orpheus_core.parameter_catalog import ID_SLOT_MODULE, id_value
 from orpheus_core.project import Project
 from orpheus_core.registry import Registry
@@ -46,6 +46,8 @@ class CodeGenerator:
                 target = self._component_target_name(component_id)
                 return [f'{target}/{str(header).replace(chr(92), "/")}' for header in headers]
             return [str(header).replace("\\", "/").removeprefix("include/") for header in headers]
+        if info is not None and info.package_type == "binary":
+            return []
         return [f'orpheus_{component_id.replace("orpheus.builtin.", "")}.h']
 
     def _sanitized_node_id(self, node_id: str) -> str:
@@ -182,9 +184,14 @@ class CodeGenerator:
 
     def generate(self, plan: ExecutionPlan, output_dir: Path) -> None:
         from orpheus_core.component_codegen import check_generated
-        for component_id in {cfg["component"] for cfg in plan.node_configs.values()}:
+        from orpheus_core.resolve import resolve_implementations
+
+        node_components = {node: cfg["component"] for node, cfg in plan.node_configs.items()}
+        implementations = plan.implementations if plan.backend == "generated" else resolve_implementations(
+            self.registry, node_components, plan.target, "generated")
+        for component_id, implementation in implementations.items():
             info = self.registry.get(component_id)
-            if info is not None and "interfaces" in info.manifest:
+            if implementation["kind"] == "source" and info is not None and "interfaces" in info.manifest:
                 check_generated(info.manifest_path)
         output_dir = Path(output_dir)
         output_dir.mkdir(parents=True, exist_ok=True)
@@ -222,39 +229,33 @@ class CodeGenerator:
             )
 
         # Collect unique components
-        component_ids = sorted({plan.node_configs[n]["component"] for n in plan.nodes})
-
-        # 组件级 deps 闭包：biquad_bank 依赖 biquad 等——依赖组件的
-        # 源码/头文件随生成工程递归复制，include 路径对依赖方可见。
-        all_ids: list[str] = list(component_ids)
-        seen: set[str] = set(component_ids)
-        queue = list(component_ids)
-        while queue:
-            cid = queue.pop()
-            info = self.registry.get(cid)
-            if info is None:
-                continue
-            for d in info.manifest.get("deps", []):
-                if self.registry.get(d) is not None and d not in seen:
-                    seen.add(d)
-                    all_ids.append(d)
-                    queue.append(d)
-        all_ids = sorted(all_ids)
+        component_ids = sorted(set(node_components.values()))
 
         # Copy component sources (plan 组件 + 依赖闭包)
-        for cid in all_ids:
+        for cid, implementation in sorted(implementations.items()):
             info = self.registry.get(cid)
-            if info is None or info.package_type != "source":
-                continue
             comp_target = self._component_target_name(cid)
             comp_out = components_dir / comp_target
             comp_out.mkdir(parents=True, exist_ok=True)
-            for folder in ("src", "generated"):
-                if not (info.root_dir / folder).exists():
-                    continue
-                shutil.copytree(info.root_dir / folder, comp_out / folder, dirs_exist_ok=True)
+            if (info.root_dir / "include").is_dir():
+                shutil.copytree(info.root_dir / "include", comp_out / "include", dirs_exist_ok=True)
+            if implementation["kind"] == "binary":
+                artifact = Path(implementation["artifact"])
+                shutil.copy2(artifact, comp_out / ("prebuilt" + artifact.suffix.lower()))
+                for header in info.manifest.get("headers", []):
+                    target = comp_out / header
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(info.root_dir / header, target)
+            else:
+                for folder in ("src", "generated", "user"):
+                    if (info.root_dir / folder).is_dir():
+                        shutil.copytree(info.root_dir / folder, comp_out / folder, dirs_exist_ok=True)
                 entry_name = self._component_target_name(cid) + "_get_interface"
-                for source_path in (comp_out / folder).rglob("*"):
+                for source in implementation["sources"]:
+                    source_path = comp_out / source
+                    if Path(source).parts[0] not in ("src", "generated", "user"):
+                        source_path.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(info.root_dir / source, source_path)
                     if source_path.suffix.lower() not in (".c", ".cc", ".cpp"):
                         continue
                     source_text = source_path.read_text(encoding="utf-8")
@@ -264,10 +265,6 @@ class CodeGenerator:
                         f"#define ORPHEUS_ENTRY_NAME {entry_name}\n" + source_text,
                         encoding="utf-8",
                     )
-            if (info.root_dir / "include").exists():
-                shutil.copytree(info.root_dir / "include", comp_out / "include", dirs_exist_ok=True)
-            if (info.root_dir / "user").exists():
-                shutil.copytree(info.root_dir / "user", comp_out / "user", dirs_exist_ok=True)
             # Third-party deps declared in the manifest are copied into the
             # component include dir so generated projects stay self-contained.
             if "miniaudio" in info.manifest.get("deps", []):
@@ -421,7 +418,7 @@ class CodeGenerator:
 
         # Generate CMakeLists.txt
         self._generate_bridge_backend(plan, include_dir, src_dir, output_dir)
-        self._generate_cmake(plan, all_ids, output_dir)
+        self._generate_cmake(plan, implementations, output_dir)
 
     def _generate_bridge_backend(
         self, plan: ExecutionPlan, include_dir: Path, src_dir: Path,
@@ -3715,7 +3712,9 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('}')
         (src_dir / "orpheus_control.c").write_text("\n".join(c) + "\n", encoding="utf-8")
 
-    def _generate_cmake(self, plan: ExecutionPlan, component_ids: list[str], output_dir: Path) -> None:
+    def _generate_cmake(self, plan: ExecutionPlan, implementations: dict[str, dict[str, Any]],
+                        output_dir: Path) -> None:
+        component_ids = sorted(implementations)
         lines: list[str] = []
         lines.append('cmake_minimum_required(VERSION 3.16)')
         lines.append('project(orpheus_generated C)')
@@ -3738,16 +3737,19 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
 
         for cid in component_ids:
             info = self.registry.get(cid)
-            if info is None or info.package_type != "source":
-                continue
             comp_target = self._component_target_name(cid)
-            short = cid.replace("orpheus.builtin.", "")
+            implementation = implementations[cid]
+            if implementation["kind"] == "binary":
+                suffix = Path(implementation["artifact"]).suffix.lower()
+                lines.append(f'add_library({comp_target} STATIC IMPORTED)')
+                lines.append(f'set_target_properties({comp_target} PROPERTIES IMPORTED_LOCATION '
+                             f'"${{CMAKE_CURRENT_SOURCE_DIR}}/components/{comp_target}/prebuilt{suffix}")')
+                continue
             lines.append(f'add_library({comp_target} STATIC)')
-            sources = info.manifest.get("sources") or [f"src/{short}.c"]
-            for src in sources:
-                lines.append(f'target_sources({comp_target} PRIVATE components/{comp_target}/{src})')
+            for src in implementation["sources"]:
+                lines.append(f'target_sources({comp_target} PRIVATE "components/{comp_target}/{Path(src).as_posix()}")')
             lines.append(f'target_include_directories({comp_target} PUBLIC components/{comp_target}/include)')
-            if "interfaces" in info.manifest:
+            if info is not None and "interfaces" in info.manifest:
                 lines.append(
                     f'target_include_directories({comp_target} PRIVATE '
                     f'components/{comp_target}/generated components/{comp_target}/user)')

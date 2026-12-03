@@ -314,6 +314,8 @@ class ProjectManager:
 
     @staticmethod
     def _merge_composite_manifest(existing: dict[str, Any], sub: dict[str, Any]) -> dict[str, Any]:
+        from orpheus_core.component_definition import composite_interface_members
+
         manifest = dict(existing)
         manifest.update({
             "id": sub["id"],
@@ -325,7 +327,8 @@ class ProjectManager:
             "category": manifest.get("category", "工程/复合组件"),
             "graph": sub.get("graph", {"nodes": [], "connections": []}),
         })
-        old_ports = {port["id"]: port for port in manifest.get("ports", []) or []}
+        existing_ports, existing_parameters = composite_interface_members(existing)
+        old_ports = {port["id"]: port for port in existing_ports}
         ports = []
         for port in sub.get("ports", []) or []:
             merged = dict(old_ports.get(port["id"], {}))
@@ -334,7 +337,7 @@ class ProjectManager:
         manifest["ports"] = ports
         old_parameters = {
             parameter["id"]: parameter
-            for parameter in manifest.get("parameters", []) or []
+            for parameter in existing_parameters
         }
         parameters = []
         for parameter in sub.get("public_parameters", []) or []:
@@ -345,6 +348,14 @@ class ProjectManager:
         manifest["parameters"] = parameters
         manifest.pop("public_ports", None)
         manifest.pop("public_parameters", None)
+        if not existing or "interfaces" in existing:
+            items = [*manifest.pop("ports"), *manifest.pop("parameters")]
+            if len({item["id"] for item in items}) != len(items):
+                raise ValueError(f"复合组件 {sub['id']} 的端口和参数不能重名")
+            manifest["interfaces"] = {
+                item["id"]: {key: value for key, value in item.items() if key != "id"}
+                for item in items
+            }
         return manifest
 
     def _persist_composite_definitions(
@@ -380,7 +391,8 @@ class ProjectManager:
                 with open(source_path, "r", encoding="utf-8") as stream:
                     existing = yaml.safe_load(stream) or {}
             manifest = self._merge_composite_manifest(existing, sub)
-            schemas.validate(manifest, schemas.load_component_manifest_schema())
+            from orpheus_core.component_definition import normalize_composite_manifest
+            normalize_composite_manifest(manifest)
             source_path.parent.mkdir(parents=True, exist_ok=True)
             save_document(manifest, source_path)
         if imports:

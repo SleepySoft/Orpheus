@@ -85,7 +85,19 @@ class Registry:
             manifest = yaml.safe_load(f)
         if not isinstance(manifest, dict):
             raise ValueError("manifest is not a mapping")
-        if "interfaces" in manifest:
+        if manifest.get("package_type") == "composite":
+            from orpheus_core.component_definition import normalize_composite_manifest
+            manifest = normalize_composite_manifest(manifest)
+        elif manifest.get("package_type") == "binary" and "interfaces" in manifest:
+            from orpheus_core.component_definition import normalize_component_definition
+            source_view = {key: value for key, value in manifest.items()
+                           if key not in {"package_type", "binaries", "headers", "state_type"}}
+            normalized = normalize_component_definition(source_view)
+            manifest = {**normalized, "package_type": "binary", "binaries": manifest.get("binaries", []),
+                        "sources": [], "headers": manifest.get("headers", []),
+                        "state_type": manifest.get("state_type"), "include_dirs": []}
+            schemas.validate(manifest, self._schema)
+        elif "interfaces" in manifest:
             from orpheus_core.component_definition import (
                 load_component_definition, normalize_component_definition,
             )

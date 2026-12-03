@@ -12,6 +12,39 @@ component: external_model.spatial.fdp
 
 `sub:` 仅作为旧工程和 UI 内部视图键兼容，不属于新工程持久化格式。
 
+## 公开接口与目标实现
+
+源码、复合和二进制组件都可用 `interfaces` 按名称声明接口。复合组件用
+`maps_to: <直接子实例>:<接口>` 绑定公开接口；可继续穿透下一层复合组件。端口未声明的
+格式、块长等沿用子接口，明确声明的签名、处理入口和驱动出口在编译时与实际叶子核对。
+公开参数的默认值和实例覆盖值沿同一映射转发。旧复合定义的 `ports` / `parameters`
+继续可读，不能在同一份定义中混用两套写法；画布新保存的独立复合定义使用 `interfaces`。
+
+```yaml
+package_type: composite
+interfaces:
+  in: {type: audio, direction: input, process: true, maps_to: gain:in}
+  out: {type: audio, direction: output, drive_port_no: 1, maps_to: gain:out}
+  gain_db: {type: float, default: 0.0, maps_to: gain:gain_db}
+```
+
+`maps_to` 是图边界和公开参数的映射，不会创建新的 Access Bridge 资源槽或协议 ID；
+外部访问仍使用原子实例注册的资源。
+
+运行和生成会对展开后的图按「目标平台 + 执行实现」解析所有叶子及声明的组件依赖。
+`auto` 仍优先 `win`，但要求整链具备可用实现；`alter` 也只激活实现可用的成员。
+找不到实现、产物丢失或同一优先级有多个候选时，编译会指出实例和目标，而不是让后端猜测。
+只检查图和平台声明时使用 `cli compile`；如需同时验证交付，指定
+`--backend dynamic` 或 `--backend generated`。`cli generate` 自动使用后者。
+
+二进制包使用 `binaries` 声明候选，每条包括 `platform`、`compiler`、包内相对
+`artifact` 和可选的 `kind`。`kind: shared`（默认）用于动态 Runtime 并导出
+`orpheus_get_interface`；`kind: static` 用于生成工程并导出
+`<组件 ID 中的点换成下划线>_get_interface`。生成工程会复制选定静态库；如果组件要由
+生成工程提供静态状态区，则同时声明 `state_type` 和 `headers`，并随包提供这些头文件。
+平台精确匹配优先于平台族匹配；`compiler` 为包的构建记录，同平台同类型有多个候选时
+不会猜测工具链。解析保证声明与文件齐备，ABI 符号、编译器和链接兼容性仍由加载器或工具链验证。
+
 ## 目录工程
 
 ```text

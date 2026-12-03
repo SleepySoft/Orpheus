@@ -403,19 +403,24 @@ def test_unconnected_input_expressions_use_declared_input_task_context(registry)
 
 
 def test_composite_alias_schema_and_save_do_not_invent_audio_or_f32(registry):
+    from orpheus_core.component_definition import ComponentDefinitionError, normalize_composite_manifest
+
     alias = ProjectManager._merge_composite_manifest({}, {
         "id": "test.alias", "ports": [{"id": "data", "direction": "input", "maps_to": "body:in"}],
     })
-    assert alias["ports"] == [{"id": "data", "direction": "input", "maps_to": "body:in"}]
+    assert alias["interfaces"] == {"data": {"direction": "input", "maps_to": "body:in"}}
+    assert normalize_composite_manifest(alias)["ports"] == [
+        {"id": "data", "direction": "input", "maps_to": "body:in"}
+    ]
     schema = schemas.load_component_manifest_schema()
     schemas.validate(alias, schema)
     atomic = copy.deepcopy(registry.get("orpheus.builtin.gain").manifest)
     del atomic["ports"][0]["type"]
     with pytest.raises(jsonschema.ValidationError, match="'type'"):
         schemas.validate(atomic, schema)
-    del alias["ports"][0]["maps_to"]
-    with pytest.raises(jsonschema.ValidationError, match="'maps_to'"):
-        schemas.validate(alias, schema)
+    del alias["interfaces"]["data"]["maps_to"]
+    with pytest.raises(ComponentDefinitionError, match="maps_to"):
+        normalize_composite_manifest(alias)
 
 
 def test_latest_data_feedback_keeps_compile_equivalent_signatures(registry):

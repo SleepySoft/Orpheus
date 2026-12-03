@@ -102,6 +102,12 @@ class ControlConnection:
     to_ref: PortRef
 
 
+COMPOSITE_PORT_CONTRACT = (
+    "type", "sample_format", "format", "channels", "block_size", "sample_rate",
+    "layout", "frame_size", "timing", "process", "drive_port_no",
+)
+
+
 @dataclass
 class SubPort:
     """External port of a subcomponent, mapped to an internal atomic node port."""
@@ -123,6 +129,7 @@ class SubParameter:
     default: Any = None
     shape: list[Any] = field(default_factory=list)
     update_policy: str = "immediate"
+    contract: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass
@@ -225,6 +232,7 @@ class Project:
     # 统一收进这里，保证 保存→重载→导出 往返不丢数据。
     extra: dict[str, Any] = field(default_factory=dict)
     interface_bindings: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
+    parameter_bindings: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
 
     @property
     def presets(self) -> list[dict[str, Any]]:
@@ -437,7 +445,8 @@ def project_to_dict(
                             "type": p.type,
                             **({"default": p.default} if p.default is not None else {}),
                             **({"shape": p.shape} if p.shape else {}),
-                            "update_policy": p.update_policy,
+                            **({"update_policy": p.update_policy}
+                               if not p.contract or "update_policy" in p.contract else {}),
                         }
                         for p in s.public_parameters
                     ]
@@ -520,7 +529,7 @@ def _subcomponent_from_manifest(info: ComponentInfo) -> Subcomponent:
             id=port["id"], direction=port["direction"], maps_to=port["maps_to"],
             propagate_drive=port.get("propagate_drive"),
             signature={key: port[key] for key in
-                       ("type", "sample_format", "format", "channels", "block_size", "sample_rate")
+                       COMPOSITE_PORT_CONTRACT
                        if key in port},
         ))
     public_parameters = []
@@ -536,6 +545,8 @@ def _subcomponent_from_manifest(info: ComponentInfo) -> Subcomponent:
             default=parameter.get("default"),
             shape=list(parameter.get("shape", []) or []),
             update_policy=parameter.get("update_policy", "immediate"),
+            contract={key: parameter[key] for key in ("type", "shape", "update_policy")
+                      if key in parameter and parameter["id"] in manifest.get("interfaces", {})},
         ))
     resource_values = _load_resource_values(
         dict(manifest.get("resources", {}) or {}), info.root_dir
@@ -810,7 +821,7 @@ class ProjectLoader:
                     SubPort(id=p["id"], direction=p["direction"], maps_to=p["maps_to"],
                             propagate_drive=p.get("propagate_drive"),
                             signature={key: p[key] for key in
-                                       ("type", "sample_format", "format", "channels", "block_size", "sample_rate")
+                                       COMPOSITE_PORT_CONTRACT
                                        if key in p})
                     for p in s.get("ports", [])
                 ],

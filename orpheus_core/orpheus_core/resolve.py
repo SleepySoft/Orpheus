@@ -15,13 +15,14 @@ alter 由用户在画布上声明（节点级 ``alters``，同图内），引擎
 from __future__ import annotations
 
 import copy
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable
 
 import yaml
 
-from orpheus_core.compiler import CompileError
+from orpheus_core.compiler import Backend, CompileError
 from orpheus_core.project import Graph, Node, Project, Subcomponent
 from orpheus_core.registry import ComponentInfo, Registry
 
@@ -38,6 +39,7 @@ class Resolution:
     groups: dict[str, list[str]] = field(default_factory=dict)  # 锚定节点 -> 组内成员
     active: dict[str, str] = field(default_factory=dict)  # 锚定节点 -> 激活成员 id
     warnings: list[str] = field(default_factory=list)
+    implementations: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 def load_platforms(path: Path | None = None) -> dict[str, list[str]]:
@@ -81,6 +83,82 @@ def component_supports(
     if not comp.platforms:
         return True
     return any(platform in _descendants(tag, platforms) for tag in comp.platforms)
+
+
+def select_binary(comp: ComponentInfo, platform: str, backend: Backend, *,
+                  platforms: dict[str, list[str]] | None = None) -> Path:
+    if platforms is None:
+        platforms = load_platforms()
+    kind = "shared" if backend == "dynamic" else "static"
+    shared_suffix = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+    extensions = {shared_suffix} if kind == "shared" else {".a", ".lib"}
+    candidates = []
+    for binary in comp.manifest.get("binaries", []):
+        artifact = Path(binary["artifact"])
+        if binary.get("kind", "shared") != kind or artifact.suffix.lower() not in extensions:
+            continue
+        if platform in _descendants(binary["platform"], platforms):
+            candidates.append(binary)
+    if any(binary["platform"] == platform for binary in candidates):
+        candidates = [binary for binary in candidates if binary["platform"] == platform]
+    if len(candidates) != 1:
+        detail = "未声明匹配产物" if not candidates else "匹配多个产物：" + ", ".join(
+            binary["artifact"] for binary in candidates)
+        raise ResolutionError(f"组件 {comp.id} 在 {platform}/{backend} 需要唯一的 {kind} 实现：{detail}")
+    path = (comp.root_dir / candidates[0]["artifact"]).resolve()
+    if not path.is_relative_to(comp.root_dir.resolve()):
+        raise ResolutionError(f"组件 {comp.id} 的二进制产物不能位于包目录之外：{path}")
+    if not path.is_file():
+        raise ResolutionError(f"组件 {comp.id} 的 {platform}/{backend} 产物不存在：{path}")
+    return path
+
+
+def resolve_implementations(
+    registry: Registry, nodes: dict[str, str], platform: str, backend: Backend,
+    *, platforms: dict[str, list[str]] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Resolve the implementation closure before handing it to a backend."""
+    if platforms is None:
+        platforms = load_platforms()
+    implementations: dict[str, dict[str, Any]] = {}
+
+    def visit(cid: str, origin: str) -> None:
+        if cid in implementations:
+            return
+        comp = registry.get(cid)
+        if comp is None or not component_supports(comp, platform, platforms):
+            raise ResolutionError(f"节点 {origin}：组件 {cid} 在 {platform}/{backend} 不可用")
+        try:
+            if comp.package_type == "binary":
+                artifact = select_binary(comp, platform, backend, platforms=platforms)
+                implementation = {"kind": "binary", "artifact": str(artifact)}
+                files = comp.manifest.get("headers", []) if backend == "generated" else []
+                if backend == "generated" and comp.manifest.get("state_type") and not files:
+                    raise ResolutionError(f"组件 {cid} 为静态状态声明了 state_type，但缺少头文件声明")
+            elif comp.package_type == "source":
+                if backend == "dynamic":
+                    files = ["CMakeLists.txt", *comp.manifest.get("sources", [])]
+                    implementation = {"kind": "source"}
+                else:
+                    short = cid.replace("orpheus.builtin.", "")
+                    files = comp.manifest.get("sources") or [f"src/{short}.c"]
+                    implementation = {"kind": "source", "sources": files}
+            else:
+                raise ResolutionError(f"组件 {cid} 的包类型 {comp.package_type} 无可执行实现")
+            for file in files:
+                relative = Path(file)
+                if relative.anchor or ".." in relative.parts or not (comp.root_dir / relative).is_file():
+                    raise ResolutionError(f"组件 {cid} 的 {platform}/{backend} 实现缺少 {file}")
+            implementations[cid] = implementation
+        except ResolutionError as exc:
+            raise ResolutionError(f"节点 {origin}：{exc}") from exc
+        for dependency in comp.manifest.get("deps", []):
+            if registry.get(dependency) is not None or "." in dependency:
+                visit(dependency, f"{origin} → {dependency}")
+
+    for node, cid in nodes.items():
+        visit(cid, node)
+    return implementations
 
 
 def _port_signature(comp: ComponentInfo) -> set[tuple[str, str]]:
@@ -180,6 +258,7 @@ def _resolve_graph(
     platform: str,
     registry: Registry,
     platforms: dict[str, list[str]],
+    available: set[str] | None = None,
 ) -> tuple[dict[str, str], dict[str, str], list[str]]:
     """返回 (激活映射 anchor->active, 组映射 anchor->members, 警告)。"""
     groups = _build_groups(graph.nodes.values(), graph)
@@ -212,7 +291,8 @@ def _resolve_graph(
         ordered = [anchor] + [i for i in group_ids if i != anchor]
         for nid in ordered:
             comp = registry.get(graph.nodes[nid].component)
-            if comp is not None and component_supports(comp, platform, platforms):
+            if (comp is not None and component_supports(comp, platform, platforms)
+                    and (available is None or nid in available)):
                 active = nid
                 break
         if active is None:
@@ -231,6 +311,8 @@ def resolve_project(
     project: Project,
     registry: Registry,
     target: str | None = None,
+    *,
+    backend: Backend | None = None,
 ) -> tuple[Project, Resolution]:
     """按目标平台解析工程：返回（解析后的工程副本, Resolution 元数据）。
 
@@ -302,6 +384,39 @@ def resolve_project(
             )
         platform = chosen
 
+    available = None
+    implementations_by_node: dict[str, dict[str, dict[str, Any]]] = {}
+    if backend is not None:
+        failures: list[str] = []
+        candidates = [platform]
+        if chosen in ("auto", ""):
+            candidates.extend(sorted(p_all - {platform}))
+        groups = [group for _, graph in all_graphs for group in _build_groups(graph.nodes.values(), graph)]
+        alternatives = {nid for group in groups for nid in group}
+        groups.extend([nid] for nid in node_platforms if nid not in alternatives)
+        for candidate in candidates:
+            implementations_by_node.clear()
+            unavailable = []
+            for _, graph in all_graphs:
+                for nid, node in graph.nodes.items():
+                    if nid not in node_platforms:
+                        implementations_by_node[nid] = {}
+                        continue
+                    try:
+                        implementations_by_node[nid] = resolve_implementations(
+                            registry, {nid: node.component}, candidate, backend, platforms=platforms)
+                    except ResolutionError as exc:
+                        unavailable.append(str(exc))
+            available = set(implementations_by_node)
+            if all(available.intersection(group) for group in groups):
+                platform = candidate
+                break
+            failures.extend(unavailable)
+        else:
+            raise ResolutionError(
+                f"没有可交付的 {backend} 实现：{'；'.join(failures)}"
+            )
+
     # 3) 逐图解析：激活成员 + 边重映射
     resolved = copy.deepcopy(project)
     resolved.target = platform
@@ -315,7 +430,7 @@ def resolve_project(
             resolved.drive_connections if gi == 0 and resolved.flow_mode == "task_sequence" else []
         )
         active_map, group_map, warns = _resolve_graph(
-            flow_graph, platform, registry, platforms
+            flow_graph, platform, registry, platforms, available
         )
         group_map_all.update(group_map)
         active_all.update(active_map)
@@ -345,15 +460,23 @@ def resolve_project(
         }
         # 控制连接（顶层段，引用主图节点）同样重映射到激活成员
         if gi == 0:
+            for binding in resolved.interface_bindings + resolved.parameter_bindings:
+                binding["endpoint"] = remap_endpoint(binding["endpoint"])
             for cc in resolved.control_connections + resolved.drive_connections:
                 if cc.from_ref.node_id in active_map:
                     cc.from_ref.node_id = active_map[cc.from_ref.node_id]
                 if cc.to_ref.node_id in active_map:
                     cc.to_ref.node_id = active_map[cc.to_ref.node_id]
 
+    implementations = {
+        cid: implementation
+        for node in resolved.graph.nodes
+        for cid, implementation in implementations_by_node.get(node, {}).items()
+    }
     return resolved, Resolution(
         platform=platform,
         groups=group_map_all,
         active=active_all,
         warnings=warnings,
+        implementations=implementations,
     )

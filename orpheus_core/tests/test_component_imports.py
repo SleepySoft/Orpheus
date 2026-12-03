@@ -5,15 +5,20 @@ from __future__ import annotations
 from pathlib import Path
 import hashlib
 import os
+import shutil
 import struct
 import subprocess
+import sys
+from dataclasses import asdict
+import json
 
 import pytest
 import yaml
 from editor_client import EditorClient as TestClient
 
 from orpheus_core.compiler import CompileError, GraphCompiler
-from orpheus_core.builder import ComponentBuilder
+from orpheus_core.builder import ComponentBuilder, run_cmake_with_msvc_env
+from orpheus_core.generator import CodeGenerator
 from orpheus_core.project import ProjectLoader, project_to_dict
 from orpheus_core.registry import Registry
 from orpheus_core.server.manager import ProjectManager
@@ -169,6 +174,151 @@ def test_directory_project_recursively_imports_and_flattens_bare_component_ids(
     )
     plan = GraphCompiler(project.registry).compile(flat)
     assert "chain__inner__gain" in plan.node_configs
+
+
+def test_mapped_interfaces_keep_native_signatures_and_drives(tmp_path: Path) -> None:
+    outer = composite_manifest("test.outer", "test.inner", "body", imports=["inner.component.yaml"])
+    inner = composite_manifest("test.inner", "orpheus.builtin.gain", "gain")
+    for package, child in ((inner, "gain"), (outer, "body")):
+        package.pop("ports")
+        package.pop("parameters")
+        package["interfaces"] = {
+            "in": {"type": "audio", "direction": "input", "process": True, "maps_to": f"{child}:in"},
+            "out": {"type": "audio", "direction": "output", "drive_port_no": 1, "maps_to": f"{child}:out"},
+            "gain_db": {"type": "float", "default": -6.0, "maps_to": f"{child}:gain_db"},
+        }
+    doc = project_document(["outer.component.yaml"], "test.outer")
+    doc["flow_mode"] = "task_sequence"
+    write_yaml(tmp_path / "inner.component.yaml", inner)
+    write_yaml(tmp_path / "outer.component.yaml", outer)
+    write_yaml(tmp_path / "project.yaml", doc)
+    registry = builtin_registry()
+    project = ProjectLoader(registry).load(tmp_path)
+    plan = GraphCompiler(project.registry).compile(flatten_project(project))
+    assert plan.call_graph["source"][0]["node"] == "chain__body__gain"
+    assert plan.call_graph["chain__body__gain"][0]["node"] == "sink"
+    assert plan.node_configs["chain__body__gain"]["params"]["gain_db"] == -6.0
+    assert plan.node_configs["chain__body__gain"]["port_signatures"]["out"]["channels"] == 1
+
+    outer["interfaces"]["gain_db"]["type"] = "int"
+    write_yaml(tmp_path / "outer.component.yaml", outer)
+    project = ProjectLoader(registry).load(tmp_path)
+    with pytest.raises(CompileError, match=r"chain:gain_db.*type.*chain__body__gain:gain_db"):
+        GraphCompiler(project.registry).compile(flatten_project(project))
+    outer["interfaces"]["gain_db"]["type"] = "float"
+    outer["interfaces"]["out"]["drive_port_no"] = 2
+    write_yaml(tmp_path / "outer.component.yaml", outer)
+    project = ProjectLoader(registry).load(tmp_path)
+    with pytest.raises(CompileError, match=r"chain:out.*drive_port_no.*chain__body__gain:out"):
+        GraphCompiler(project.registry).compile(flatten_project(project))
+
+
+def binary_gain_manifest(registry: Registry, path: Path, binaries: list[dict], **extra) -> None:
+    manifest = yaml.safe_load(registry.get("orpheus.builtin.gain").manifest_path.read_text(encoding="utf-8"))
+    manifest.pop("algorithm")
+    manifest.update(package_type="binary", binaries=binaries, **extra)
+    write_yaml(path, manifest)
+    registry.add_manifest(path, replace=True)
+
+
+def test_binary_implementation_is_selected_by_backend_and_target(tmp_path: Path) -> None:
+    registry = builtin_registry()
+    suffix = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+    shared = tmp_path / f"gain{suffix}"
+    shared.touch()
+    alternate = tmp_path / f"dsp{suffix}"
+    alternate.touch()
+    binary_gain_manifest(registry, tmp_path / "gain.component.yaml", [
+        {"platform": "dsp", "compiler": "test", "artifact": alternate.name},
+        {"platform": "win", "compiler": "test", "artifact": shared.name},
+    ])
+    doc = project_document([], "orpheus.builtin.gain")
+    doc["graph"]["nodes"][1]["params"]["channels"] = 1
+    write_yaml(tmp_path / "project.yaml", doc)
+    project = ProjectLoader(registry).load(tmp_path)
+    compiler = GraphCompiler(project.registry)
+    plan = compiler.compile(project, target="win", backend="dynamic")
+    assert plan.implementations["orpheus.builtin.gain"]["artifact"] == str(shared)
+    with pytest.raises(CompileError, match=r"节点 chain：.*win/generated.*static"):
+        compiler.compile(project, target="win", backend="generated")
+    shared.unlink()
+    plan = compiler.compile(project, backend="dynamic")
+    assert plan.target != "win"
+    assert plan.implementations["orpheus.builtin.gain"]["artifact"] == str(alternate)
+
+    replacement = yaml.safe_load((tmp_path / "gain.component.yaml").read_text(encoding="utf-8"))
+    replacement.update(id="test.replacement", binaries=[
+        {"platform": "win", "compiler": "test", "artifact": alternate.name},
+    ])
+    write_yaml(tmp_path / "replacement.component.yaml", replacement)
+    registry.add_manifest(tmp_path / "replacement.component.yaml")
+    doc["graph"]["nodes"][1]["alters"] = ["replacement"]
+    doc["graph"]["nodes"].append(
+        {"id": "replacement", "component": "test.replacement", "params": {"channels": 1}})
+    write_yaml(tmp_path / "project.yaml", doc)
+    project = ProjectLoader(registry).load(tmp_path)
+    plan = GraphCompiler(project.registry).compile(project, target="win", backend="dynamic")
+    assert "chain" not in plan.nodes
+    assert plan.node_configs["replacement"]["component"] == "test.replacement"
+
+
+@pytest.mark.skipif(not (ROOT / "build" / "orpheus_runtime.exe").is_file(), reason="需要已构建的 Windows Runtime")
+def test_selected_binary_is_loaded_and_linked_by_each_backend(tmp_path: Path) -> None:
+    registry = builtin_registry()
+    doc = project_document([], "orpheus.builtin.gain")
+    doc["graph"]["nodes"][1]["params"]["channels"] = 1
+    write_yaml(tmp_path / "project.yaml", doc)
+    project = ProjectLoader(registry).load(tmp_path)
+    compiler = GraphCompiler(project.registry)
+    source_output = tmp_path / "source"
+    CodeGenerator(project.registry, ROOT).generate(compiler.compile(project, backend="generated"), source_output)
+
+    def build(output: Path, *target: str) -> Path:
+        build_dir = output / "build"
+        for args in (["cmake", "-S", str(output), "-B", str(build_dir), "-G", "Ninja"],
+                     ["cmake", "--build", str(build_dir), *target]):
+            result = run_cmake_with_msvc_env(args, output, build_dir)
+            assert result.returncode == 0, result.stdout + result.stderr
+        return build_dir
+
+    source_build = build(source_output, "--target", "orpheus_builtin_gain")
+    archive = next(path for path in source_build.iterdir()
+                   if path.stem in ("liborpheus_builtin_gain", "orpheus_builtin_gain"))
+    static = tmp_path / f"chosen{archive.suffix}"
+    shutil.copyfile(archive, static)
+    dynamic = tmp_path / "chosen.dll"
+    shutil.copyfile(ROOT / "build" / "components" / "liborpheus_builtin_gain.dll", dynamic)
+    source_info = registry.get("orpheus.builtin.gain")
+    for header in source_info.manifest["headers"]:
+        path = tmp_path / header
+        path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source_info.root_dir / header, path)
+    binary_gain_manifest(registry, tmp_path / "gain.component.yaml", [
+        {"platform": "win", "compiler": "test", "artifact": dynamic.name},
+        {"platform": "win", "compiler": "test", "artifact": static.name, "kind": "static"},
+    ], headers=source_info.manifest["headers"], state_type=source_info.manifest["state_type"])
+    project = ProjectLoader(registry).load(tmp_path)
+    compiler = GraphCompiler(project.registry)
+
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps(asdict(compiler.compile(project, backend="dynamic"))), encoding="utf-8")
+    dll_dir = tmp_path / "dlls"
+    dll_dir.mkdir()
+    for name in ("signal_gen", "null_sink"):
+        dll = f"liborpheus_builtin_{name}.dll"
+        shutil.copyfile(ROOT / "build" / "components" / dll, dll_dir / dll)
+    result = subprocess.run(
+        [str(ROOT / "build" / "orpheus_runtime.exe"), str(plan_path), str(dll_dir), "--run", "2"],
+        cwd=tmp_path, capture_output=True, encoding="utf-8",
+    )
+    assert result.returncode == 0, result.stderr
+
+    binary_output = tmp_path / "binary"
+    CodeGenerator(project.registry, ROOT).generate(compiler.compile(project, backend="generated"), binary_output)
+    binary_build = build(binary_output)
+    result = subprocess.run([str(binary_build / "orpheus_generated_cli.exe"), "--run", "2"],
+                            cwd=tmp_path, capture_output=True, encoding="utf-8")
+    assert result.returncode == 0, result.stderr
 
 
 def test_public_parameter_can_map_through_direct_child_composite(tmp_path: Path) -> None:

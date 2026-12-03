@@ -18,6 +18,7 @@ struct HostPortConfig {
 struct NodeConfig {
     std::string id;
     std::string component;
+    std::string library_path;
     std::string version;
     std::string task;
     std::map<std::string, std::string> params; // all params as strings

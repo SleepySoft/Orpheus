@@ -182,6 +182,10 @@ def _expand_graph(
         inner_source = instantiate_subgraph(node, sub)
         inner = _expand_graph(inner_source, subs, f"{prefix}{node.id}{NODE_SEP}", (*stack, sub_id),
                               context, registry)
+        public_node = replace(node, params={
+            **{p.id: p.default for p in sub.public_parameters if p.default is not None},
+            **node.params,
+        })
         for port in sub.ports:
             target = _resolve_boundary_port(sub, port.id, subs)
             context.interface_bindings.append({
@@ -189,11 +193,17 @@ def _expand_graph(
                 "endpoint": f"{prefix}{node.id}{NODE_SEP}{target}",
                 "direction": port.direction,
                 "signature": port.signature,
-                "node": replace(node, params={
-                    **{p.id: p.default for p in sub.public_parameters if p.default is not None},
-                    **node.params,
-                }),
+                "node": public_node,
             })
+        for parameter in sub.public_parameters:
+            if parameter.contract:
+                _, _, leaf = _resolve_public_parameter(sub, parameter.id, subs)
+                context.parameter_bindings.append({
+                    "origin": f"{prefix}{node.id}:{parameter.id}",
+                    "endpoint": f"{prefix}{node.id}{NODE_SEP}{leaf}",
+                    "contract": parameter.contract,
+                    "node": public_node,
+                })
         flat.nodes.update(inner.nodes)
         flat.connections.extend(inner.connections)
         flat.drive_connections.extend(inner.drive_connections)
@@ -305,6 +315,7 @@ def flatten_project(project: Project, registry: Registry | None = None) -> Proje
     graph = copy.copy(project.graph)
     graph.drive_connections = project.drive_connections
     flat.interface_bindings = []
+    flat.parameter_bindings = []
     flat.graph = _expand_graph(graph, subs, prefix="", stack=(),
                                context=flat, registry=registry or project.registry)
     flat.drive_connections = flat.graph.drive_connections

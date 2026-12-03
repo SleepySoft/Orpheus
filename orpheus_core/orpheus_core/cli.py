@@ -15,7 +15,7 @@ from orpheus_core.algorithm_index import (
     load_algorithm_index,
     verify_source_fingerprints,
 )
-from orpheus_core.compiler import CompileError, GraphCompiler
+from orpheus_core.compiler import Backend, CompileError, GraphCompiler
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.project import ProjectLoader
 from orpheus_core.registry import Registry
@@ -181,9 +181,11 @@ def todos(ctx: click.Context, project_file: Path, as_json: bool,
               help="目标平台覆盖（auto/win/dsp）；缺省读工程 target 字段")
 @click.option("--debug/--strict", "debug_mode", default=None,
               help="临时覆盖工程调试旁路设置；缺省读工程 debug_mode 字段")
+@click.option("--backend", type=click.Choice(["dynamic", "generated"]), default=None,
+              help="额外验证指定执行实现；缺省只检查图和目标平台声明")
 @click.pass_context
 def compile(ctx: click.Context, project_file: Path, target: str | None,
-            debug_mode: bool | None) -> None:
+            debug_mode: bool | None, backend: Backend | None) -> None:
     """Compile a project YAML into an execution plan JSON."""
     root = ctx.obj["project_root"]
     registry = Registry()
@@ -198,7 +200,7 @@ def compile(ctx: click.Context, project_file: Path, target: str | None,
     project_registry = project.registry or registry
     compiler = GraphCompiler(project_registry)
     try:
-        plan = compiler.compile(flatten_project(project), target=target)
+        plan = compiler.compile(flatten_project(project), target=target, backend=backend)
     except CompileError as exc:
         click.echo(f"compile error: {exc}", err=True)
         sys.exit(1)
@@ -244,7 +246,7 @@ def build(ctx: click.Context, component_ids: tuple[str, ...], build_dir: Path | 
 
     for cid in component_ids:
         info = registry.get(cid)
-        if info and info.manifest.get("execution", {}).get("none"):
+        if info and (info.package_type == "composite" or info.manifest.get("execution", {}).get("none")):
             continue  # 声明式平台节点（如 platform_hook）：无运行时代码，不构建
         try:
             lib_path = builder.build_component(cid)
@@ -293,7 +295,7 @@ def generate(ctx: click.Context, project_file: Path, output_dir: Path,
     project_registry = project.registry or registry
     compiler = GraphCompiler(project_registry)
     try:
-        plan = compiler.compile(flatten_project(project), target=target)
+        plan = compiler.compile(flatten_project(project), target=target, backend="generated")
     except CompileError as exc:
         click.echo(f"compile error: {exc}", err=True)
         sys.exit(1)

@@ -8,7 +8,7 @@ import copy
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from orpheus_core.project import Connection, ControlConnection, Graph, Node, PortRef, Project, Task
 from orpheus_core.registry import ComponentInfo, Registry
@@ -16,6 +16,8 @@ from orpheus_core.component_definition import ComponentDefinitionError, encode_a
 from orpheus_core.parameter_catalog import component_data_points, id_form_of, id_kind_of, id_value
 from orpheus_core.bridge.identity import build_identity
 from orpheus_core.placeholder import COMPONENT_ID as PLACEHOLDER_ID, placeholder_ports, validate_routes
+
+Backend = Literal["dynamic", "generated"]
 
 # 可作为控制连接目标的 update_policy（restart_required/transactional 不允许运行期被驱动）
 _BINDABLE_POLICIES = {"immediate", "smoothed", "block_boundary"}
@@ -108,6 +110,8 @@ class ExecutionPlan:
     call_graph: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     entry_nodes: list[str] = field(default_factory=list)
     node_configs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    backend: Backend | None = None
+    implementations: dict[str, dict[str, Any]] = field(default_factory=dict)
     buffers: dict[str, dict[str, Any]] = field(default_factory=dict)
     connections: list[dict[str, str]] = field(default_factory=list)
     duration_frames: int = 0   # 离线宿主运行时长提示（纯时钟图按扫频 duration_s 推导；0=宿主默认）
@@ -847,7 +851,7 @@ class GraphCompiler:
         return in_frames
 
     def _validate_interface_bindings(
-        self, project: Project, ports: dict[str, ResolvedPort],
+        self, project: Project, ports: dict[str, ResolvedPort], expanded: dict[str, list[dict[str, Any]]],
         node_task: Callable[[Node], Task], diagnostics: list[dict[str, Any]] | None = None,
     ) -> None:
         for binding in project.interface_bindings:
@@ -855,14 +859,14 @@ class GraphCompiler:
             if endpoint.split(":")[0] not in project.graph.nodes:
                 continue
             try:
-                self._validate_interface_binding(binding, ports, node_task)
+                self._validate_interface_binding(binding, ports, expanded, node_task)
             except CompileError as exc:
                 if diagnostics is None or endpoint not in ports:
                     raise
                 diagnostics.append({"origin": binding["origin"], "endpoint": endpoint, "message": str(exc)})
 
     def _validate_interface_binding(
-        self, binding: dict[str, Any], ports: dict[str, ResolvedPort],
+        self, binding: dict[str, Any], ports: dict[str, ResolvedPort], expanded: dict[str, list[dict[str, Any]]],
         node_task: Callable[[Node], Task],
     ) -> None:
         endpoint = binding["endpoint"]
@@ -872,6 +876,9 @@ class GraphCompiler:
         declared = {"direction": binding["direction"], **binding["signature"]}
         actual = port_signature_to_dict(port)
         actual["sample_rate"] = port.sample_rate
+        leaf = next(item for item in expanded[port.node_id] if item["id"] == port.port_id)
+        actual.update(layout=port.layout, frame_size=port.frame_size, timing=port.timing,
+                      process=leaf.get("process", False), drive_port_no=leaf.get("drive_port_no"))
         for key, expression in declared.items():
             key = {"format": "sample_format", "block_size": "frames"}.get(key, key)
             expected = _resolve_value(expression, binding["node"], node_task(binding["node"]), exact=True)
@@ -919,6 +926,33 @@ class GraphCompiler:
             })
         return results
 
+    def _validate_parameter_bindings(self, project: Project, node_task: Callable[[Node], Task]) -> None:
+        for binding in project.parameter_bindings:
+            target = PortRef.parse(binding["endpoint"])
+            node = project.graph.nodes.get(target.node_id)
+            if node is None:
+                continue
+            component = self.registry.get(node.component)
+            if component is None:
+                raise CompileError(f"节点 {node.id} 引用不存在的组件 {node.component}")
+            leaf = next((p for p in component.manifest.get("parameters", []) if p["id"] == target.port_id), None)
+            origin = binding["origin"]
+            if leaf is None:
+                raise CompileError(f"接口 {origin} 引用不存在的参数 {target}")
+            contract = binding["contract"]
+            for key, expected in contract.items():
+                if key == "shape":
+                    public_node = binding["node"]
+                    expected = [_resolve_value(dim, public_node, node_task(public_node), exact=True)
+                                for dim in expected]
+                    actual = self._resolve_param_shape(leaf, node, component, node_task(node))
+                else:
+                    actual = leaf.get(key, "immediate" if key == "update_policy" else "float")
+                if expected != actual:
+                    raise CompileError(
+                        f"接口 {origin} 的 {key} 声明 {expected} 与引用 {target} 的实际值 {actual} 不一致"
+                    )
+
     def resolve_port_signatures(
         self, project: Project, *, diagnostics: list[dict[str, Any]] | None = None,
         connection_diagnostics: list[dict[str, Any]] | None = None,
@@ -945,13 +979,14 @@ class GraphCompiler:
         ])
         order = self._topological_sort(dependencies)
         in_frames = self._resolve_graph_blocks(project.graph, expanded, ports, incoming, node_task, order)
-        self._validate_interface_bindings(project, ports, node_task, diagnostics)
+        self._validate_interface_bindings(project, ports, expanded, node_task, diagnostics)
         if connection_diagnostics is not None:
             connection_diagnostics.extend(
                 self._connection_diagnostics(project.graph, expanded, ports, node_task, in_frames))
         return {key: port_signature_to_dict(port) for key, port in ports.items()}, expanded
 
-    def compile(self, project: Project, target: str | None = None) -> ExecutionPlan:
+    def compile(self, project: Project, target: str | None = None, *,
+                backend: Backend | None = None) -> ExecutionPlan:
         if project.flow_mode not in ("dataflow", "task_sequence"):
             raise CompileError(f"未知流程模式：{project.flow_mode}")
         for node in project.graph.nodes.values():
@@ -974,7 +1009,7 @@ class GraphCompiler:
         from orpheus_core.resolve import resolve_project
 
         project, ignored_nodes = self.prepare_debug_project(project)
-        resolved, _resolution = resolve_project(project, self.registry, target)
+        resolved, _resolution = resolve_project(project, self.registry, target, backend=backend)
         project = resolved
         graph = project.graph
         task_flow = None
@@ -1206,6 +1241,8 @@ class GraphCompiler:
         plan.declarations = declarations
         plan.bridges = bridges
         plan.target = resolved_platform
+        plan.backend = backend
+        plan.implementations = _resolution.implementations
         plan.control_links = control_links
         plan.ignored_nodes = ignored_nodes
         plan.clock_domains = [
@@ -1239,7 +1276,8 @@ class GraphCompiler:
             ))
         in_frames = self._resolve_graph_blocks(
             graph, expanded_ports, resolved_ports, rate_inputs, node_task, signature_order)
-        self._validate_interface_bindings(project, resolved_ports, node_task)
+        self._validate_interface_bindings(project, resolved_ports, expanded_ports, node_task)
+        self._validate_parameter_bindings(project, node_task)
 
         for connection in self._connection_diagnostics(
             graph, expanded_ports, resolved_ports, node_task, in_frames,
