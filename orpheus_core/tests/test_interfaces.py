@@ -94,7 +94,8 @@ def test_preview_matches_compiled_port_signatures_and_propagation(registry):
         graph=Graph(nodes={
             "src": Node("src", "orpheus.builtin.signal_gen", params={"channels": 2}),
             "batch": Node("batch", "orpheus.builtin.downrate", params={"factor": 3, "channels": 2}),
-            "convert": Node("convert", "orpheus.builtin.resample", params={"factor": 2, "channels": 2}),
+            "convert": Node("convert", "orpheus.builtin.resample",
+                            params={"factor": 2, "channels": 2, "input_frames": 96, "output_frames": 32}),
             "gain": Node("gain", "orpheus.builtin.gain"),
         }, connections=[connection("src:out", "batch:in"), connection("batch:out", "convert:in"),
                         connection("convert:out", "gain:in")]),
@@ -106,8 +107,9 @@ def test_preview_matches_compiled_port_signatures_and_propagation(registry):
         for port in resolved["ports"]:
             signature = plan.node_configs[node]["port_signatures"][port["id"]]
             assert {key: port[key] for key in signature} == signature
-    assert result["nodes"]["gain"]["ports"][1]["frames"] == 96
-    assert result["nodes"]["gain"]["ports"][1]["sample_rate"] == 24000
+    assert plan.node_configs["convert"]["port_signatures"]["in"]["frames"] == 96
+    gain_out = plan.node_configs["gain"]["port_signatures"]["out"]
+    assert (gain_out["frames"], gain_out["sample_rate"]) == (32, 24000)
     for buffer in plan.buffers.values():
         node, port = buffer["to"].split(":")
         assert plan.node_configs[node]["port_signatures"][port]["frames"] == buffer["frame_count"]
@@ -116,10 +118,10 @@ def test_preview_matches_compiled_port_signatures_and_propagation(registry):
 @pytest.mark.parametrize("component,frames,channels,params", [
     ("circular_buffer", 384, 2, {"frame_size": 256, "hop_size": 128, "num_frames": 3}),
     ("circular_buffer", 128, 2, {"frame_size": 256, "hop_size": 128, "num_frames": 1}),
-    ("window", 256, 10, {"window_size": 256}),
-    ("window", 256, 2, {"window_size": 256}),
+    ("window", 32, 10, {"window_size": 256}),
+    ("window", 32, 2, {"window_size": 256}),
 ])
-def test_automatic_input_signature_matches_buffer_through_recursive_aliases(
+def test_input_signature_matches_buffer_through_recursive_aliases(
     registry, component, frames, channels, params,
 ):
     project = nested_project()
@@ -130,10 +132,13 @@ def test_automatic_input_signature_matches_buffer_through_recursive_aliases(
     project.subcomponents[1].ports[0].signature = {"block_size": frames}
     project.graph = Graph(nodes={
         "clock": Node("clock", "orpheus.builtin.signal_gen", params={"channels": channels}),
-        "batch": Node("batch", "orpheus.builtin.downrate",
-                      params={"channels": channels, "factor": frames // 32}),
         "a": Node("a", "outer", params={"width": channels}),
-    }, connections=[connection("clock:out", "batch:in"), connection("batch:out", "a:input")])
+    }, connections=[connection("clock:out", "a:input")])
+    if frames != project.block_size:
+        project.graph.nodes["batch"] = Node(
+            "batch", "orpheus.builtin.downrate", params={"channels": channels, "factor": frames // 32},
+        )
+        project.graph.connections = [connection("clock:out", "batch:in"), connection("batch:out", "a:input")]
     before = project_to_dict(project)
     result = preview_interfaces(project, registry)
     assert result["diagnostics"] == []
@@ -144,22 +149,24 @@ def test_automatic_input_signature_matches_buffer_through_recursive_aliases(
     buffer = next(buffer for buffer in plan.buffers.values() if buffer["to"] == endpoint)
     cfg = plan.node_configs["a__child__body"]
     assert cfg["port_signatures"]["in"]["frames"] == buffer["frame_count"] == frames
-    assert cfg["frames"] == frames
+    assert cfg["frames"] == 32
     assert plan.node_configs["clock"]["port_signatures"]["out"]["frames"] == 32
     assert project_to_dict(project) == before
 
 
-def test_automatic_input_is_resolved_per_connection_not_per_node(registry):
+def test_explicit_audio_payload_does_not_change_other_automatic_inputs(registry):
     project = Project(block_size=32, graph=Graph(nodes={
         "clock": Node("clock", "orpheus.builtin.signal_gen", params={"channels": 1}),
         "batch": Node("batch", "orpheus.builtin.downrate", params={"factor": 3, "channels": 1}),
         "mixer": Node("mixer", "orpheus.builtin.mixer", params={"channels": 1}),
     }, connections=[connection("clock:out", "batch:in"), connection("batch:out", "mixer:in0")]))
-    plan = GraphCompiler(registry).compile(flatten_project(project, registry))
-    signatures = plan.node_configs["mixer"]["port_signatures"]
-    assert signatures["in0"]["frames"] == 96
-    assert signatures["in1"]["frames"] == 32
-    assert signatures["out"]["frames"] == 96
+    result = preview_interfaces(project, registry)
+    signatures = {port["id"]: port["frames"] for port in result["nodes"]["mixer"]["ports"]}
+    assert signatures == {"in0": 32, "in1": 32, "out": 32}
+    edge = next(edge for edge in result["connections"] if edge["to"] == "mixer:in0")
+    assert edge["status"] == "mismatch"
+    with pytest.raises(CompileError, match=r"block size mismatch: batch:out \(96\) -> mixer:in0 \(32\)"):
+        GraphCompiler(registry).compile(flatten_project(project, registry))
 
 
 def test_automatic_input_resolution_preserves_explicit_port_constraints(registry):
@@ -173,7 +180,9 @@ def test_automatic_input_resolution_preserves_explicit_port_constraints(registry
     }, connections=[connection("clock:out", "batch:in"), connection("batch:out", "gain:in")]))
     signatures, _ = GraphCompiler(local).resolve_port_signatures(project)
     assert signatures["gain:in"]["frames"] == 64
-    assert signatures["gain:out"]["frames"] == 96
+    assert signatures["gain:out"]["frames"] == 32
+    with pytest.raises(CompileError, match=r"block size mismatch: batch:out \(96\) -> gain:in \(64\)"):
+        GraphCompiler(local).compile(flatten_project(project, local))
 
 
 def test_fixed_audio_payload_requires_an_explicit_consumer_signature(registry):
@@ -224,7 +233,7 @@ def test_configured_connection_mismatch_is_reported_without_rewriting(
     (48000, 48000, "mismatch"), (0, 24000, "matched"), (0.0, 24000, "matched"),
 ])
 def test_wav_rate_only_adapts_when_explicitly_automatic(registry, configured, expected, status):
-    project = Project(graph=Graph(nodes={
+    project = Project(block_size=32, graph=Graph(nodes={
         "source": Node("source", "orpheus.builtin.signal_gen", params={"channels": 2}),
         "convert": Node("convert", "orpheus.builtin.resample", params={"factor": 2, "channels": 2}),
         "sink": Node("sink", "orpheus.builtin.wav_out",
@@ -399,7 +408,8 @@ def test_expression_counts_multiple_distinct_port_signatures_and_no_inherited_ho
 def test_unconnected_input_expressions_use_declared_input_task_context(registry):
     project = Project(graph=Graph(nodes={"convert": Node("convert", "orpheus.builtin.resample")}))
     result = preview_interfaces(project, registry)
-    assert result["nodes"]["convert"]["ports"][1]["sample_rate"] == 24000
+    out = next(port for port in result["nodes"]["convert"]["ports"] if port["id"] == "out")
+    assert out["sample_rate"] == 24000
 
 
 def test_composite_alias_schema_and_save_do_not_invent_audio_or_f32(registry):
@@ -428,8 +438,11 @@ def test_latest_data_feedback_keeps_compile_equivalent_signatures(registry):
 
     local = registry.fork()
     local.add_manifest(ROOT / "orpheus_core" / "tests" / "fixtures" / "data_ports" / "component.yaml")
-    project = data_project(latest=True)
+    project = data_project()
+    project.graph.connections[-1] = connection("producer:scalar_out", "consumer:held")
     plan = GraphCompiler(local).compile(flatten_project(project, local))
+    held = next(buffer for buffer in plan.buffers.values() if buffer["to"] == "consumer:held")
+    assert held["timing"] == "latest"
     project.graph.connections.append(connection("consumer:scalar_out", "producer:held"))
     result = preview_interfaces(project, local)
     assert result["diagnostics"] == []
