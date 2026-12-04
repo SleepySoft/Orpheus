@@ -148,10 +148,16 @@
               "version": { "type": "string" },
               "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
             }
+          },
+          {
+            "type": "object",
+            "required": ["shared"],
+            "properties": { "shared": { "type": "string", "minLength": 1 } },
+            "additionalProperties": false
           }
         ]
       },
-      "description": "Component definitions imported by path/directory or global component id"
+      "description": "Component definitions imported by path/directory, global ID or parent export ID"
     },
     "resources": {
       "type": "object",

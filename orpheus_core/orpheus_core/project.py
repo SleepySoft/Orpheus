@@ -221,6 +221,7 @@ class Project:
     imports: list[Any] = field(default_factory=list)
     root_dir: Path | None = field(default=None, repr=False, compare=False)
     component_manifests: list[Path] = field(default_factory=list, repr=False, compare=False)
+    shared_exports_path: Path | None = field(default=None, repr=False, compare=False)
     layout_files: list[Path] = field(default_factory=list, repr=False, compare=False)
     layout_reference: dict[str, str] | None = field(default=None, repr=False, compare=False)
     node_ui: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
@@ -616,6 +617,7 @@ class ProjectLoader:
         seen_paths: set[Path] = set()
         seen_ids: dict[str, Path] = {}
         resolving_ids: list[str] = []
+        shared_exports: dict[str, str] | None = None
 
         def register_info(info: ComponentInfo) -> None:
             previous = seen_ids.get(info.id)
@@ -639,20 +641,49 @@ class ProjectLoader:
                     subcomponent.read_only = True
                 project.subcomponents.append(subcomponent)
 
-        def visit_file(manifest_path: Path, containment: Path) -> None:
+        def visit_file(manifest_path: Path, containment: Path, expected_id: str | None = None) -> None:
             resolved = manifest_path.resolve()
+            if not resolved.is_relative_to(containment):
+                raise ValueError(f"component import escapes project directory: {manifest_path}")
             if resolved in seen_paths:
+                if expected_id is not None and seen_ids.get(expected_id) != resolved:
+                    raise ValueError(f"共享组件 ID 与定义不符：{expected_id}")
                 return
             seen_paths.add(resolved)
             if not resolved.is_file():
                 raise FileNotFoundError(f"component import not found: {resolved}")
             info = registry.add_manifest(resolved)
+            if expected_id is not None and info.id != expected_id:
+                raise ValueError(f"共享组件 ID 与定义不符：{expected_id} ≠ {info.id}")
             register_info(info)
             for nested in info.manifest.get("imports", []) or []:
                 visit_import(nested, resolved, containment)
 
         def visit_import(item: Any, owner: Path, containment: Path) -> None:
+            nonlocal shared_exports
             if isinstance(item, dict):
+                if set(item) == {"shared"}:
+                    if owner != entry_path:
+                        raise ValueError("共享组件导入只能声明在工程入口")
+                    parent = base.parent
+                    exports_path = self._secure_path(parent, parent / "project.yaml", "shared-components.yaml")
+                    if shared_exports is None:
+                        if not (parent / "project.yaml").is_file() or not exports_path.is_file():
+                            raise ValueError(f"父工程未声明共享组件：{item['shared']}")
+                        exports = yaml.safe_load(exports_path.read_text(encoding="utf-8"))
+                        if not isinstance(exports, dict) or not all(
+                            isinstance(key, str) and isinstance(value, str) and value
+                            for key, value in exports.items()
+                        ):
+                            raise ValueError(f"共享组件清单必须是 ID 到定义路径的映射：{exports_path}")
+                        shared_exports = exports
+                        project.shared_exports_path = exports_path
+                    component_id = item["shared"]
+                    if component_id not in shared_exports:
+                        raise ValueError(f"父工程未公开共享组件：{component_id}")
+                    target = self._secure_path(parent, exports_path, shared_exports[component_id])
+                    visit_file(target, parent, expected_id=component_id)
+                    return
                 component_id = item.get("component")
                 if not component_id:
                     raise ValueError(f"invalid component import: {item!r}")

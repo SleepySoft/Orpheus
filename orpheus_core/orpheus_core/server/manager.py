@@ -69,7 +69,10 @@ class ProjectRecord:
 
     def current_dependency_versions(self) -> dict[Path, tuple[int, int]]:
         versions = {}
-        for path in {self.path, *self.project.component_manifests, *self.project.layout_files}:
+        paths = {self.path, *self.project.component_manifests, *self.project.layout_files}
+        if self.project.shared_exports_path is not None:
+            paths.add(self.project.shared_exports_path)
+        for path in paths:
             if path.is_file():
                 stat = path.stat()
                 versions[path] = (stat.st_mtime_ns, stat.st_size)

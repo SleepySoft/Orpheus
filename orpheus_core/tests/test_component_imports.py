@@ -470,6 +470,50 @@ def test_component_import_cannot_escape_project_directory(tmp_path: Path) -> Non
         ProjectLoader(builtin_registry()).load(project_dir)
 
 
+@pytest.mark.parametrize(
+    ("exports", "error"),
+    [
+        ({}, "未公开共享组件"),
+        ({"test.shared": "../outside.component.yaml"}, "escapes project directory"),
+        ({"test.shared": "wrong.component.yaml"}, "共享组件 ID 与定义不符"),
+    ],
+)
+def test_parent_shared_import_requires_a_matching_export(tmp_path: Path, exports: dict, error: str) -> None:
+    parent = tmp_path / "demo"
+    write_yaml(parent / "project.yaml", project_document([], "orpheus.builtin.gain"))
+    write_yaml(parent / "wrong.component.yaml", atomic_manifest("test.wrong"))
+    write_yaml(parent / "shared-components.yaml", exports)
+    write_yaml(parent / "nested" / "project.yaml",
+               project_document([{"shared": "test.shared"}], "test.shared"))
+    with pytest.raises(ValueError, match=error):
+        ProjectLoader(builtin_registry()).load(parent / "nested")
+
+
+def test_parent_shared_import_is_read_only_and_follows_parent_edits(tmp_path: Path) -> None:
+    parent = tmp_path / "workspace" / "demo"
+    definition = parent / "components" / "chain.component.yaml"
+    write_yaml(definition, composite_manifest("test.shared", "orpheus.builtin.gain", "gain"))
+    write_yaml(parent / "shared-components.yaml", {"test.shared": "components/chain.component.yaml"})
+    write_yaml(parent / "project.yaml",
+               project_document(["components/chain.component.yaml"], "test.shared"))
+    write_yaml(parent / "nested" / "project.yaml",
+               project_document([{"shared": "test.shared"}], "test.shared"))
+    manager = ProjectManager(tmp_path, builtin_registry())
+    parent_document = manager.get_document("demo")
+    child_document = manager.get_document("demo/nested")
+    assert manager.get("demo/nested").project.component_manifests == [definition]
+    assert child_document["subcomponents"][0]["read_only"] is True
+
+    parent_document["subcomponents"][0]["name"] = "Edited from parent"
+    manager.put("demo", parent_document)
+    child_document = manager.get_document("demo/nested")
+    assert child_document["subcomponents"][0]["name"] == "Edited from parent"
+    child_document["subcomponents"][0]["name"] = "Must not write back"
+    manager.put("demo/nested", child_document)
+    assert manager.get_document("demo/nested")["subcomponents"][0]["name"] == "Edited from parent"
+    assert yaml.safe_load(definition.read_text(encoding="utf-8"))["name"] == "Edited from parent"
+
+
 def test_duplicate_imported_component_ids_are_rejected(tmp_path: Path) -> None:
     project_dir = tmp_path / "project"
     write_yaml(project_dir / "a.component.yaml", atomic_manifest("test.duplicate"))
