@@ -12,7 +12,7 @@ export default function DriveEdge({
   const [phase, setPhase] = React.useState('0');
   const [error, setError] = React.useState('');
   const entryCount = data?.entryRefs?.length || 0;
-  const label = `驱动 →${driveTimingLabel(data) ? ` ${driveTimingLabel(data)}` : ''}`
+  const label = `${data?.sequenceOrder ? `${data.sequenceOrder} · ` : ''}驱动 →${driveTimingLabel(data) ? ` ${driveTimingLabel(data)}` : ''}`
     + (entryCount ? ` · ${entryCount}个内部入口` : '');
   const [path, x, y] = getBezierPath({
     sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition,

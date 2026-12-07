@@ -41,6 +41,9 @@ import {
   reconnectDriveEdge,
   driveMembershipsForViews,
   projectDriveEdgesForView,
+  driveSequenceSteps,
+  reorderDriveSequence,
+  driveSequenceTargets,
   removeFlowEdgesForNodes,
 } from './graphUtils';
 import OrpheusNode from './OrpheusNode';
@@ -1966,6 +1969,24 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   const activeEdgeInspection = edgeInspection?.project === current && edgeInspection?.view === activeView
     ? edgeInspection : null;
 
+  const [expandedSequences, setExpandedSequences] = useState({});
+  const sequenceKey = (id) => JSON.stringify([current, activeView, id]);
+  const sequenceNodes = useMemo(() => {
+    if (flowMode !== 'task_sequence') return [];
+    return view.nodes.filter((node) => node.data.component === 'orpheus.builtin.trigger_divider'
+      && Number(node.data.params?.factor ?? 2) === 1);
+  }, [flowMode, view.nodes]);
+  const sequenceEdges = useMemo(() => {
+    const entries = new Map();
+    for (const node of sequenceNodes) {
+      const expanded = !!expandedSequences[JSON.stringify([current, activeView, node.id])];
+      driveSequenceSteps(view.edges, node.id).forEach((edge, index) => {
+        entries.set(edge.id, { expanded, order: index + 1 });
+      });
+    }
+    return entries;
+  }, [sequenceNodes, view.edges, expandedSequences, current, activeView]);
+
   // 已连接接口始终可见；形状失配标红保留，显露不改变连线与驱动。
   const displayEdges = useMemo(
     () => {
@@ -1979,13 +2000,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         return slot;
       };
       return projectDriveEdgesForView(view.nodes, view.edges)
-        .filter((e) => !isDriveEdge(e) || flowMode === 'task_sequence')
+        .filter((e) => !isDriveEdge(e) || (flowMode === 'task_sequence'
+          && (sequenceEdges.get(e.id)?.expanded ?? true)))
         .map((e) => {
           if (isDriveEdge(e)) return {
             ...e, type: 'drive',
+            ...(sequenceEdges.has(e.id) ? { updatable: false } : {}),
             data: {
               ...e.data,
-              ...(canEdit && !activeSub?.read_only ? { onTimingChange: (timing) => {
+              sequenceOrder: sequenceEdges.get(e.id)?.order,
+              ...(canEdit && !activeSub?.read_only && !sequenceEdges.has(e.id) ? { onTimingChange: (timing) => {
                 updateView(activeView, (currentView) => ({
                   ...currentView,
                   edges: currentView.edges.map((edge) => edge.id === e.id || e.data?.entryEdgeIds?.includes(edge.id)
@@ -2019,7 +2043,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         });
     },
     [canEdit, view.edges, view.nodes, flowMode, activeView, activeSub, updateView, portInterfaces,
-      inspectEdge, activeEdgeInspection]
+      inspectEdge, activeEdgeInspection, sequenceEdges]
   );
 
   const viewMemberships = useMemo(() => driveMembershipsForViews(views, flowMode),
@@ -2056,6 +2080,39 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       return decorated;
     });
   }, [canEdit, activeSub, view.nodes, view.edges, flowMode, memberships, portInterfaces]);
+
+  const canvasNodes = sequenceNodes.length ? displayNodes.map((node) => {
+    if (!sequenceNodes.some((sequence) => sequence.id === node.id)) return node;
+    const key = sequenceKey(node.id);
+    const editable = canEdit && !activeSub?.read_only;
+    const targets = editable ? driveSequenceTargets(displayNodes, view.edges, node.id) : [];
+    const change = (edit) => {
+      if (!editable || !canEditRef.current) return;
+      updateView(activeView, (v) => ({ ...v, edges: edit(v.edges) }));
+      setDirty(true);
+    };
+    const steps = driveSequenceSteps(view.edges, node.id).map((edge) => ({
+      id: edge.id,
+      endpoint: `${edge.target}:${edge.targetHandle}`,
+      label: `${displayNodes.find((target) => target.id === edge.target)?.data.label || edge.target} · ${edge.targetHandle}`,
+    }));
+    return { ...node, data: { ...node.data, editorReadOnly: !editable, driveSequence: {
+      steps,
+      targets,
+      expanded: !!expandedSequences[key],
+      toggle: () => setExpandedSequences((previous) => ({ ...previous, [key]: !previous[key] })),
+      move: (step, target) => change((edges) => reorderDriveSequence(edges, node.id, step, target)),
+      remove: (id) => change((edges) => edges.filter((edge) => edge.id !== id)),
+      add: (endpoint) => {
+        const target = targets.find((item) => item.endpoint === endpoint);
+        if (!target) { setStatus('未添加调用：请选择可用的处理入口'); return; }
+        change((edges) => addEdge({
+          id: `ed-${node.id}:out-${endpoint}`, type: 'drive',
+          source: node.id, sourceHandle: 'out', target: target.node, targetHandle: target.port,
+        }, edges));
+      },
+    } } };
+  }) : displayNodes;
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
   const inspectedEdge = activeEdgeInspection
@@ -2515,7 +2572,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
             driveLinking: canEdit && driveLinking && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
-            nodes={displayNodes}
+            nodes={canvasNodes}
             edges={displayEdges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}

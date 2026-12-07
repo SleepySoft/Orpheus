@@ -4,6 +4,7 @@ import { Handle, Position, NodeResizer, useUpdateNodeInternals } from 'reactflow
 import { resolveShape, shapeText, CTL_PREFIX, driveHandles, DRIVE_IN, DRIVE_OUT } from './graphUtils';
 import { NODE_WIDGETS } from './nodeWidgets';
 import { NodeActionsContext } from './NodeActionsContext';
+import DriveSequence from './DriveSequence';
 import { PLACEHOLDER_ID } from './placeholder';
 import { interfaceState, portSignature, portOrigin, bindingStatus, accessText, canEditDesignParameter, isInitializationParameter } from './interfaceModel';
 
@@ -134,6 +135,11 @@ const BodyWidget = NODE_WIDGETS[data.component];
   React.useEffect(() => {
     updateNodeInternals(id);
   }, [handleSignature, id, showControlLinks, driveLinking, updateNodeInternals]);
+
+  const sequenceSize = data.driveSequence?.steps.length;
+  React.useEffect(() => {
+    updateNodeInternals(id);
+  }, [id, sequenceSize, updateNodeInternals]);
 
   // compiled rate badge, e.g. "48kHz" or "24kHz ÷2" (visible time tree)
   // 时钟源（信号/扫频/设备/wav 输入）显示 ⏱ 徽标：图采样率以它为准
@@ -357,6 +363,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
         <div className="node-ports inputs">{inputs.map((p) => renderRow(p, true))}</div>
         <div className="node-ports outputs">{outputs.map((p) => renderRow(p, false))}</div>
       </div>
+      {data.driveSequence && <DriveSequence sequence={data.driveSequence} readOnly={data.editorReadOnly} />}
       {/* 参数显露不授予控制权限；已有旧线保留不可连接锚点。 */}
       {initializationParameters.length > 0 && <div className="node-initial-config">
         <div className="initial-config-title">初始化配置</div>

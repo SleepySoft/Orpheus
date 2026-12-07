@@ -368,6 +368,41 @@ export function flowDriveConnections(edges) {
   }));
 }
 
+export function driveSequenceSteps(edges, source) {
+  return edges.filter((edge) => isDriveEdge(edge) && edge.source === source && edge.sourceHandle === 'out');
+}
+
+export function reorderDriveSequence(edges, source, stepId, targetId) {
+  const steps = driveSequenceSteps(edges, source);
+  const from = steps.findIndex((edge) => edge.id === stepId);
+  const to = steps.findIndex((edge) => edge.id === targetId);
+  if (from < 0 || to < 0 || from === to) return edges;
+  steps.splice(to, 0, ...steps.splice(from, 1));
+  const ids = new Set(steps.map((edge) => edge.id));
+  let index = 0;
+  return edges.map((edge) => ids.has(edge.id) ? steps[index++] : edge);
+}
+
+export function driveSequenceTargets(nodes, edges, source) {
+  const calls = resolvedDriveEdges(nodes, edges);
+  const called = new Set(calls.map((edge) => edge.target));
+  const upstream = new Set([source]);
+  const pending = [source];
+  while (pending.length) {
+    const id = pending.pop();
+    for (const edge of calls) {
+      if (edge.target !== id || upstream.has(edge.source)) continue;
+      upstream.add(edge.source);
+      pending.push(edge.source);
+    }
+  }
+  return nodes.flatMap(({ id, data }) => {
+    if (upstream.has(id) || called.has(id) || data.clockSource || data.missing) return [];
+    return (data.ports || []).filter((port) => port.direction === 'input' && port.process === true)
+      .map((port) => ({ node: id, port: port.id, endpoint: `${id}:${port.id}`, label: `${data.label} · ${port.id}` }));
+  });
+}
+
 function visibleDriveNodeId(id, ids) {
   if (ids.includes(id)) return id;
   return ids.filter((node) => id.startsWith(`${node}__`))

@@ -14,6 +14,9 @@ const components = [
   { id: 'orpheus.builtin.gain', name: '增益', ports: audioPorts,
     parameters: [{ id: 'channels', type: 'int', default: 2 }] },
 ];
+
+const triggerIn = { id: 'in', type: 'trigger', direction: 'input', process: true };
+const triggerOut = { id: 'out', type: 'trigger', direction: 'output', drive_port_no: 1 };
 const document = {
   version: '1.0.0', metadata: { name: 'drive-buffer-preview' },
   flow_mode: 'task_sequence', block_size: 32, sample_rate: 48000,
@@ -126,4 +129,64 @@ test('源本体连接普通组件本体，退出后仍可连接PCM，保存两�
   expect(saved.drive_connections).toEqual([{ from: 'clock:out', to: 'host_in:in' }]);
   expect(saved.graph.connections).toEqual([{ from: 'host_in:out', to: 'gain:in' }]);
   expect(errors).toEqual([]);
+});
+
+test('顺序调用默认折叠出线，编辑清单按编号写回驱动声明', async ({ page }) => {
+  const name = 'drive-sequence-preview';
+  const catalog = [...components,
+    { id: 'orpheus.builtin.trigger_divider', name: '触发分频器', declared_interfaces: true,
+      ports: [triggerIn, triggerOut], parameters: [{ id: 'factor', default: 2, type: 'int' }] },
+    { id: 'test.step', name: '处理', declared_interfaces: true, ports: [triggerIn], parameters: [] }];
+  const call = (node) => ({ from: 'sequence:out', to: `${node}:in` });
+  let persisted = { ...document, metadata: { name },
+    graph: { connections: [], nodes: [
+      { id: 'sequence', component: 'orpheus.builtin.trigger_divider',
+        params: { factor: 1 }, position: { x: 0, y: 0 } },
+      ...['alpha', 'bravo', 'charlie'].map((id, i) => ({
+        id, label: id, component: 'test.step', position: { x: 500, y: 50 + i * 150 },
+      })),
+    ] },
+    drive_connections: [call('alpha'), call('bravo')] };
+  await page.route('**/api/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith('/api/editor/')) return route.continue();
+    if (request.method() === 'PUT' && path === `/api/projects/${name}`) {
+      persisted = request.postDataJSON();
+      return route.fulfill({ json: { revision: '"fixture"' } });
+    }
+    let result;
+    if (path === '/api/projects') result = [{ name }];
+    else if (path === `/api/projects/${name}`) result = persisted;
+    else if (path === '/api/components' || path.endsWith('/components')) result = catalog;
+    else if (path.endsWith('/revision')) result = { revision: '"fixture"' };
+    else if (path.endsWith('/node_notes')) result = { notes: {} };
+    else if (path.endsWith('/rt/status')) result = { running: false, logs: [], probes: {} };
+    else if (path === '/api/examples') result = [];
+    else if (path === '/api/devices') result = { capture: [], playback: [] };
+    else return route.fulfill({ status: 404, json: { detail: path } });
+    return route.fulfill({ json: result, headers: { etag: '"fixture"' } });
+  });
+  await page.goto('/');
+  const panel = page.getByRole('region', { name: '顺序调用' });
+  const rows = panel.locator('.drive-sequence-target');
+  const wires = page.locator('.react-flow__edge-drive');
+  await expect(rows).toHaveText(['alpha · in', 'bravo · in']);
+  await expect(wires).toHaveCount(0);
+  await panel.getByRole('button', { name: '展开驱动线' }).click();
+  await expect(wires).toHaveCount(2);
+  await expect(page.locator('.drive-edge-label')).toHaveText(['1 · 驱动 →', '2 · 驱动 →']);
+  await panel.getByRole('button', { name: '收起驱动线' }).click();
+  await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+  await panel.getByLabel('调用目标').selectOption('charlie:in');
+  await panel.getByRole('button', { name: '添加' }).click();
+  await panel.locator('li').last().dragTo(panel.locator('li').first());
+  await expect(rows).toHaveText(['charlie · in', 'alpha · in', 'bravo · in']);
+  await panel.getByRole('button', { name: '移除 alpha · in' }).click();
+  await page.getByRole('button', { name: '保存', exact: true }).click();
+  await expect.poll(() => persisted.drive_connections).toEqual([call('charlie'), call('bravo')]);
+  expect(persisted.graph.connections).toEqual([]);
+  await page.reload();
+  await expect(rows).toHaveText(['charlie · in', 'bravo · in']);
+  await expect(wires).toHaveCount(0);
 });

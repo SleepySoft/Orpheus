@@ -2098,6 +2098,61 @@ pre {
   padding: 8px;
   border-left: 3px solid #7950b8;
 }
+.drive-sequence {
+  margin: 4px 8px 8px;
+  padding: 8px;
+  width: 255px;
+  border: 1px solid #5a4d78;
+  border-radius: 7px;
+  background: #241e34;
+  color: #ebe4fb;
+  font-size: 12px;
+}
+.drive-sequence-heading, .drive-sequence li, .drive-sequence-add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.drive-sequence-heading { justify-content: space-between; margin-bottom: 5px; }
+.drive-sequence small { color: #c1b5d7; }
+.drive-sequence ol {
+  list-style: none;
+  padding: 0 3px 0 0;
+  margin: 7px 0;
+  max-height: 205px;
+  overflow: auto;
+}
+.drive-sequence li { padding: 3px 0; }
+.drive-sequence li[draggable="true"] { cursor: grab; }
+.drive-sequence-index {
+  padding: 1px 4px;
+  min-width: 14px;
+  text-align: center;
+  border-radius: 4px;
+  background: #483763;
+  color: #e1ceff;
+  font-variant-numeric: tabular-nums;
+}
+.drive-sequence-target {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.drive-sequence-buttons { display: flex; gap: 2px; }
+.drive-sequence select { flex: 1; min-width: 0; }
+.drive-sequence :is(button, select) {
+  color: inherit;
+  border: 1px solid #665583;
+  border-radius: 4px;
+  background: #322744;
+  padding: 2px 5px;
+  font-size: 11px;
+}
+.drive-sequence button:not(:disabled):hover { background: #483763; cursor: pointer; }
+.drive-sequence button:disabled { opacity: 0.45; }
+
 .drive-edge-label:focus-within {
   z-index: 20;
 }
