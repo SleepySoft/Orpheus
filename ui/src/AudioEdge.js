@@ -41,15 +41,22 @@ export default function AudioEdge({
     : data?.status === 'blocked' ? `连线未校验：${data.message}` : '等待后端连线校验');
   const labelled = !!data?.signalLabel;
   const highlight = hovered || data?.labelSelected;
+  const offset = (side, slot) => (side === 'out' ? 1 : -1) * (12 + slot * 160);
+  const endpoints = [
+    { side: 'out', x: sourceX, y: sourceY, slot: data?.sourceTagSlot || 0 },
+    { side: 'in', x: targetX, y: targetY, slot: data?.targetTagSlot || 0 },
+  ];
   const endpointLabel = (side, x, y, slot) => (
-    <button type="button" className={`signal-tag nodrag nopan${highlight ? ' highlighted' : ''}${invalid ? ' invalid' : ''}`}
-      style={{ transform: `translate(${x}px, ${y - slot * 24}px) translate(${side === 'out' ? '8px' : 'calc(-100% - 8px)'}, -115%)` }}
-      title={title}
+    <button key={side} type="button" className={`signal-tag signal-${side} nodrag nopan${highlight ? ' highlighted' : ''}${invalid ? ' invalid' : ''}`}
+      style={{ left: x + offset(side, slot), top: y }}
+      title={`${data.signalLabel} · ${title}`}
       aria-label={`${side === 'out' ? '源端' : '目标端'}标签：${data.signalLabel}`}
       onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
       onFocus={() => setHovered(true)} onBlur={() => setHovered(false)}
       onClick={(event) => { event.stopPropagation(); data.inspectLabel?.(); }}>
-      {side === 'out' ? '出 ' : '入 '}{data.signalLabel}{invalid ? ' ⚠' : data.status === 'blocked' ? ' · 未校验' : ''}
+      <span className="signal-tag-direction">{side === 'out' ? '出' : '入'}</span>
+      <span className="signal-tag-name">{data.signalLabel}</span>
+      {invalid ? <span aria-hidden="true">⚠</span> : data.status === 'blocked' ? <span aria-hidden="true">?</span> : null}
     </button>
   );
   return (
@@ -57,6 +64,10 @@ export default function AudioEdge({
     <g className={`audio-edge-path${invalid ? ' mismatch' : ''}`}
       data-connection-status={data?.status || 'pending'}>
       <title>{title}</title>
+      {labelled && !data.showLabelWire && endpoints.map(({ side, x, y, slot }) => (
+        <line key={side} className={`signal-lead signal-${side}${invalid ? ' invalid' : ''}`}
+          x1={x} x2={x + offset(side, slot)} y1={y} y2={y} />
+      ))}
       {(!labelled || data.showLabelWire) && <BaseEdge
         id={id}
         path={edgePath}
@@ -64,8 +75,7 @@ export default function AudioEdge({
       />}
     </g>
     {labelled && <EdgeLabelRenderer>
-      {endpointLabel('out', sourceX, sourceY, data.sourceTagSlot || 0)}
-      {endpointLabel('in', targetX, targetY, data.targetTagSlot || 0)}
+      {endpoints.map(({ side, x, y, slot }) => endpointLabel(side, x, y, slot))}
     </EdgeLabelRenderer>}
     </>
   );

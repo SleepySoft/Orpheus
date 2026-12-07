@@ -29,9 +29,24 @@ test('连线标签按端点配对，可跳转、保存并恢复实线', async ({
       return { x: point.x, y: point.y };
     });
     await page.mouse.click(middle.x, middle.y);
-    page.once('dialog', (dialog) => dialog.accept('音频'));
+    await page.getByRole('textbox', { name: '标签名称' }).fill('音频');
     await page.getByRole('button', { name: '转为标签' }).click();
     await expect(page.locator('.signal-tag')).toHaveCount(4);
+    const geometry = await page.locator('.signal-tag').evaluateAll((tags) => tags.map((tag) => {
+      const rect = tag.getBoundingClientRect();
+      const outgoing = tag.classList.contains('signal-out');
+      const handle = document.querySelector(outgoing
+        ? '[data-id="src"] .react-flow__handle[data-handleid="out"]'
+        : `[data-id="${tag.classList.contains('invalid') ? 'bad' : 'ok'}"] .react-flow__handle[data-handleid="in"]`);
+      const port = handle.getBoundingClientRect();
+      return { outgoing, left: rect.left, right: rect.right, deltaY: (rect.top + rect.bottom - port.top - port.bottom) / 2 };
+    }));
+    for (const tag of geometry) expect(Math.abs(tag.deltaY)).toBeLessThan(1);
+    const outgoing = geometry.filter((tag) => tag.outgoing).sort((a, b) => a.left - b.left);
+    expect(outgoing[1].left).toBeGreaterThan(outgoing[0].right);
+    const validColor = (side) => page.locator(`.signal-tag.signal-${side}:not(.invalid)`)
+      .evaluate((tag) => getComputedStyle(tag).backgroundColor);
+    expect(await validColor('out')).not.toBe(await validColor('in'));
     await expect(invalid.locator('.react-flow__edge-path')).toHaveCount(0);
     const badTag = page.locator('.signal-tag.invalid').filter({ hasText: '入' });
     await badTag.click();
@@ -51,6 +66,9 @@ test('连线标签按端点配对，可跳转、保存并恢复实线', async ({
     await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
     await expect(page.locator('.signal-tag')).toHaveCount(4);
     await badTag.click();
+    await page.getByRole('textbox', { name: '标签名称' }).fill('新名称');
+    await page.getByRole('button', { name: '修改标签' }).click();
+    await expect(page.locator('.signal-tag').filter({ hasText: '新名称' })).toHaveCount(2);
     await page.getByRole('button', { name: '恢复实线' }).click();
     await expect(page.locator('.signal-tag')).toHaveCount(2);
     await expect(invalid.locator('.react-flow__edge-path')).toHaveCount(1);

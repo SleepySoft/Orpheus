@@ -50,6 +50,7 @@ import DriveEdge from './DriveEdge';
 import SignalLegend from './SignalLegend';
 import ParamPanel from './ParamPanel';
 import ParameterWorkspace from './ParameterWorkspace';
+import SignalLabelPanel from './SignalLabelPanel';
 import ParamBrowser from './ParamBrowser';
 import Palette from './Palette';
 import SourceComponentDialog from './SourceComponentDialog';
@@ -2059,16 +2060,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
   const inspectedEdge = activeEdgeInspection
     ? displayEdges.find((edge) => edge.id === activeEdgeInspection.id) : null;
-  const editSignalLabel = (remove = false) => {
-    const previous = inspectedEdge.data?.signalLabel;
-    const label = remove ? '' : window.prompt('连线标签名称（最多 80 字）', previous || inspectedEdge.sourceHandle);
-    if (label === null || (!remove && !label.trim())) return;
-    if (label.trim().length > 80) {
-      setStatus('连线标签名称不能超过 80 字');
-      return;
-    }
+  const editSignalLabel = (label) => {
+    if (!canEdit || activeSub?.read_only || label === (inspectedEdge.data?.signalLabel || '')) return;
     updateView(activeView, (v) => ({ ...v, edges: v.edges.map((e) => e.id === inspectedEdge.id
-      ? { ...e, data: { ...e.data, signalLabel: label.trim() } } : e) }));
+      ? { ...e, data: { ...e.data, signalLabel: label } } : e) }));
     setDirty(true);
   };
   const jumpToEdgeEnd = (id) => {
@@ -2566,23 +2561,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         </div>
         <ParameterWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}>
             {inspectedEdge?.type === 'audio' && (
-              <section aria-label="连线标签">
-                <h4>{inspectedEdge.data.signalLabel || '连线标签'}</h4>
-                <p>{inspectedEdge.source}:{inspectedEdge.sourceHandle} → {inspectedEdge.target}:{inspectedEdge.targetHandle}</p>
-                {inspectedEdge.data.signalLabel && <>
-                  <button type="button" onClick={() => jumpToEdgeEnd(inspectedEdge.source)}>跳到来源</button>
-                  <button type="button" onClick={() => jumpToEdgeEnd(inspectedEdge.target)}>跳到去向</button>
-                  <button type="button" onClick={() => setEdgeInspection((previous) => (
-                    { ...previous, showWire: !previous.showWire }
-                  ))}>{activeEdgeInspection.showWire ? '隐藏临时连线' : '临时显示连线'}</button>
-                </>}
-                {canEdit && <>
-                  <button type="button" onClick={() => editSignalLabel()}>
-                    {inspectedEdge.data.signalLabel ? '修改标签' : '转为标签'}
-                  </button>
-                  {inspectedEdge.data.signalLabel && <button type="button" onClick={() => editSignalLabel(true)}>恢复实线</button>}
-                </>}
-              </section>
+              <SignalLabelPanel key={JSON.stringify([current, activeView, inspectedEdge.id])}
+                edge={inspectedEdge} editable={canEdit && !activeSub?.read_only}
+                showWire={!!activeEdgeInspection.showWire} onJump={jumpToEdgeEnd} onChange={editSignalLabel}
+                onToggleWire={() => setEdgeInspection((previous) => ({ ...previous, showWire: !previous.showWire }))} />
             )}
             {edgeError && (
               <section aria-label="连线错误" role="status">
