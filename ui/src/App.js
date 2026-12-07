@@ -1969,8 +1969,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   const activeEdgeInspection = edgeInspection?.project === current && edgeInspection?.view === activeView
     ? edgeInspection : null;
 
-  const [expandedSequences, setExpandedSequences] = useState({});
-  const sequenceKey = (id) => JSON.stringify([current, activeView, id]);
   const sequenceNodes = useMemo(() => {
     if (flowMode !== 'task_sequence') return [];
     return view.nodes.filter((node) => node.data.component === 'orpheus.builtin.trigger_divider'
@@ -1978,14 +1976,17 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   }, [flowMode, view.nodes]);
   const sequenceEdges = useMemo(() => {
     const entries = new Map();
+    const targetSlots = new Map();
     for (const node of sequenceNodes) {
-      const expanded = !!expandedSequences[JSON.stringify([current, activeView, node.id])];
       driveSequenceSteps(view.edges, node.id).forEach((edge, index) => {
-        entries.set(edge.id, { expanded, order: index + 1 });
+        const target = `${edge.target}:${edge.targetHandle}`;
+        const slot = targetSlots.get(target) || 0;
+        targetSlots.set(target, slot + 1);
+        entries.set(edge.id, { order: index + 1, sourceLabel: node.data.label, slot });
       });
     }
     return entries;
-  }, [sequenceNodes, view.edges, expandedSequences, current, activeView]);
+  }, [sequenceNodes, view.edges]);
 
   // 已连接接口始终可见；形状失配标红保留，显露不改变连线与驱动。
   const displayEdges = useMemo(
@@ -2000,16 +2001,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         return slot;
       };
       return projectDriveEdgesForView(view.nodes, view.edges)
-        .filter((e) => !isDriveEdge(e) || (flowMode === 'task_sequence'
-          && (sequenceEdges.get(e.id)?.expanded ?? true)))
+        .filter((e) => !isDriveEdge(e) || flowMode === 'task_sequence')
         .map((e) => {
+          const sequence = sequenceEdges.get(e.id);
           if (isDriveEdge(e)) return {
             ...e, type: 'drive',
-            ...(sequenceEdges.has(e.id) ? { updatable: false } : {}),
+            ...(sequence ? { sourceHandle: e.id, updatable: false, selectable: false } : {}),
             data: {
               ...e.data,
-              sequenceOrder: sequenceEdges.get(e.id)?.order,
-              ...(canEdit && !activeSub?.read_only && !sequenceEdges.has(e.id) ? { onTimingChange: (timing) => {
+              sequence,
+              ...(canEdit && !activeSub?.read_only && !sequence ? { onTimingChange: (timing) => {
                 updateView(activeView, (currentView) => ({
                   ...currentView,
                   edges: currentView.edges.map((edge) => edge.id === e.id || e.data?.entryEdgeIds?.includes(edge.id)
@@ -2083,7 +2084,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
 
   const canvasNodes = sequenceNodes.length ? displayNodes.map((node) => {
     if (!sequenceNodes.some((sequence) => sequence.id === node.id)) return node;
-    const key = sequenceKey(node.id);
     const editable = canEdit && !activeSub?.read_only;
     const targets = editable ? driveSequenceTargets(displayNodes, view.edges, node.id) : [];
     const change = (edit) => {
@@ -2093,14 +2093,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     };
     const steps = driveSequenceSteps(view.edges, node.id).map((edge) => ({
       id: edge.id,
-      endpoint: `${edge.target}:${edge.targetHandle}`,
       label: `${displayNodes.find((target) => target.id === edge.target)?.data.label || edge.target} · ${edge.targetHandle}`,
     }));
     return { ...node, data: { ...node.data, editorReadOnly: !editable, driveSequence: {
       steps,
       targets,
-      expanded: !!expandedSequences[key],
-      toggle: () => setExpandedSequences((previous) => ({ ...previous, [key]: !previous[key] })),
       move: (step, target) => change((edges) => reorderDriveSequence(edges, node.id, step, target)),
       remove: (id) => change((edges) => edges.filter((edge) => edge.id !== id)),
       add: (endpoint) => {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath } from 'reactflow';
 import { driveTimingLabel } from './graphUtils';
+import { driveStepLabel } from './DriveSequence';
 
 /** 节点级驱动箭头，不占用普通数据端口。 */
 export default function DriveEdge({
@@ -12,7 +13,7 @@ export default function DriveEdge({
   const [phase, setPhase] = React.useState('0');
   const [error, setError] = React.useState('');
   const entryCount = data?.entryRefs?.length || 0;
-  const label = `${data?.sequenceOrder ? `${data.sequenceOrder} · ` : ''}驱动 →${driveTimingLabel(data) ? ` ${driveTimingLabel(data)}` : ''}`
+  const label = `驱动 →${driveTimingLabel(data) ? ` ${driveTimingLabel(data)}` : ''}`
     + (entryCount ? ` · ${entryCount}个内部入口` : '');
   const [path, x, y] = getBezierPath({
     sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition,
@@ -37,6 +38,21 @@ export default function DriveEdge({
     data.onTimingChange({ every: period, phase: offset });
     setEditing(false);
   };
+  if (data?.sequence) {
+    const step = driveStepLabel(data.sequence.order);
+    const x = targetX - 10 - data.sequence.slot * 58;
+    return (
+      <>
+        <line className="drive-step-lead" x1={x} x2={targetX} y1={targetY} y2={targetY} />
+        <EdgeLabelRenderer>
+          <span className="drive-step-tag drive-step-target" style={{ left: x, top: targetY }}
+            title={`${data.sequence.sourceLabel} · ${step}`}>
+            {step}
+          </span>
+        </EdgeLabelRenderer>
+      </>
+    );
+  }
   return (
     <>
       <defs>

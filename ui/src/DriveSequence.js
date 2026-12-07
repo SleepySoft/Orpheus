@@ -1,21 +1,31 @@
 import React, { useState } from 'react';
+import { Handle, Position } from 'reactflow';
+
+export const driveStepLabel = (order) => `Task ${String(order).padStart(2, '0')}`;
 
 export default function DriveSequence({ sequence, readOnly }) {
-  const { steps, expanded, toggle, targets, add, move, remove } = sequence;
+  const { steps, targets, add, move, remove } = sequence;
   const [target, setTarget] = useState('');
   const [dragged, setDragged] = useState(null);
   return (
     <section className="drive-sequence nodrag nopan nowheel" aria-label="顺序调用">
       <div className="drive-sequence-heading">
         <strong>顺序调用 · {steps.length} 步</strong>
-        {steps.length > 0 && <button type="button" aria-pressed={expanded} onClick={toggle}>
-          {expanded ? '收起驱动线' : '展开驱动线'}
-        </button>}
       </div>
       <small>按编号同步调用，上一项返回后再执行下一项。</small>
       {steps.length > 0 && <ol>
         {steps.map((step, index) => (
-          <li key={step.id} draggable={!readOnly}
+          <li key={step.id} draggable={!readOnly} title={step.label}
+            onKeyDown={(event) => {
+              if (readOnly || event.target !== event.currentTarget) return;
+              const offset = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+              if (offset && steps[index + offset]) {
+                event.preventDefault();
+                event.stopPropagation();
+                move(step.id, steps[index + offset].id);
+              }
+            }}
+            tabIndex={readOnly ? undefined : 0}
             onDragStart={(event) => {
               event.dataTransfer.setData('text/plain', step.id);
               event.dataTransfer.effectAllowed = 'move';
@@ -34,16 +44,13 @@ export default function DriveSequence({ sequence, readOnly }) {
               move(dragged, step.id);
               setDragged(null);
             }}>
-            <span className="drive-sequence-index">{index + 1}</span>
-            <span className="drive-sequence-target" title={step.endpoint}>{step.label}</span>
-            {!readOnly && <div className="drive-sequence-buttons">
-              <button type="button" aria-label={`上移 ${step.label}`} disabled={index === 0}
-                onClick={() => move(step.id, steps[index - 1].id)}>↑</button>
-              <button type="button" aria-label={`下移 ${step.label}`} disabled={index === steps.length - 1}
-                onClick={() => move(step.id, steps[index + 1].id)}>↓</button>
-              <button type="button" aria-label={`移除 ${step.label}`}
-                onClick={() => remove(step.id)}>×</button>
-            </div>}
+            <span className="drive-step-tag" aria-label={`${driveStepLabel(index + 1)}：${step.label}`}>
+              {driveStepLabel(index + 1)}
+            </span>
+            {!readOnly && <button type="button" aria-label={`移除 ${step.label}`}
+              onClick={() => remove(step.id)}>×</button>}
+            <Handle type="source" position={Position.Right} id={step.id}
+              className="drive-step-handle" isConnectable={false} />
           </li>
         ))}
       </ol>}

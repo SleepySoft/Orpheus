@@ -2101,14 +2101,14 @@ pre {
 .drive-sequence {
   margin: 4px 8px 8px;
   padding: 8px;
-  width: 255px;
+  width: 320px;
   border: 1px solid #5a4d78;
   border-radius: 7px;
   background: #241e34;
   color: #ebe4fb;
   font-size: 12px;
 }
-.drive-sequence-heading, .drive-sequence li, .drive-sequence-add {
+.drive-sequence-heading, .drive-sequence-add {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -2117,30 +2117,44 @@ pre {
 .drive-sequence small { color: #c1b5d7; }
 .drive-sequence ol {
   list-style: none;
-  padding: 0 3px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 6px 0 0;
   margin: 7px 0;
-  max-height: 205px;
-  overflow: auto;
 }
-.drive-sequence li { padding: 3px 0; }
+.drive-sequence li {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
 .drive-sequence li[draggable="true"] { cursor: grab; }
-.drive-sequence-index {
-  padding: 1px 4px;
-  min-width: 14px;
-  text-align: center;
+.drive-step-tag {
+  padding: 2px 5px;
+  border: 1px solid #8971b1;
   border-radius: 4px;
-  background: #483763;
-  color: #e1ceff;
+  background: #382850;
+  color: #eadbff;
+  font: 600 11px system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-}
-.drive-sequence-target {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
-.drive-sequence-buttons { display: flex; gap: 2px; }
+.drive-step-target {
+  position: absolute;
+  transform: translate(-100%, -50%);
+  pointer-events: auto;
+}
+.drive-step-lead { stroke: #b197fc; stroke-width: 1.5px; }
+.drive-sequence .react-flow__handle.drive-step-handle {
+  right: -8px;
+  width: 6px;
+  height: 6px;
+  min-width: 6px;
+  min-height: 6px;
+  border-color: #dec8ff;
+  background: #8b65c5;
+}
 .drive-sequence select { flex: 1; min-width: 0; }
 .drive-sequence :is(button, select) {
   color: inherit;

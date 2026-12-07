@@ -131,7 +131,7 @@ test('源本体连接普通组件本体，退出后仍可连接PCM，保存两�
   expect(errors).toEqual([]);
 });
 
-test('顺序调用默认折叠出线，编辑清单按编号写回驱动声明', async ({ page }) => {
+test('顺序调用在两端显示同号接点，重新编号并保存', async ({ page }) => {
   const name = 'drive-sequence-preview';
   const catalog = [...components,
     { id: 'orpheus.builtin.trigger_divider', name: '触发分频器', declared_interfaces: true,
@@ -169,24 +169,33 @@ test('顺序调用默认折叠出线，编辑清单按编号写回驱动声明',
   });
   await page.goto('/');
   const panel = page.getByRole('region', { name: '顺序调用' });
-  const rows = panel.locator('.drive-sequence-target');
-  const wires = page.locator('.react-flow__edge-drive');
-  await expect(rows).toHaveText(['alpha · in', 'bravo · in']);
-  await expect(wires).toHaveCount(0);
-  await panel.getByRole('button', { name: '展开驱动线' }).click();
-  await expect(wires).toHaveCount(2);
-  await expect(page.locator('.drive-edge-label')).toHaveText(['1 · 驱动 →', '2 · 驱动 →']);
-  await panel.getByRole('button', { name: '收起驱动线' }).click();
+  const source = panel.locator('.drive-step-tag');
+  const target = page.locator('.drive-step-target');
+  await expect(source).toHaveText(['Task 01', 'Task 02']);
+  await expect(panel.locator('.drive-step-handle')).toHaveCount(2);
+  await expect(target).toHaveText(['Task 01', 'Task 02']);
+  const targetPosition = async (step) => {
+    const tag = await target.getByText(step, { exact: true }).boundingBox();
+    return tag.y + tag.height / 2;
+  };
+  const inputPosition = async (id) => {
+    const input = await page.locator(`[data-id="${id}"] [data-handleid="in"]`).boundingBox();
+    return input.y + input.height / 2;
+  };
+  expect(Math.abs(await targetPosition('Task 01') - await inputPosition('alpha'))).toBeLessThan(2);
+  expect(Math.abs(await targetPosition('Task 02') - await inputPosition('bravo'))).toBeLessThan(2);
+  await expect(page.locator('.react-flow__edge-drive .react-flow__edge-path')).toHaveCount(0);
   await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
   await panel.getByLabel('调用目标').selectOption('charlie:in');
   await panel.getByRole('button', { name: '添加' }).click();
   await panel.locator('li').last().dragTo(panel.locator('li').first());
-  await expect(rows).toHaveText(['charlie · in', 'alpha · in', 'bravo · in']);
+  await expect(source.first()).toHaveAttribute('aria-label', 'Task 01：charlie · in');
   await panel.getByRole('button', { name: '移除 alpha · in' }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => persisted.drive_connections).toEqual([call('charlie'), call('bravo')]);
   expect(persisted.graph.connections).toEqual([]);
   await page.reload();
-  await expect(rows).toHaveText(['charlie · in', 'bravo · in']);
-  await expect(wires).toHaveCount(0);
+  await expect(source.first()).toHaveAttribute('aria-label', 'Task 01：charlie · in');
+  await expect(target).toHaveText(['Task 01', 'Task 02']);
+  expect(Math.abs(await targetPosition('Task 01') - await inputPosition('charlie'))).toBeLessThan(2);
 });

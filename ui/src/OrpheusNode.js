@@ -136,10 +136,10 @@ const BodyWidget = NODE_WIDGETS[data.component];
     updateNodeInternals(id);
   }, [handleSignature, id, showControlLinks, driveLinking, updateNodeInternals]);
 
-  const sequenceSize = data.driveSequence?.steps.length;
+  const sequenceHandles = data.driveSequence?.steps.map((step) => step.id).join('|');
   React.useEffect(() => {
     updateNodeInternals(id);
-  }, [id, sequenceSize, updateNodeInternals]);
+  }, [id, sequenceHandles, updateNodeInternals]);
 
   // compiled rate badge, e.g. "48kHz" or "24kHz ÷2" (visible time tree)
   // 时钟源（信号/扫频/设备/wav 输入）显示 ⏱ 徽标：图采样率以它为准
