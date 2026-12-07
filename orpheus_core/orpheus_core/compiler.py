@@ -683,6 +683,7 @@ class GraphCompiler:
         self, graph: Graph, expanded_ports: dict[str, list[dict[str, Any]]],
         resolved_ports: dict[str, ResolvedPort], rate_inputs: dict[str, list[Connection]],
         node_task: Callable[[Node], Task], execution_order: list[str],
+        *, explicit_delivery: bool = False,
     ) -> dict[str, int]:
         connected_inputs = {str(conn.to_ref) for conn in graph.connections}
         payload_audio_ports = {
@@ -693,6 +694,18 @@ class GraphCompiler:
             if port["direction"] == "output" and port["type"] == "audio"
             and resolved_ports[f"{node.id}:{port['id']}"].block_size_explicit
         }
+        def drives_quantum(conn: Connection) -> bool:
+            source = resolved_ports[str(conn.from_ref)]
+            target = resolved_ports[str(conn.to_ref)]
+            # 同 Task 续调的普通音频入口按交付帧数处理；显式载荷入口不改变处理量子。
+            return source.type == "audio" and (
+                str(conn.from_ref) not in payload_audio_ports
+                or (explicit_delivery and target.type == "audio" and not target.block_size_explicit
+                    and graph.nodes[source.node_id].task == graph.nodes[target.node_id].task
+                    and any(port["id"] == target.port_id and port.get("process")
+                            for port in expanded_ports[target.node_id]))
+            )
+
         # 数据及显式接口载荷不参与处理量子的推导。
         def _compute_in_frames(strict: bool = False) -> dict[str, int]:
             frames: dict[str, int] = {}
@@ -705,8 +718,7 @@ class GraphCompiler:
                 sizes = [
                     resolved_ports[str(conn.from_ref)].block_size
                     for conn in incoming
-                    if resolved_ports[str(conn.from_ref)].type == "audio"
-                    and str(conn.from_ref) not in payload_audio_ports
+                    if drives_quantum(conn)
                 ]
                 if sizes:
                     if strict and len(set(sizes)) > 1 and not scheduling.get("merge"):
@@ -744,8 +756,7 @@ class GraphCompiler:
                 incoming = rate_inputs[node_id]
                 sizes = [
                     resolved_ports[str(conn.from_ref)].block_size for conn in incoming
-                    if resolved_ports[str(conn.from_ref)].type == "audio"
-                    and str(conn.from_ref) not in payload_audio_ports
+                    if drives_quantum(conn)
                 ]
                 comp = self.registry.get(node.component)
                 scheduling = (comp.manifest.get("scheduling") or {}) if comp else {}
@@ -985,7 +996,10 @@ class GraphCompiler:
             if ports[str(connection.to_ref)].timing != "latest"
         ])
         order = self._topological_sort(dependencies)
-        in_frames = self._resolve_graph_blocks(project.graph, expanded, ports, incoming, node_task, order)
+        in_frames = self._resolve_graph_blocks(
+            project.graph, expanded, ports, incoming, node_task, order,
+            explicit_delivery=project.flow_mode == "task_sequence",
+        )
         self._validate_interface_bindings(project, ports, expanded, node_task, diagnostics)
         if connection_diagnostics is not None:
             connection_diagnostics.extend(
@@ -1282,7 +1296,9 @@ class GraphCompiler:
                 ],
             ))
         in_frames = self._resolve_graph_blocks(
-            graph, expanded_ports, resolved_ports, rate_inputs, node_task, signature_order)
+            graph, expanded_ports, resolved_ports, rate_inputs, node_task, signature_order,
+            explicit_delivery=task_flow is not None,
+        )
         self._validate_interface_bindings(project, resolved_ports, expanded_ports, node_task)
         self._validate_parameter_bindings(project, node_task)
 

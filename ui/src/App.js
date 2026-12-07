@@ -44,7 +44,7 @@ import {
   removeFlowEdgesForNodes,
 } from './graphUtils';
 import OrpheusNode from './OrpheusNode';
-import AudioEdge from './AudioEdge';
+import AudioEdge, { audioEdgeError } from './AudioEdge';
 import ControlEdge from './ControlEdge';
 import DriveEdge from './DriveEdge';
 import SignalLegend from './SignalLegend';
@@ -148,6 +148,7 @@ function Editor() {
   const [openTabs, setOpenTabs] = useState(['main']);
   const [activeView, setActiveView] = useState('main');
   const [selectedId, setSelectedId] = useState(null);
+  const [edgeInspection, setEdgeInspection] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
   const [paceRun, setPaceRun] = useState(false);
   const [rtTarget, setRtTarget] = useState('local'); // 'local' | 'serial:<port>'
@@ -1952,6 +1953,12 @@ const { screenToFlowPosition } = useReactFlow();
   }, [canEdit, activeSub, view.nodes, view.edges, flowMode, memberships, portInterfaces]);
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
+  const inspectedEdge = edgeInspection?.project === current && edgeInspection.view === activeView
+    ? displayEdges.find((edge) => edge.id === edgeInspection.id) : null;
+  const edgeError = inspectedEdge?.type === 'audio' ? audioEdgeError(inspectedEdge.data)
+    : inspectedEdge?.type === 'control' && inspectedEdge.data?.mismatch
+      ? `控制端口形状不匹配：${JSON.stringify(inspectedEdge.data.srcShape) ?? '未解析'} → `
+        + `${JSON.stringify(inspectedEdge.data.dstShape) ?? '未解析'}` : null;
   const onInterfaceChange = (field, id, exposed) => {
     updateView(activeView, (currentView) => ({
       ...currentView,
@@ -2396,9 +2403,18 @@ const { screenToFlowPosition } = useReactFlow();
             onConnectStart={onConnectStart}
             onConnectEnd={onConnectEnd}
             onEdgeUpdate={(edge, params) => onConnect(params, edge)}
-            onNodeClick={(_, node) => setSelectedId(node.id)}
+            onNodeClick={(_, node) => { setEdgeInspection(null); setSelectedId(node.id); }}
+            onEdgeClick={(_, edge) => {
+              if ((edge.type === 'audio' && audioEdgeError(edge.data))
+                || (edge.type === 'control' && edge.data?.mismatch)) {
+                setEdgeInspection({ project: current, view: activeView, id: edge.id });
+                setRightOpen(true);
+              } else {
+                setEdgeInspection(null);
+              }
+            }}
             onNodeDoubleClick={onNodeDoubleClick}
-            onPaneClick={() => setSelectedId(null)}
+            onPaneClick={() => { setEdgeInspection(null); setSelectedId(null); }}
             onSelectionChange={({ nodes: sn }) => {
               const ids = (sn || []).map((n) => n.id);
               setSelectedIds(ids);
@@ -2425,6 +2441,13 @@ const { screenToFlowPosition } = useReactFlow();
           </NodeActionsContext.Provider>
         </div>
         <ParameterWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}>
+            {edgeError && (
+              <section aria-label="连线错误" role="status">
+                <h4>连线错误</h4>
+                <p>{inspectedEdge.source}:{inspectedEdge.sourceHandle} → {inspectedEdge.target}:{inspectedEdge.targetHandle}</p>
+                <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{edgeError}</p>
+              </section>
+            )}
             {activeSub && (
               <SubPortsPanel
                 sub={activeSub}

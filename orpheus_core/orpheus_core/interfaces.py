@@ -91,7 +91,7 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
             project, graph=part, subcomponents=_definitions(part, subs),
             control_connections=[], drive_connections=[], flow_mode="dataflow",
         )
-        return part, flatten_project(snapshot, registry)
+        return part, replace(flatten_project(snapshot, registry), flow_mode=project.flow_mode)
 
     def expand(group: set[str]) -> None:
         try:

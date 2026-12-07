@@ -169,6 +169,18 @@ def test_explicit_audio_payload_does_not_change_other_automatic_inputs(registry)
         GraphCompiler(registry).compile(flatten_project(project, registry))
 
 
+def test_task_sequence_process_input_follows_delivery_frames(registry):
+    project = Project(block_size=32, flow_mode="task_sequence", graph=Graph(nodes={
+        "batch": Node("batch", "orpheus.builtin.downrate", params={"factor": 3}),
+        "route": Node("route", "orpheus.builtin.channel_router"),
+        "split": Node("split", "orpheus.builtin.block_split", params={"factor": 3}),
+    }, connections=[connection("batch:out", "route:in"), connection("route:out", "split:in")]))
+    result = preview_interfaces(project, registry)
+    assert result["diagnostics"] == []
+    assert {p["id"]: p["frames"] for p in result["nodes"]["route"]["ports"]
+            if p["type"] == "audio"} == {"in": 96, "out": 96}
+
+
 def test_automatic_input_resolution_preserves_explicit_port_constraints(registry):
     local = registry.fork()
     manifest = local.get("orpheus.builtin.gain").manifest

@@ -144,7 +144,16 @@ test('已配置格式直接显示，失配仅标红对应线，用户修正参�
     await expect(invalid.locator('title')).toContainText('通道数：source:out（2） → target:in（1）');
     await expect(invalid.locator('.react-flow__edge-path')).toHaveCSS('stroke', 'rgb(224, 49, 49)');
     await expect(page.locator('.audio-edge-path[data-connection-status="matched"]')).toHaveCount(1);
+    const hitArea = invalid.locator('.react-flow__edge-interaction');
+    const middle = await hitArea.evaluate((path) => {
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return { x: point.x, y: point.y };
+    });
+    await page.mouse.click(middle.x, middle.y);
+    const error = page.getByRole('status', { name: '连线错误' });
+    await expect(error).toContainText('通道数：source:out（2） → target:in（1）');
     await target.locator('.node-title').click();
+    await expect(error).toHaveCount(0);
     const channels = page.locator('[data-interface="parameter:channels"] .param-field input');
     await expect(channels).toHaveValue('1');
     await channels.fill('2');
