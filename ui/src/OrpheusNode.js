@@ -121,7 +121,7 @@ function noiseStatusClass(data) {
 }
 
 const BodyWidget = NODE_WIDGETS[data.component];
-  const { showReadme, showControlLinks, revealSubExport, driveLinking } = React.useContext(NodeActionsContext);
+  const { showReadme, showControlLinks, revealSubExport, driveEditable } = React.useContext(NodeActionsContext);
   const updateNodeInternals = useUpdateNodeInternals();
   const executionHandles = driveHandles(data, data.flowMode);
   const handleSignature = [
@@ -135,7 +135,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
 
   React.useEffect(() => {
     updateNodeInternals(id);
-  }, [handleSignature, id, showControlLinks, driveLinking, updateNodeInternals]);
+  }, [handleSignature, id, showControlLinks, updateNodeInternals]);
 
   const sequenceHandles = data.driveSequence?.steps.map((step) => step.id).join('|');
   React.useEffect(() => {
@@ -156,11 +156,12 @@ const BodyWidget = NODE_WIDGETS[data.component];
   const driveRouting = executionHandles.map((handle) => (
     <Handle key={handle} type={handle === DRIVE_IN ? 'target' : 'source'}
       position={handle === DRIVE_IN ? Position.Top : Position.Right} id={handle}
-      className={`drive-body-anchor ${driveLinking ? 'drive-linking' : ''}`}
-      isConnectable={!!driveLinking && (handle === DRIVE_IN || clockSource)}
-      isConnectableStart={!!driveLinking && handle === DRIVE_OUT && clockSource}
-      isConnectableEnd={!!driveLinking && handle === DRIVE_IN}
-      style={{ opacity: 0, pointerEvents: driveLinking && (handle === DRIVE_IN || clockSource) ? 'auto' : 'none' }} />
+      className="legacy-drive-pin"
+      title={handle === DRIVE_IN ? '驱动入口' : '驱动出口'}
+      isConnectable={!!driveEditable && (handle === DRIVE_IN || clockSource)}
+      isConnectableStart={!!driveEditable && handle === DRIVE_OUT && clockSource}
+      isConnectableEnd={!!driveEditable && handle === DRIVE_IN}
+      style={handle === DRIVE_OUT && !clockSource ? { opacity: 0 } : undefined} />
   ));
   const rateBadge = (() => {
     const r = data.rate;
@@ -234,11 +235,13 @@ const BodyWidget = NODE_WIDGETS[data.component];
   if (data.component === 'orpheus.builtin.task_source') {
     const connectionHint = data.flowMode !== 'task_sequence'
       ? '请在工程设置中启用显式驱动'
-      : '从 out 触发口连接目标驱动入口';
+      : executionHandles.includes(DRIVE_OUT) ? '从紫色驱动出口连接目标驱动入口'
+        : '从 out 触发口连接目标驱动入口';
     return (
       <div className={`drive-source-marker ${selected ? 'selected' : ''}`}
         aria-label={`纯驱动源：${data.label}`}
         title={`纯触发标记，不传输PCM；${connectionHint}`}>
+        {driveRouting}
         <span className="drive-source-symbol">↗</span>
         <div>
           <strong>{data.label}{driveDots}</strong>

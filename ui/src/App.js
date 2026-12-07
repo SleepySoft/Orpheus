@@ -193,8 +193,7 @@ function Editor() {
     return 200;
   });
   const [rightOpen, setRightOpen] = useState(true); // 参数面板/子组件面板
-  const [driveLinking, setDriveLinking] = useState(false);
-  const driveConnectionRef = useRef(null);
+  const [driveDisplay, setDriveDisplay] = useState('labels');
   const [highlightedExport, setHighlightedExport] = useState(null);
   // 「控制链路」显示开关（持久化）：关闭时控制 handle/控制边完全不渲染
   const [showControlLinks, setShowControlLinks] = useState(() => {
@@ -863,7 +862,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
           setStatus(`执行连接被拒绝：${error}`);
           return;
         }
-        driveConnectionRef.current = null;
         replaceOrAdd(reconnectDriveEdge(replacedEdge, params));
         setDirty(true);
         setStatus('已连接驱动入口；后续沿计算数据链传播，声明边界截断');
@@ -910,29 +908,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     const sequence = getNode(connection.nodeId)?.data.driveSequence;
     if (connection.handleType === 'source' && sequence && (connection.handleId === ADD_DRIVE_STEP
       || sequence.steps.some(({ id }) => id === connection.handleId))) setConnectingStep(connection);
-    driveConnectionRef.current = driveLinking && connection.handleType === 'source'
-      && connection.handleId === DRIVE_OUT
-      ? { source: connection.nodeId, sourceHandle: connection.handleId } : null;
-  }, [driveLinking, getNode]);
+  }, [getNode]);
 
-  const onConnectEnd = useCallback((event) => {
+  const onConnectEnd = useCallback(() => {
     setConnectingStep(null);
-    const source = driveConnectionRef.current;
-    driveConnectionRef.current = null;
-    if (!source) return;
-    const point = 'changedTouches' in event ? event.changedTouches[0] : event;
-    if (!point) {
-      setStatus('驱动入口未连接：未收到有效落点');
-      return;
-    }
-    const target = document.elementFromPoint(point.clientX, point.clientY)
-      ?.closest('.react-flow__node')?.getAttribute('data-id');
-    if (!target) {
-      setStatus('驱动入口未连接：请拖向可执行组件本体');
-      return;
-    }
-    onConnect({ ...source, target, targetHandle: DRIVE_IN });
-  }, [onConnect]);
+  }, []);
 
   const onDragOver = useCallback((event) => {
     event.preventDefault();
@@ -2005,13 +1985,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   }, [flowMode, view.nodes]);
   const sequenceEdges = useMemo(() => {
     const entries = new Map();
-    const targetSlots = new Map();
     for (const node of sequenceNodes) {
       driveSequenceSteps(view.edges, node.id).forEach((edge, index) => {
-        const target = `${edge.target}:${edge.targetHandle}`;
-        const slot = targetSlots.get(target) || 0;
-        targetSlots.set(target, slot + 1);
-        entries.set(edge.id, { order: index + 1, sourceLabel: node.data.label, slot });
+        entries.set(edge.id, { order: index + 1, sourceLabel: node.data.label });
       });
     }
     return entries;
@@ -2023,6 +1999,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       const connections = new Map((portInterfaces?.connections || [])
         .map((edge) => [`${edge.from}->${edge.to}`, edge]));
       const tagCounts = new Map();
+      const nodePorts = new Map(view.nodes.map((node) =>
+        [node.id, resolvedNodeInterfaces(node.data, portInterfaces, node.id).ports || []]));
+      const nodeLabels = new Map(view.nodes.map((node) => [node.id, node.data.label]));
+      let driveNumber = 0;
       const nextTagSlot = (side, node, handle) => {
         const key = JSON.stringify([side, node, handle]);
         const slot = tagCounts.get(key) || 0;
@@ -2030,25 +2010,38 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         return slot;
       };
       return projectDriveEdgesForView(view.nodes, view.edges)
-        .filter((e) => !isDriveEdge(e) || flowMode === 'task_sequence')
-        .map((e) => {
+        .flatMap((e) => {
           const sequence = sequenceEdges.get(e.id);
-          if (isDriveEdge(e)) return {
-            ...e, type: 'drive',
-            ...(sequence ? { sourceHandle: e.id, updatable: false, selectable: false } : {}),
-            data: {
-              ...e.data,
-              sequence,
-              ...(canEdit && !activeSub?.read_only && !sequence ? { onTimingChange: (timing) => {
-                updateView(activeView, (currentView) => ({
-                  ...currentView,
-                  edges: currentView.edges.map((edge) => edge.id === e.id || e.data?.entryEdgeIds?.includes(edge.id)
-                    ? { ...edge, data: { ...edge.data, ...timing } } : edge),
-                }));
-                setDirty(true);
-              } } : {}),
-            },
-          };
+          const explicit = isDriveEdge(e);
+          const trigger = flowMode === 'task_sequence' && e.type !== 'control'
+            && nodePorts.get(e.source)?.some((p) => p.id === e.sourceHandle && p.type === 'trigger')
+            && nodePorts.get(e.target)?.some((p) => p.id === e.targetHandle && p.type === 'trigger');
+          if (explicit || trigger) {
+            if (flowMode !== 'task_sequence' || driveDisplay === 'hidden') return [];
+            return {
+              ...e, type: 'drive',
+              ...(sequence ? { sourceHandle: e.id, updatable: false, selectable: false } : {}),
+              data: {
+                ...e.data,
+                sequence,
+                display: driveDisplay,
+                labelNumber: sequence ? undefined : ++driveNumber,
+                sourceLabel: nodeLabels.get(e.source),
+                targetLabel: nodeLabels.get(e.target),
+                sourceSlot: sequence ? 0 : nextTagSlot('drive-out', e.source, e.sourceHandle),
+                targetSlot: nextTagSlot('drive-in', e.target, e.targetHandle),
+                ...(canEdit && !activeSub?.read_only && explicit && e.sourceHandle === DRIVE_OUT
+                  ? { onTimingChange: (timing) => {
+                    updateView(activeView, (currentView) => ({
+                      ...currentView,
+                      edges: currentView.edges.map((edge) => edge.id === e.id || e.data?.entryEdgeIds?.includes(edge.id)
+                        ? { ...edge, data: { ...edge.data, ...timing } } : edge),
+                    }));
+                    setDirty(true);
+                  } } : {}),
+              },
+            };
+          }
           if (e.type !== 'control') return {
             ...e, type: 'audio',
             data: {
@@ -2073,7 +2066,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         });
     },
     [canEdit, view.edges, view.nodes, flowMode, activeView, activeSub, updateView, portInterfaces,
-      inspectEdge, activeEdgeInspection, sequenceEdges]
+      inspectEdge, activeEdgeInspection, sequenceEdges, driveDisplay]
   );
 
   const viewMemberships = useMemo(() => driveMembershipsForViews(views, flowMode),
@@ -2100,7 +2093,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
           editorReadOnly: !canEdit,
           ...resolvedNodeInterfaces(node.data, portInterfaces, node.id),
           flowMode,
-          driveMemberships: memberships[node.id],
+          driveMemberships: driveDisplay === 'hidden' ? [] : memberships[node.id],
           exportSubId: activeSub?.id,
           exportedAudioPorts: audioByNode[node.id] || {},
           exportedControlParameters: controlByNode[node.id] || {},
@@ -2109,7 +2102,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;
     });
-  }, [canEdit, activeSub, view.nodes, view.edges, flowMode, memberships, portInterfaces]);
+  }, [canEdit, activeSub, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay]);
 
   const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
     ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
@@ -2339,11 +2332,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
             控制链路
           </label>
           {flowMode === 'task_sequence' && (
-            <label className="autosave" title="从驱动源本体拖向组件本体；退出后恢复移动节点和普通数据连线">
-              <input type="checkbox" checked={driveLinking}
-                disabled={!canEdit || !current || !!activeSub?.read_only}
-                onChange={(event) => setDriveLinking(event.target.checked)} />
+            <label className="autosave" title="仅改变驱动画布显示，不改变执行或数据连线">
               驱动连线
+              <select aria-label="驱动连线显示" value={driveDisplay}
+                onChange={(event) => setDriveDisplay(event.target.value)}>
+                <option value="wires">连线</option>
+                <option value="labels">标签</option>
+                <option value="hidden">不显示</option>
+              </select>
             </label>
           )}
           <label
@@ -2599,9 +2595,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
           }}
         />}
         <div className={`canvas ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={onDrop} onDragOver={onDragOver}>
-          <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} />
+          <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} driveDisplay={driveDisplay} />
           <NodeActionsContext.Provider value={{ showReadme: handleShowReadme, showControlLinks, revealSubExport,
-            driveLinking: canEdit && driveLinking && flowMode === 'task_sequence' && !activeSub?.read_only }}>
+            driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
             nodes={canvasNodes}

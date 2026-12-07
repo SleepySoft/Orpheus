@@ -100,10 +100,10 @@ test('执行图例仅在任务驱动模式显示，不依赖参数控制开关',
   act(() => root.render(<SignalLegend flowMode="dataflow" showControlLinks={false} />));
   expect(container.textContent).toBe('音频');
   act(() => root.render(<SignalLegend flowMode="task_sequence" showControlLinks={false} />));
-  expect(container.querySelector('.legend-drive').textContent).toBe('驱动（节点级箭头）');
+  expect(container.querySelector('.legend-drive').textContent).toBe('驱动（连线）');
   expect(container.querySelector('.legend-control')).toBeNull();
   act(() => root.render(<SignalLegend flowMode="task_sequence" showControlLinks />));
-  expect(container.textContent).toBe('音频控制驱动（节点级箭头）');
+  expect(container.textContent).toBe('音频控制驱动（连线）');
   act(() => root.render(<SignalLegend flowMode="dataflow" showControlLinks />));
   expect(container.textContent).toBe('音频控制');
 });
@@ -129,8 +129,8 @@ test('纯驱动源是无PCM端口的触发标记，不渲染普通算法节点',
 });
 
 test('纯驱动源按模式显示接口连线或设置入口，不依赖旧驱动开关', () => {
-  const render = (flowMode, driveLinking) => act(() => root.render(
-    <NodeActionsContext.Provider value={{ driveLinking }}>
+  const render = (flowMode, driveEditable) => act(() => root.render(
+    <NodeActionsContext.Provider value={{ driveEditable }}>
       <OrpheusNode id="trigger" data={{ component: 'orpheus.builtin.task_source',
         declaredInterfaces: true, flowMode, clockSource: true,
         ports: [{ id: 'out', type: 'trigger', direction: 'output', drive_port_no: 1 }] }} />
@@ -170,7 +170,7 @@ test('纯宿主Buffer独立于时钟源呈现方向、通道和块长', () => {
   expect(container.textContent).not.toContain('时钟源');
 });
 
-test('驱动路由不可见，组件本体接收入口，音频端口及Buffer展示独立', () => {
+test('旧式驱动使用专用引脚，音频端口及Buffer展示独立', () => {
   const render = (source) => act(() => root.render(
     <NodeActionsContext.Provider value={{ showControlLinks: false }}>
       <OrpheusNode id="audio" data={{ label: '音频源', component: source
@@ -185,7 +185,7 @@ test('驱动路由不可见，组件本体接收入口，音频端口及Buffer�
   expect(container.querySelector('.source-buffer-summary').textContent).toContain('2ch × 32帧');
   expect(container.querySelector('[data-handle="out"]').dataset.direction).toBe('source');
   expect(container.querySelector('[data-handle="drv:out"]').dataset.position).toBe('right');
-  expect(container.querySelector('[data-handle="drv:out"]').style.opacity).toBe('0');
+  expect(container.querySelector('[data-handle="drv:out"]').classList.contains('legacy-drive-pin')).toBe(true);
   render(false);
   expect(container.querySelector('[data-handle="drv:in"]').dataset.position).toBe('top');
   expect(container.querySelector('.node-drive')).toBeNull();
@@ -193,9 +193,9 @@ test('驱动路由不可见，组件本体接收入口，音频端口及Buffer�
   expect(container.querySelector('.drive-entry-anchor')).toBeNull();
 });
 
-test('圆点标记归属，只有驱动连线模式允许连接到组件本体', () => {
-  const render = (driveLinking) => act(() => root.render(
-    <NodeActionsContext.Provider value={{ showControlLinks: false, driveLinking }}>
+test('圆点标记归属，驱动引脚仅在可编辑时接受连接', () => {
+  const render = (driveEditable) => act(() => root.render(
+    <NodeActionsContext.Provider value={{ showControlLinks: false, driveEditable }}>
       <OrpheusNode id="gain" data={{ component: 'orpheus.builtin.gain', flowMode: 'task_sequence',
         driveMemberships: [{ id: 'clock:1:0', color: 'red', label: '100Hz入口' }] }} />
     </NodeActionsContext.Provider>
@@ -203,7 +203,7 @@ test('圆点标记归属，只有驱动连线模式允许连接到组件本体',
   render(false);
   expect(container.querySelector('.drive-domain-dot').title).toBe('100Hz入口');
   expect(container.querySelector('.drive-domain-dot').style.backgroundColor).toBe('red');
-  expect(container.querySelector('[data-handle="drv:in"]').style.pointerEvents).toBe('none');
+  expect(container.querySelector('[data-handle="drv:in"]').dataset.connectable).toBe('false');
   render(true);
   expect(container.querySelector('[data-handle="drv:in"]').dataset.connectable).toBe('true');
   expect(container.querySelector('[data-handle="drv:out"]').dataset.connectable).toBe('false');

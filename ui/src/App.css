@@ -2008,18 +2008,13 @@ pre {
   font-size: 14px;
 }
 
-.orpheus-node .react-flow__handle.drive-body-anchor,
-.drive-source-marker .react-flow__handle.drive-body-anchor {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  border: none;
-  border-radius: inherit;
-  transform: none;
-  background: transparent;
+.react-flow__handle.legacy-drive-pin {
+  width: 12px;
+  height: 12px;
+  background: #8b65c5;
+  border-color: #dec8ff;
 }
-.drive-body-anchor.drive-linking { z-index: 10; cursor: crosshair; }
+.legacy-drive-pin.connectable { cursor: crosshair; }
 .drive-domain-dots { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: middle; }
 .drive-domain-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; }
 .audio-drive-source {
@@ -2148,12 +2143,11 @@ pre {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.drive-step-target {
+.drive-label-source,
+.drive-label-target {
   position: absolute;
-  transform: translate(-100%, -50%);
   pointer-events: auto;
 }
-.drive-step-lead { stroke: #b197fc; stroke-width: 1.5px; }
 .drive-sequence .react-flow__handle.drive-step-handle {
   right: -16px;
   width: 17px;
@@ -2181,7 +2175,8 @@ pre {
 .drive-sequence button:not(:disabled):hover { background: #483763; cursor: pointer; }
 .drive-sequence button:disabled { opacity: 0.45; }
 
-.drive-edge-label:focus-within {
+.drive-edge-label:focus-within,
+.drive-label-target:focus-within {
   z-index: 20;
 }
 .drive-edge-label {

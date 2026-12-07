@@ -1,9 +1,18 @@
 import React from 'react';
-import { BaseEdge, EdgeLabelRenderer, getBezierPath } from 'reactflow';
+import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position } from 'reactflow';
 import { driveTimingLabel } from './graphUtils';
 import { driveStepLabel } from './DriveSequence';
 
-/** 节点级驱动箭头，不占用普通数据端口。 */
+function tagAnchor(x, y, position, slot) {
+  const dx = position === Position.Left ? -1 : position === Position.Right ? 1 : 0;
+  const dy = position === Position.Top ? -1 : position === Position.Bottom ? 1 : 0;
+  return {
+    left: x + dx * (10 + slot * 72) + (dy ? slot * 72 : 0),
+    top: y + dy * 10,
+    transform: `translate(${(dx - 1) * 50}%, ${(dy - 1) * 50}%)`,
+  };
+}
+
 export default function DriveEdge({
   id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data,
 }) {
@@ -13,7 +22,10 @@ export default function DriveEdge({
   const [phase, setPhase] = React.useState('0');
   const [error, setError] = React.useState('');
   const entryCount = data?.entryRefs?.length || 0;
-  const label = `驱动 →${driveTimingLabel(data) ? ` ${driveTimingLabel(data)}` : ''}`
+  const step = data?.sequence ? driveStepLabel(data.sequence.order) : null;
+  const name = step || (data?.labelNumber ? `驱动 ${data.labelNumber}` : '驱动');
+  const timing = driveTimingLabel(data);
+  const label = `${name} →${timing ? ` ${timing}` : ''}`
     + (entryCount ? ` · ${entryCount}个内部入口` : '');
   const [path, x, y] = getBezierPath({
     sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition,
@@ -38,40 +50,40 @@ export default function DriveEdge({
     data.onTimingChange({ every: period, phase: offset });
     setEditing(false);
   };
-  if (data?.sequence) {
-    const step = driveStepLabel(data.sequence.order);
-    const x = targetX - 10 - data.sequence.slot * 58;
-    return (
-      <>
-        <line className="drive-step-lead" x1={x} x2={targetX} y1={targetY} y2={targetY} />
-        <EdgeLabelRenderer>
-          <span className="drive-step-tag drive-step-target" style={{ left: x, top: targetY }}
-            title={`${data.sequence.sourceLabel} · ${step}`}>
-            {step}
-          </span>
-        </EdgeLabelRenderer>
-      </>
-    );
-  }
+  const tagged = data?.display === 'labels';
+  const sourceTag = tagged && !step && tagAnchor(sourceX, sourceY, sourcePosition, data.sourceSlot);
+  const targetTag = tagged && tagAnchor(targetX, targetY, targetPosition, data.targetSlot);
+  const hint = tagged
+    ? `${data.sequence?.sourceLabel || data.sourceLabel} → ${data.targetLabel} · ${label}`
+    : '驱动不传输 PCM；分频只选触发拍，不匹配 Buffer';
+  const leadStyle = { stroke: '#b197fc', strokeWidth: selected ? 3 : 1.5 };
   return (
     <>
-      <defs>
-        <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5"
-          markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill="#b197fc" />
-        </marker>
-      </defs>
-      <BaseEdge id={id} path={path} markerEnd={`url(#${markerId})`}
-        style={{ stroke: '#b197fc', strokeWidth: selected ? 3 : 2, strokeDasharray: '10 3 2 3' }} />
+      {!tagged && <>
+        <defs>
+          <marker id={markerId} viewBox="0 0 10 10" refX="9" refY="5"
+            markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#b197fc" />
+          </marker>
+        </defs>
+        <BaseEdge id={id} path={path} markerEnd={`url(#${markerId})`}
+          style={{ stroke: '#b197fc', strokeWidth: selected ? 3 : 2, strokeDasharray: '10 3 2 3' }} />
+      </>}
+      {sourceTag && <BaseEdge path={`M ${sourceX} ${sourceY} L ${sourceTag.left} ${sourceTag.top}`}
+        style={leadStyle} />}
+      {targetTag && <BaseEdge path={`M ${targetX} ${targetY} L ${targetTag.left} ${targetTag.top}`}
+        style={leadStyle} />}
       <EdgeLabelRenderer>
-        <div className="drive-edge-label nodrag nopan"
-          style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
-          title="节点级驱动，不传输PCM；分频只选触发拍，不匹配Buffer">
+        {sourceTag && <span className="drive-step-tag drive-label-source"
+          style={sourceTag} title={hint}>{name}</span>}
+        <div className={`${tagged ? `drive-step-tag drive-label-target${step ? ' drive-step-target' : ''}` : 'drive-edge-label'} nodrag nopan`}
+          style={targetTag || { transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+          title={hint}>
           {data?.onTimingChange ? (
             <button type="button" className="drive-timing-button" onClick={beginEdit}>
-              {label}
+              {tagged ? name : label}
             </button>
-          ) : label}
+          ) : tagged ? name : label}
           {editing && (
             <form className="drive-timing-editor" onSubmit={save} onClick={(event) => event.stopPropagation()}>
               <strong>分频 / 选拍</strong>

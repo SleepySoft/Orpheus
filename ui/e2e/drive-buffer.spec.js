@@ -25,9 +25,9 @@ const document = {
       { id: 'clock', component: 'orpheus.builtin.task_source',
         params: { frequency_hz: 1500 }, position: { x: 100, y: 100 } },
       { id: 'host_in', component: 'orpheus.builtin.host_audio',
-        params: { channels: 30, mode: 0 }, position: { x: 600, y: 100 } },
+        params: { channels: 30, mode: 0 }, position: { x: 470, y: 100 } },
       { id: 'gain', component: 'orpheus.builtin.gain',
-        params: { channels: 30 }, position: { x: 1100, y: 100 } },
+        params: { channels: 30 }, position: { x: 880, y: 100 } },
       { id: 'host_out', component: 'orpheus.builtin.host_audio',
         params: { channels: 22, mode: 1 }, position: { x: 600, y: 400 } },
     ],
@@ -37,6 +37,7 @@ const document = {
 };
 
 async function dragBetween(page, source, target) {
+  await source.hover();
   const from = await source.boundingBox();
   const to = await target.boundingBox();
   expect(from).not.toBeNull();
@@ -47,7 +48,7 @@ async function dragBetween(page, source, target) {
   await page.mouse.up();
 }
 
-test('源本体连接普通组件本体，退出后仍可连接PCM，保存两种独立声明', async ({ page }) => {
+test('隐藏时仍可连接旧式驱动和 PCM，切换显示不改两种独立声明', async ({ page }) => {
   let saved;
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -59,6 +60,16 @@ test('源本体连接普通组件本体，退出后仍可连接PCM，保存两�
       saved = request.postDataJSON();
       await route.fulfill({ json: { revision: '"fixture"' } });
       return;
+    }
+    if (request.method() === 'POST' && path === '/api/projects/drive-buffer-preview/interfaces') {
+      const nodes = Object.fromEntries(document.graph.nodes.map((node) => {
+        const component = components.find(({ id }) => id === node.component);
+        return [node.id, { status: 'resolved', ports: component.ports.map((port) => ({
+          ...port, channels: node.params.channels, frames: document.block_size,
+          sample_format: 'f32', sample_rate: document.sample_rate, resolution: { status: 'declared' },
+        })) }];
+      }));
+      return route.fulfill({ json: { nodes, connections: [] } });
     }
     if (request.method() !== 'GET') {
       await route.abort();
@@ -86,7 +97,7 @@ test('源本体连接普通组件本体，退出后仍可连接PCM，保存两�
   const input = page.locator('.react-flow__node[data-id="host_in"]');
   const output = page.locator('.react-flow__node[data-id="host_out"]');
   const gain = page.locator('.react-flow__node[data-id="gain"]');
-  await expect(clock).toContainText('先勾选工具栏「驱动连线」');
+  await expect(clock).toContainText('从紫色驱动出口连接目标驱动入口');
   await expect(input.locator('.audio-port-row')).toHaveCount(0);
   await input.locator('.node-title').click();
   await page.getByRole('checkbox', { name: '显露 exposedPorts:out', exact: true }).check();
@@ -104,29 +115,29 @@ test('源本体连接普通组件本体，退出后仍可连接PCM，保存两�
   await expect(page.locator('.status')).toContainText('已保存 drive-buffer-preview');
   saved = undefined;
 
-  await page.getByRole('checkbox', { name: '驱动连线', exact: true }).check();
-  await expect(clock).toContainText('拖向目标组件本体，松手连接');
-  const source = clock.locator('.drive-source-marker');
-  const pane = await page.locator('.react-flow__pane').boundingBox();
-  const box = await source.boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(pane.x + 15, pane.y + 15, { steps: 20 });
-  await page.mouse.up();
-  await expect(page.locator('.react-flow__edge')).toHaveCount(0);
-  await expect(page.getByText('驱动入口未连接：请拖向可执行组件本体', { exact: true })).toBeVisible();
-
-  await dragBetween(page, source, input.locator('.node-title'));
-  await expect(page.locator('.react-flow__edge-drive')).toHaveCount(1);
-  await expect(input.locator('.drive-domain-dot')).toHaveCount(1);
-  await page.getByRole('checkbox', { name: '驱动连线', exact: true }).uncheck();
+  await page.getByRole('button', { name: '收起 »', exact: true }).click();
+  await page.getByRole('button', { name: 'fit view' }).click();
+  const display = page.getByRole('combobox', { name: '驱动连线显示' });
+  await display.selectOption('hidden');
+  await dragBetween(page, clock.locator('[data-handleid="drv:out"]'), input.locator('[data-handleid="drv:in"]'));
   await dragBetween(page, input.locator('[data-handleid="out"]'), gain.locator('[data-handleid="in"]'));
-  await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  await expect(page.locator('.react-flow__edge-audio')).toHaveCount(1);
+  await expect(page.locator('.react-flow__edge-drive')).toHaveCount(0);
+  await expect(input.locator('.drive-domain-dot')).toHaveCount(0);
+  await display.selectOption('wires');
+  await expect(page.locator('.react-flow__edge-drive .react-flow__edge-path')).toHaveCount(1);
+  await display.selectOption('labels');
   await expect(page.locator('.react-flow__edge-drive')).toHaveCount(1);
+  await expect(page.locator('.drive-label-source')).toHaveText('驱动 1');
+  await expect(page.locator('.drive-label-target')).toHaveText('驱动 1');
+  await page.getByRole('button', { name: '驱动 1', exact: true }).click();
+  await page.getByRole('spinbutton', { name: '驱动周期' }).fill('3');
+  await page.locator('.drive-timing-editor').getByRole('button', { name: '保存' }).click();
   await expect(gain.locator('.drive-domain-dot')).toHaveCount(1);
+  await display.selectOption('hidden');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => saved).toBeTruthy();
-  expect(saved.drive_connections).toEqual([{ from: 'clock:out', to: 'host_in:in' }]);
+  expect(saved.drive_connections).toEqual([{ from: 'clock:out', to: 'host_in:in', every: 3, phase: 0 }]);
   expect(saved.graph.connections).toEqual([{ from: 'host_in:out', to: 'gain:in' }]);
   expect(errors).toEqual([]);
 });
@@ -136,15 +147,19 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   const catalog = [...components,
     { id: 'orpheus.builtin.trigger_divider', name: '触发分频器', declared_interfaces: true,
       ports: [triggerIn, triggerOut], parameters: [{ id: 'factor', default: 2, type: 'int' }] },
-    { id: 'test.step', name: '处理', declared_interfaces: true, ports: [triggerIn], parameters: [] }];
+    { id: 'test.step', name: '处理', declared_interfaces: true, ports: [triggerIn], parameters: [] },
+    { id: 'test.pulse', name: '触发', declared_interfaces: true, ports: [triggerOut], parameters: [] }];
   const call = (node) => ({ from: 'sequence:out', to: `${node}:in` });
+  const pulse = { from: 'pulse:out', to: 'echo:in' };
   let persisted = { ...document, metadata: { name },
-    graph: { connections: [], nodes: [
+    graph: { connections: [pulse], nodes: [
       { id: 'sequence', component: 'orpheus.builtin.trigger_divider',
         params: { factor: 1 }, position: { x: 0, y: 0 } },
       ...['alpha', 'bravo', 'charlie', 'delta'].map((id, i) => ({
         id, label: id, component: 'test.step', position: { x: 500, y: 50 + i * 150 },
       })),
+      { id: 'pulse', component: 'test.pulse', position: { x: 0, y: 640 } },
+      { id: 'echo', component: 'test.step', position: { x: 500, y: 640 } },
     ] },
     drive_connections: [call('alpha'), call('bravo')] };
   await page.route('**/api/**', async (route) => {
@@ -185,7 +200,18 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   expect(Math.abs(await targetPosition('Step 01') - await inputPosition('alpha'))).toBeLessThan(2);
   expect(Math.abs(await targetPosition('Step 02') - await inputPosition('bravo'))).toBeLessThan(2);
   expect(await targetPosition('Step 01')).toBeLessThan(await targetPosition('Step 02'));
-  await expect(page.locator('.react-flow__edge-drive .react-flow__edge-path')).toHaveCount(0);
+  const display = page.getByRole('combobox', { name: '驱动连线显示' });
+  const wires = page.locator('.react-flow__edge-drive .react-flow__edge-path[marker-end]');
+  await expect(wires).toHaveCount(0);
+  await expect(page.locator('.drive-label-source')).toHaveText('驱动 1');
+  await display.selectOption('wires');
+  await expect(wires).toHaveCount(3);
+  await expect(target).toHaveCount(0);
+  await display.selectOption('hidden');
+  await expect(page.locator('.react-flow__edge-drive')).toHaveCount(0);
+  await expect(page.locator('.drive-label-source')).toHaveCount(0);
+  await expect(source).toHaveText(['Step 01', 'Step 02']);
+  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
   const connectStep = async (pin, id) => {
     const from = await pin.boundingBox();
@@ -207,7 +233,7 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   await panel.getByRole('button', { name: '移除 alpha · in' }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => persisted.drive_connections).toEqual([call('delta'), call('bravo')]);
-  expect(persisted.graph.connections).toEqual([]);
+  expect(persisted.graph.connections).toEqual([pulse]);
   await page.reload();
   await expect(source.first()).toHaveAttribute('aria-label', 'Step 01：delta · in');
   await expect(target).toHaveText(['Step 01', 'Step 02']);

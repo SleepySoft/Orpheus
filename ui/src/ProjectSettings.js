@@ -185,13 +185,13 @@ export default function ProjectSettings({ doc, onSave, onClose, readOnly = false
           <label htmlFor="project-flow-mode">执行编排</label>
           <select id="project-flow-mode" value={flowMode} onChange={(event) => setFlowMode(event.target.value)}>
             <option value="dataflow">数据流（默认 / 兼容模式）</option>
-            <option value="task_sequence">显式驱动（节点级箭头）</option>
+            <option value="task_sequence">显式驱动</option>
           </select>
           <span className="settings-hint">
-            驱动连线模式下从源本体拖向组件本体，不显示执行引脚；计算数据链默认传播，解耦端口声明截断。
-            圆点标记驱动归属，点击入口箭头标签设置分频/选拍。
+            使用触发端口、Step 接点或旧式紫色驱动引脚连接。计算数据链默认传播，解耦端口声明截断。
+            工具栏可切换连线、标签、不显示；圆点标记驱动归属，点击旧式入口的标签可设置分频/选拍。
             后续由组件主动续调，不扫描算法列表。数据线与参数线独立保存。
-            切回数据流仅隐藏驱动箭头，所有已有连线均保留。
+            切回数据流会隐藏显式驱动，所有已有连线均保留。
           </span>
         </div>
 
