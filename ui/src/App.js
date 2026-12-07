@@ -50,6 +50,7 @@ import OrpheusNode from './OrpheusNode';
 import AudioEdge, { audioEdgeError } from './AudioEdge';
 import ControlEdge from './ControlEdge';
 import DriveEdge from './DriveEdge';
+import { ADD_DRIVE_STEP } from './DriveSequence';
 import SignalLegend from './SignalLegend';
 import ParamPanel from './ParamPanel';
 import ParameterWorkspace from './ParameterWorkspace';
@@ -824,9 +825,33 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     return () => window.removeEventListener('keydown', onKey);
   }, [activeView, current, selectedIds, updateView, view, canEditRef]);
 
+  const [connectingStep, setConnectingStep] = useState(null);
   const onConnect = useCallback(
     (params, replacedEdge = null) => {
       if (!canEditRef.current) return;
+      const sequence = getNode(params.source)?.data.driveSequence;
+      const step = sequence?.steps.find(({ id }) => id === params.sourceHandle);
+      if (sequence && (step || params.sourceHandle === ADD_DRIVE_STEP)) {
+        if (activeSub?.read_only) return;
+        const previous = view.edges.find((edge) => edge.id === step?.id);
+        if (previous?.target === params.target && previous.targetHandle === params.targetHandle) return;
+        const nodes = view.nodes.map((node) => getNode(node.id) || node);
+        const allowed = driveSequenceTargets(nodes, view.edges.filter((edge) => edge !== previous), params.source)
+          .some(({ node, port }) => node === params.target && port === params.targetHandle);
+        if (!allowed) {
+          setStatus('未连接 Step：请选择未被驱动且不会形成循环的处理入口');
+          return;
+        }
+        const edge = {
+          ...params, sourceHandle: 'out', type: 'drive',
+          id: `ed-${params.source}:out-${params.target}:${params.targetHandle}`,
+        };
+        updateView(activeView, (v) => ({ ...v, edges: previous
+          ? v.edges.map((item) => item.id === previous.id ? { ...item, ...edge } : item)
+          : addEdge(edge, v.edges) }));
+        setDirty(true);
+        return;
+      }
       const remainingEdges = view.edges.filter((edge) => edge.id !== replacedEdge?.id);
       const replaceOrAdd = (edge) => updateView(activeView, (v) => ({
         ...v,
@@ -878,16 +903,20 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       }
       setDirty(true);
     },
-    [activeView, updateView, view.edges, view.nodes, flowMode, canEditRef]
+    [activeView, activeSub?.read_only, getNode, updateView, view.edges, view.nodes, flowMode, canEditRef]
   );
 
   const onConnectStart = useCallback((_event, connection) => {
+    const sequence = getNode(connection.nodeId)?.data.driveSequence;
+    if (connection.handleType === 'source' && sequence && (connection.handleId === ADD_DRIVE_STEP
+      || sequence.steps.some(({ id }) => id === connection.handleId))) setConnectingStep(connection);
     driveConnectionRef.current = driveLinking && connection.handleType === 'source'
       && connection.handleId === DRIVE_OUT
       ? { source: connection.nodeId, sourceHandle: connection.handleId } : null;
-  }, [driveLinking]);
+  }, [driveLinking, getNode]);
 
   const onConnectEnd = useCallback((event) => {
+    setConnectingStep(null);
     const source = driveConnectionRef.current;
     driveConnectionRef.current = null;
     if (!source) return;
@@ -2082,8 +2111,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     });
   }, [canEdit, activeSub, view.nodes, view.edges, flowMode, memberships, portInterfaces]);
 
+  const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
+    ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
+    : [];
   const canvasNodes = sequenceNodes.length ? displayNodes.map((node) => {
-    if (!sequenceNodes.some((sequence) => sequence.id === node.id)) return node;
+    const candidatePorts = stepTargets.filter((target) => target.node === node.id).map(({ port }) => port);
+    if (!sequenceNodes.some((sequence) => sequence.id === node.id)) {
+      return candidatePorts.length ? { ...node, data: { ...node.data, stepCandidatePorts: candidatePorts } } : node;
+    }
     const editable = canEdit && !activeSub?.read_only;
     const targets = editable ? driveSequenceTargets(displayNodes, view.edges, node.id) : [];
     const change = (edit) => {
@@ -2095,7 +2130,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       id: edge.id,
       label: `${displayNodes.find((target) => target.id === edge.target)?.data.label || edge.target} · ${edge.targetHandle}`,
     }));
-    return { ...node, data: { ...node.data, editorReadOnly: !editable, driveSequence: {
+    return { ...node, data: { ...node.data, stepCandidatePorts: candidatePorts, editorReadOnly: !editable, driveSequence: {
       steps,
       targets,
       move: (step, target) => change((edges) => reorderDriveSequence(edges, node.id, step, target)),

@@ -2115,21 +2115,29 @@ pre {
 }
 .drive-sequence-heading { justify-content: space-between; margin-bottom: 5px; }
 .drive-sequence small { color: #c1b5d7; }
+.drive-sequence-hint { display: block; margin-top: 3px; }
 .drive-sequence ol {
   list-style: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px 12px;
-  padding: 0 6px 0 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
   margin: 7px 0;
 }
 .drive-sequence li {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 8px;
+  min-height: 22px;
+  padding-right: 18px;
 }
-.drive-sequence li[draggable="true"] { cursor: grab; }
+.drive-sequence li [draggable="true"] { cursor: grab; }
+.drive-sequence-destination {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .drive-step-tag {
   padding: 2px 5px;
   border: 1px solid #8971b1;
@@ -2147,12 +2155,18 @@ pre {
 }
 .drive-step-lead { stroke: #b197fc; stroke-width: 1.5px; }
 .drive-sequence .react-flow__handle.drive-step-handle {
-  right: -8px;
-  width: 6px;
-  height: 6px;
-  min-width: 6px;
-  min-height: 6px;
+  right: -16px;
+  width: 17px;
+  height: 17px;
   border-color: #dec8ff;
+  background: #8b65c5;
+}
+.drive-sequence-add { position: relative; padding-right: 14px; }
+.drive-sequence .drive-step-handle.connectable { cursor: crosshair; }
+.react-flow__handle.drive-step-candidate {
+  width: 16px;
+  height: 16px;
+  outline: 2px solid #dec8ff;
   background: #8b65c5;
 }
 .drive-sequence select { flex: 1; min-width: 0; }

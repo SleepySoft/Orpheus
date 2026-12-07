@@ -142,7 +142,7 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
     graph: { connections: [], nodes: [
       { id: 'sequence', component: 'orpheus.builtin.trigger_divider',
         params: { factor: 1 }, position: { x: 0, y: 0 } },
-      ...['alpha', 'bravo', 'charlie'].map((id, i) => ({
+      ...['alpha', 'bravo', 'charlie', 'delta'].map((id, i) => ({
         id, label: id, component: 'test.step', position: { x: 500, y: 50 + i * 150 },
       })),
     ] },
@@ -171,9 +171,9 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   const panel = page.getByRole('region', { name: '顺序调用' });
   const source = panel.locator('.drive-step-tag');
   const target = page.locator('.drive-step-target');
-  await expect(source).toHaveText(['Task 01', 'Task 02']);
-  await expect(panel.locator('.drive-step-handle')).toHaveCount(2);
-  await expect(target).toHaveText(['Task 01', 'Task 02']);
+  await expect(source).toHaveText(['Step 01', 'Step 02']);
+  await expect(panel.locator('li .drive-step-handle')).toHaveCount(2);
+  await expect(target).toHaveText(['Step 01', 'Step 02']);
   const targetPosition = async (step) => {
     const tag = await target.getByText(step, { exact: true }).boundingBox();
     return tag.y + tag.height / 2;
@@ -182,20 +182,34 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
     const input = await page.locator(`[data-id="${id}"] [data-handleid="in"]`).boundingBox();
     return input.y + input.height / 2;
   };
-  expect(Math.abs(await targetPosition('Task 01') - await inputPosition('alpha'))).toBeLessThan(2);
-  expect(Math.abs(await targetPosition('Task 02') - await inputPosition('bravo'))).toBeLessThan(2);
+  expect(Math.abs(await targetPosition('Step 01') - await inputPosition('alpha'))).toBeLessThan(2);
+  expect(Math.abs(await targetPosition('Step 02') - await inputPosition('bravo'))).toBeLessThan(2);
+  expect(await targetPosition('Step 01')).toBeLessThan(await targetPosition('Step 02'));
   await expect(page.locator('.react-flow__edge-drive .react-flow__edge-path')).toHaveCount(0);
   await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
-  await panel.getByLabel('调用目标').selectOption('charlie:in');
-  await panel.getByRole('button', { name: '添加' }).click();
-  await panel.locator('li').last().dragTo(panel.locator('li').first());
-  await expect(source.first()).toHaveAttribute('aria-label', 'Task 01：charlie · in');
+  const connectStep = async (pin, id) => {
+    const from = await pin.boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(from.x + from.width + 10, from.y + from.height / 2);
+    const candidate = page.locator(`[data-id="${id}"] .drive-step-candidate`);
+    await expect(candidate).toBeVisible();
+    const to = await candidate.boundingBox();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
+    await page.mouse.up();
+  };
+  await connectStep(panel.locator('.drive-sequence-add .drive-step-handle'), 'charlie');
+  await expect(source.last()).toHaveAttribute('aria-label', 'Step 03：charlie · in');
+  await connectStep(panel.locator('li .drive-step-handle').last(), 'delta');
+  await expect(source.last()).toHaveAttribute('aria-label', 'Step 03：delta · in');
+  await source.last().dragTo(source.first());
+  await expect(source.first()).toHaveAttribute('aria-label', 'Step 01：delta · in');
   await panel.getByRole('button', { name: '移除 alpha · in' }).click();
   await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect.poll(() => persisted.drive_connections).toEqual([call('charlie'), call('bravo')]);
+  await expect.poll(() => persisted.drive_connections).toEqual([call('delta'), call('bravo')]);
   expect(persisted.graph.connections).toEqual([]);
   await page.reload();
-  await expect(source.first()).toHaveAttribute('aria-label', 'Task 01：charlie · in');
-  await expect(target).toHaveText(['Task 01', 'Task 02']);
-  expect(Math.abs(await targetPosition('Task 01') - await inputPosition('charlie'))).toBeLessThan(2);
+  await expect(source.first()).toHaveAttribute('aria-label', 'Step 01：delta · in');
+  await expect(target).toHaveText(['Step 01', 'Step 02']);
+  expect(Math.abs(await targetPosition('Step 01') - await inputPosition('delta'))).toBeLessThan(2);
 });

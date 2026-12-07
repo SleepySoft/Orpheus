@@ -12,7 +12,8 @@ import { interfaceState, portSignature, portOrigin, bindingStatus, accessText, c
 export default function OrpheusNode({ id, data, selected }) {
   const [enlarged, setEnlarged] = React.useState(false);
   const interfaces = data.interfaces || interfaceState({ id, data });
-  const ports = (data.ports || []).filter((port) => interfaces.exposedPorts.includes(port.id));
+  const ports = (data.ports || []).filter((port) => interfaces.exposedPorts.includes(port.id)
+    || data.stepCandidatePorts?.includes(port.id));
   const visibleParameters = (data.parameters || []).filter((p) => interfaces.exposedParameters.includes(p.id));
   const initializationParameters = visibleParameters.filter(isInitializationParameter);
   const runtimeParameters = visibleParameters.filter((p) => !isInitializationParameter(p));
@@ -204,7 +205,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           type="target"
           position={Position.Left}
           id={p.id}
-          className={exported ? 'export-handle' : ''}
+          className={`${exported ? 'export-handle' : ''} ${data.stepCandidatePorts?.includes(p.id) ? 'drive-step-candidate' : ''}`}
           style={{ ...handleStyle, left: exported ? -50 : -11 }}
         />
       )}

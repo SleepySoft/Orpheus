@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Handle, Position } from 'reactflow';
 
-export const driveStepLabel = (order) => `Task ${String(order).padStart(2, '0')}`;
+export const driveStepLabel = (order) => `Step ${String(order).padStart(2, '0')}`;
+export const ADD_DRIVE_STEP = 'sequence:add';
 
 export default function DriveSequence({ sequence, readOnly }) {
   const { steps, targets, add, move, remove } = sequence;
@@ -13,12 +14,13 @@ export default function DriveSequence({ sequence, readOnly }) {
         <strong>顺序调用 · {steps.length} 步</strong>
       </div>
       <small>按编号同步调用，上一项返回后再执行下一项。</small>
+      {!readOnly && <small className="drive-sequence-hint">拖右侧圆点连线；拖 Step 标签排序。</small>}
       {steps.length > 0 && <ol>
         {steps.map((step, index) => (
-          <li key={step.id} draggable={!readOnly} title={step.label}
+          <li key={step.id} title={step.label}
             onKeyDown={(event) => {
               if (readOnly || event.target !== event.currentTarget) return;
-              const offset = event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0;
+              const offset = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
               if (offset && steps[index + offset]) {
                 event.preventDefault();
                 event.stopPropagation();
@@ -26,12 +28,6 @@ export default function DriveSequence({ sequence, readOnly }) {
               }
             }}
             tabIndex={readOnly ? undefined : 0}
-            onDragStart={(event) => {
-              event.dataTransfer.setData('text/plain', step.id);
-              event.dataTransfer.effectAllowed = 'move';
-              setDragged(step.id);
-            }}
-            onDragEnd={() => setDragged(null)}
             onDragOver={(event) => {
               if (!dragged || readOnly) return;
               event.preventDefault();
@@ -44,13 +40,22 @@ export default function DriveSequence({ sequence, readOnly }) {
               move(dragged, step.id);
               setDragged(null);
             }}>
-            <span className="drive-step-tag" aria-label={`${driveStepLabel(index + 1)}：${step.label}`}>
-              {driveStepLabel(index + 1)}
-            </span>
             {!readOnly && <button type="button" aria-label={`移除 ${step.label}`}
               onClick={() => remove(step.id)}>×</button>}
+            <span className="drive-step-tag" aria-label={`${driveStepLabel(index + 1)}：${step.label}`}
+              draggable={!readOnly}
+              onDragStart={(event) => {
+                event.dataTransfer.setData('text/plain', step.id);
+                event.dataTransfer.effectAllowed = 'move';
+                setDragged(step.id);
+              }}
+              onDragEnd={() => setDragged(null)}>
+              {driveStepLabel(index + 1)}
+            </span>
+            <span className="drive-sequence-destination">{step.label}</span>
             <Handle type="source" position={Position.Right} id={step.id}
-              className="drive-step-handle" isConnectable={false} />
+              className="drive-step-handle" isConnectable={!readOnly}
+              title="拖到另一节点的处理入口以改接" />
           </li>
         ))}
       </ol>}
@@ -62,6 +67,8 @@ export default function DriveSequence({ sequence, readOnly }) {
         </select>
         <button type="button" disabled={!targets.some((item) => item.endpoint === target)}
           onClick={() => { add(target); setTarget(''); }}>添加</button>
+        <Handle type="source" position={Position.Right} id={ADD_DRIVE_STEP}
+          className="drive-step-handle" title="拖到处理入口以新增 Step" />
       </div>}
     </section>
   );
