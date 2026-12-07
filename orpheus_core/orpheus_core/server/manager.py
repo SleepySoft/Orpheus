@@ -9,6 +9,7 @@ handled by the Registry.
 from __future__ import annotations
 
 import copy
+import hashlib
 import os
 import re
 import shutil
@@ -23,7 +24,7 @@ import jsonschema
 
 from orpheus_core import schemas
 from orpheus_core.project import Graph, Project, ProjectLoader, Task, project_to_dict, readonly_layout_views
-from orpheus_core.layout import apply_layout, filter_edge_labels, filter_node_ui, reference_path, save_document, split_document_layout
+from orpheus_core.layout import apply_layout, filter_edge_labels, filter_node_ui, load_document_layout, reference_path, save_document, split_document_layout, validate_layout, write_yaml_if_changed
 
 _INVALID_PATH_CHARS = re.compile(r'[<>:"\\|?*\x00-\x1f]')
 _RESERVED_PATH_NAME = re.compile(r"^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(\.|$)", re.I)
@@ -50,6 +51,17 @@ class ProjectExistsError(ProjectError):
 
 class ProjectValidationError(ProjectError):
     status_code = 400
+
+
+class ProjectRevisionError(ProjectError):
+    def __init__(self, revision: str | None):
+        self.status_code = 428 if revision is None else 412
+        super().__init__("保存工程必须提供 If-Match 版本。" if revision is None else
+                         "工程已在磁盘上更新，当前草稿未写入，请重新加载后再编辑。")
+
+
+class ProjectLayoutConflictError(ProjectError):
+    status_code = 412
 
 
 @dataclass
@@ -82,6 +94,11 @@ class ProjectRecord:
     @property
     def directory(self) -> Path:
         return self.path.parent
+
+    @property
+    def revision(self) -> str:
+        entries = sorted((str(path), version) for path, version in self.dependency_versions.items())
+        return '"' + hashlib.sha256(repr(entries).encode("utf-8")).hexdigest() + '"'
 
 
 class ProjectManager:
@@ -216,7 +233,7 @@ class ProjectManager:
             self._loader.save(project, yaml_path)
             rec = ProjectRecord(
                 name=name,
-                project=project,
+                project=self._load_project(yaml_path),
                 path=yaml_path,
                 loaded_mtime_ns=yaml_path.stat().st_mtime_ns,
             )
@@ -312,7 +329,49 @@ class ProjectManager:
 
     def get_document(self, name: str) -> dict[str, Any]:
         """Return the project as a plain JSON-serializable document."""
-        return project_to_dict(self.get(name).project, materialize_imports=True)
+        return self.get_snapshot(name)[0]
+
+    def get_snapshot(self, name: str) -> tuple[dict[str, Any], str]:
+        with self._lock:
+            rec = self.get(name)
+            return project_to_dict(rec.project, materialize_imports=True), rec.revision
+
+    def patch_positions(self, name: str, view: str, patch: dict[str, Any]) -> tuple[str, str]:
+        """更新已有节点坐标，不写结构文件，不凭坐标恢复节点。"""
+        with self._lock:
+            rec = self.get(name)
+            project = rec.project
+            if view == "main":
+                nodes = project.graph.nodes
+                bridge_ids = {bridge.id for bridge in project.bridges}
+            else:
+                sub = next((sub for sub in project.subcomponents if "sub:" + sub.id == view), None)
+                if sub is None:
+                    raise ProjectLayoutConflictError(f"视图已不存在：{view}，未保存布局。")
+                nodes, bridge_ids = sub.graph.nodes, set()
+            positions: dict[str, dict[str, Any]] = {"nodes": {}, "bridges": {}}
+            for node_id, change in patch.items():
+                node = nodes.get(node_id)
+                if node is not None and node.component == change["component"]:
+                    positions["nodes"][node_id] = change["position"]
+                elif node_id in bridge_ids and change["component"] == "@bridge":
+                    positions["bridges"][node_id] = change["position"]
+                else:
+                    raise ProjectLayoutConflictError(f"节点已删除或更换组件：{node_id}，未保存布局。")
+            if not project.layout_reference:
+                raise ProjectValidationError("工程尚无独立布局文件，请由编辑者保存工程一次后再移动节点。")
+            try:
+                _, layout, path = load_document_layout({"layout": project.layout_reference}, rec.path)
+                assert path is not None
+                target = layout["views"].setdefault(view, {})
+                for kind, updates in positions.items():
+                    if updates:
+                        target.setdefault(kind, {}).update(updates)
+                validate_layout(layout)
+                write_yaml_if_changed(path, layout)
+            except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+                raise ProjectValidationError(f"保存布局失败：{exc}") from exc
+            return rec.revision, self.get(name).revision
 
     @staticmethod
     def _merge_composite_manifest(existing: dict[str, Any], sub: dict[str, Any]) -> dict[str, Any]:
@@ -408,7 +467,8 @@ class ProjectManager:
             root_document.pop("subcomponents", None)
         return root_document
 
-    def put(self, name: str, doc: dict[str, Any]) -> ProjectRecord:
+    def put(self, name: str, doc: dict[str, Any], *, expected_revision: str | None = None,
+            require_revision: bool = False) -> ProjectRecord:
         """Validate and persist a full project document (write-through)."""
         with self._lock:
             yaml_path = self._project_yaml(name)
@@ -418,7 +478,10 @@ class ProjectManager:
                 schemas.validate(doc, self._schema)
             except Exception as exc:
                 raise ProjectValidationError(f"invalid project document: {exc}") from exc
-            current = self.get(name).project
+            record = self.get(name)
+            if require_revision and expected_revision != record.revision:
+                raise ProjectRevisionError(expected_revision)
+            current = record.project
             try:
                 # 在改写任何定义前校验全部坐标；公共定义仅在工程布局中保存位置覆盖。
                 _, layout = split_document_layout(doc)

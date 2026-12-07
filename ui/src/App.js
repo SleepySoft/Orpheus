@@ -156,6 +156,7 @@ function Editor() {
   const [serialBaud, setSerialBaud] = useState(921600);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [externalChange, setExternalChange] = useState(false);
   const [loading, setLoading] = useState(() => ({
     stage: 'bootstrap', name: null, startedAt: Date.now(), completed: 0, total: 3,
   }));
@@ -240,6 +241,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const pendingSaveRef = useRef(Promise.resolve());
+  const snapshotRef = useRef(null);
+  const saveBusyRef = useRef(false);
+  const layoutPendingRef = useRef(0);
+  const draggingRef = useRef(false);
+  const dragPositionsRef = useRef(new Map());
 
   const fullCatalog = useMemo(() => mergedCatalog(catalog, subsMeta), [catalog, subsMeta]);
   const catalogById = useMemo(
@@ -307,19 +313,23 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     setStatus(message);
   }, []);
 
-  const loadDocument = useCallback(async (name, document, comps, controller, notes) => {
+  const loadDocument = useCallback(async (name, document, comps, controller, notes, revision, preserveView) => {
     const { views: v, subsMeta: sm } = await docToViewsAsync(document, comps, {
       signal: controller.signal,
       onProgress: (progress) => reportLoading(controller, { stage: 'convert', ...progress }),
     });
     if (loadControllerRef.current !== controller || controller.signal.aborted) return;
+    snapshotRef.current = { name, revision };
+    dragPositionsRef.current.clear();
+    draggingRef.current = false;
+    setExternalChange(false);
     setCatalog(comps);
     setCurrent(name);
     setDoc(document);
     setViews(v);
     setSubsMeta(sm);
-    setOpenTabs(['main']);
-    setActiveView('main');
+    setOpenTabs((tabs) => preserveView ? tabs.filter((key) => v[key]) : ['main']);
+    setActiveView((key) => preserveView && v[key] ? key : 'main');
     setSelectedId(null);
     setSelectedIds([]);
     setDirty(false);
@@ -327,17 +337,19 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     setShowSettings(false);
     setSourceComponentProject(null);
     setShowParams(false);
-    setDocumentVersion((version) => version + 1);
+    if (!preserveView) setDocumentVersion((version) => version + 1);
     setNodeNotes(notes.notes || {});
-    setOutputs([]);
-    setGeneratedInfo(null);
-    setIdMap([]);
-    setLog(null);
-    setRt({ running: false, logs: [], probes: {} });
+    if (!preserveView) {
+      setOutputs([]);
+      setGeneratedInfo(null);
+      setIdMap([]);
+      setLog(null);
+      setRt({ running: false, logs: [], probes: {} });
+    }
     reportLoading(controller, { stage: 'render', nodeCount: v.main.nodes.length });
   }, [reportLoading]);
 
-  const fetchProject = useCallback(async (name, presetDoc, controller) => {
+  const fetchProject = useCallback(async (name, controller, preserveView = false) => {
     reportLoading(controller, { name, stage: 'fetch', completed: 0, total: 3 });
     let completed = 0;
     const received = (value) => {
@@ -345,22 +357,22 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       return value;
     };
     const config = { signal: controller.signal };
-    const [document, projectComponents, notes] = await Promise.all([
-      (presetDoc ? Promise.resolve(presetDoc) : api.getProject(name, config)).then(received),
+    const [{ document, revision }, projectComponents, notes] = await Promise.all([
+      api.getProjectSnapshot(name, config).then(received),
       api.listProjectComponents(name, config).then(received),
       api.getNodeNotes(name, config).then(received),
     ]);
-    await loadDocument(name, document, projectComponents, controller, notes);
+    await loadDocument(name, document, projectComponents, controller, notes, revision, preserveView);
   }, [loadDocument, reportLoading]);
 
   const openProject = useCallback(
-    async (name, presetDoc = null) => {
+    async (name) => {
       const controller = startLoading(name);
       try {
         if (canEditRef.current && current && current !== name && rt.running) {
           await api.rtStop(current);
         }
-        await fetchProject(name, presetDoc, controller);
+        await fetchProject(name, controller);
       } catch (e) {
         failLoading(controller, `打开工程失败: ${api.errorDetail(e)}`);
       }
@@ -403,7 +415,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
           })
           .catch(() => {});
         if (projs.length > 0) {
-          await fetchProject(projs[0].name, null, controller);
+          await fetchProject(projs[0].name, controller);
         } else {
           loadControllerRef.current = null;
           setLoading(null);
@@ -416,6 +428,45 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   }, [failLoading, fetchProject, reportLoading, startLoading]);
 
   useEffect(() => () => loadControllerRef.current?.abort(), []);
+
+  const reloadCurrent = useCallback(async () => {
+    if (!current || loadControllerRef.current || saveBusyRef.current || layoutPendingRef.current) return;
+    const controller = startLoading(current);
+    try {
+      await fetchProject(current, controller, true);
+    } catch (error) {
+      failLoading(controller, `重新加载失败: ${api.errorDetail(error)}`);
+    }
+  }, [current, startLoading, fetchProject, failLoading]);
+
+  useEffect(() => {
+    if (!current || loading || externalChange) return undefined;
+    const controller = new AbortController();
+    let checking = false;
+    const timer = setInterval(async () => {
+      if (checking || loadControllerRef.current || saveBusyRef.current
+          || layoutPendingRef.current || draggingRef.current) return;
+      checking = true;
+      const snapshot = snapshotRef.current;
+      try {
+        const { revision } = await api.getProjectRevision(current, { signal: controller.signal });
+        if (controller.signal.aborted || snapshot !== snapshotRef.current
+            || loadControllerRef.current || saveBusyRef.current || layoutPendingRef.current
+            || draggingRef.current || revision === snapshot?.revision) return;
+        if (dirtyRef.current || nodeNotesDirty) {
+          setExternalChange(true);
+          setStatus('检测到磁盘更新，已暂停自动保存；当前草稿仍保留。');
+        } else {
+          await reloadCurrent();
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setStatus(`检查工程更新失败: ${api.errorDetail(error)}`);
+      } finally {
+        checking = false;
+      }
+    }, 1500);
+    return () => { controller.abort(); clearInterval(timer); };
+  }, [current, loading, externalChange, nodeNotesDirty, reloadCurrent]);
 
   useEffect(() => {
     if (loading?.stage !== 'render' || (view.nodes.length && !nodesInitialized)) return undefined;
@@ -523,42 +574,53 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
 
   // ---------------------------------------------------------- save
 
-  const doSave = useCallback(async () => {
-    if (!canEditRef.current || !current || !doc || loadControllerRef.current) return;
+  const persistDocument = useCallback(async (document) => {
+    if (!canEditRef.current || !current || externalChange || saveBusyRef.current
+        || loadControllerRef.current) return false;
+    saveBusyRef.current = true;
     setSaving(true);
     try {
-      const document = viewsToDoc(views, subsMeta, doc);
       setDoc(document);
       setDirty(false);
       dirtyRef.current = false;
       const token = api.getEditToken();
       const request = pendingSaveRef.current
         .catch(() => {})
-        .then(() => api.saveProject(current, document, token));
+        .then(async () => {
+          const snapshot = snapshotRef.current;
+          if (snapshot?.name !== current || !snapshot.revision) throw new Error('缺少工程版本，请重新加载。');
+          const result = await api.saveProject(current, document, snapshot.revision, token);
+          if (snapshotRef.current === snapshot) snapshotRef.current = { ...snapshot, revision: result.revision };
+        });
       pendingSaveRef.current = request;
       await request;
       setStatus(`已保存 ${current} · ${new Date().toLocaleTimeString()}`);
       return true;
     } catch (e) {
+      if (e.response?.status === 412) setExternalChange(true);
       setDirty(true);
       dirtyRef.current = true;
       setStatus(`保存失败: ${api.errorDetail(e)}`);
       return false;
     } finally {
+      saveBusyRef.current = false;
       setSaving(false);
     }
-  }, [current, doc, views, subsMeta, canEditRef]);
+  }, [current, externalChange, canEditRef]);
+
+  const doSave = useCallback(() => doc && persistDocument(viewsToDoc(views, subsMeta, doc)),
+    [doc, persistDocument, views, subsMeta]);
 
   // debounced auto-save: fire 1.5s after the last edit while dirty
   useEffect(() => {
-    if (!canEdit || !dirty || !autoSave || !current || loading) return undefined;
+    if (!canEdit || !dirty || !autoSave || !current || loading || externalChange || saving) return undefined;
     const timer = setTimeout(doSave, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [canEdit, dirty, autoSave, current, views, subsMeta, doSave, loading]);
+  }, [canEdit, dirty, autoSave, current, doSave, loading, externalChange, saving]);
 
   // debounced auto-save for per-node notes sidecar
   useEffect(() => {
-    if (!canEdit || !nodeNotesDirty || !current || loading) return undefined;
+    if (!canEdit || !nodeNotesDirty || !current || loading || externalChange) return undefined;
     const timer = setTimeout(async () => {
       const token = api.getEditToken();
       try {
@@ -569,7 +631,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       }
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [canEdit, nodeNotesDirty, current, nodeNotes, loading]);
+  }, [canEdit, nodeNotesDirty, current, nodeNotes, loading, externalChange]);
 
   // Ctrl+S
   useEffect(() => {
@@ -585,9 +647,24 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
 
   // ---------------------------------------------------------- editing
 
+  const savePositions = useCallback((positions) => {
+    if (!current || !Object.keys(positions).length) return;
+    layoutPendingRef.current += 1;
+    const request = pendingSaveRef.current.catch(() => {}).then(async () => {
+      const result = await api.saveCanvasPositions(current, activeView, positions);
+      const snapshot = snapshotRef.current;
+      if (snapshot?.name === current && snapshot.revision === result.previous_revision) {
+        snapshotRef.current = { ...snapshot, revision: result.revision };
+      }
+    });
+    pendingSaveRef.current = request;
+    request.catch((error) => setStatus(`布局未保存: ${api.errorDetail(error)}`))
+      .finally(() => { layoutPendingRef.current -= 1; });
+  }, [current, activeView]);
+
   const onNodesChange = useCallback(
     (changes) => {
-      if (!canEditRef.current) changes = changes.filter((change) => ['select', 'dimensions'].includes(change.type));
+      if (!canEditRef.current) changes = changes.filter((change) => ['select', 'dimensions', 'position'].includes(change.type));
       const removed = changes.filter((c) => c.type === 'remove').map((c) => c.id);
       updateView(activeView, (v) => {
         const gone = new Set(removed);
@@ -605,9 +682,34 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         if (removed.includes(selectedId)) setSelectedId(null);
         setDirty(true);
       }
-      if (changes.some((c) => ['position', 'add'].includes(c.type))) setDirty(true);
+      if (changes.some((c) => c.type === 'add')) setDirty(true);
+      const moved = changes.filter((c) => c.type === 'position');
+      if (!moved.length) return;
+      draggingRef.current = moved.some((change) => change.dragging);
+      if (draggingRef.current) {
+        for (const change of moved) {
+          if (change.position) dragPositionsRef.current.set(change.id, change.position);
+        }
+        return;
+      }
+      const graph = activeView === 'main' ? doc?.graph
+        : doc?.subcomponents?.find((sub) => subViewKey(sub.id) === activeView)?.graph;
+      const positions = {};
+      for (const change of moved) {
+        const oldNode = graph?.nodes.find((node) => node.id === change.id);
+        const isBridge = activeView === 'main' && doc?.bridges?.some((bridge) => bridge.id === change.id);
+        const position = change.position || dragPositionsRef.current.get(change.id);
+        dragPositionsRef.current.delete(change.id);
+        if ((oldNode || isBridge) && position) {
+          positions[change.id] = {
+            component: oldNode?.component ?? '@bridge',
+            position: { x: Math.round(position.x), y: Math.round(position.y) },
+          };
+        }
+      }
+      savePositions(positions);
     },
-    [activeView, selectedId, updateView, canEditRef]
+    [activeView, selectedId, updateView, canEditRef, doc, savePositions]
   );
 
   /** 显式删除选中节点（多选/单选通用；连边一并清理）。 */
@@ -1575,30 +1677,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
   }, [doSave]);
 
   const setDebugMode = useCallback(async (enabled) => {
-    if (!canEditRef.current || !current || !doc) return;
-    const nextDoc = { ...doc, debug_mode: enabled };
-    const document = viewsToDoc(views, subsMeta, nextDoc);
-    setDoc(document);
-    setDirty(false);
-    dirtyRef.current = false;
-    setSaving(true);
-    setStatus(enabled ? '正在开启调试旁路…' : '正在关闭调试旁路…');
-    try {
-      const token = api.getEditToken();
-      const request = pendingSaveRef.current
-        .catch(() => {})
-        .then(() => api.saveProject(current, document, token));
-      pendingSaveRef.current = request;
-      await request;
+    if (doc && await persistDocument(viewsToDoc(views, subsMeta, { ...doc, debug_mode: enabled }))) {
       setStatus(enabled ? '已开启并保存调试旁路' : '已关闭并保存调试旁路');
-    } catch (error) {
-      setDirty(true);
-      dirtyRef.current = true;
-      setStatus(`调试旁路保存失败: ${api.errorDetail(error)}`);
-    } finally {
-      setSaving(false);
     }
-  }, [current, doc, views, subsMeta, canEditRef]);
+  }, [doc, views, subsMeta, persistDocument]);
 
   const doCompile = useCallback(async () => {
     if (!current) return;
@@ -1825,9 +1907,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     const name = window.prompt('新工程路径（相对 workspace，可用 / 分隔目录，如 仓库/工程）:');
     if (!name) return;
     try {
-      const r = await api.createProject(name);
+      await api.createProject(name);
       await refreshProjects();
-      openProject(name, r.document);
+      openProject(name);
     } catch (e) {
       setStatus(`创建失败: ${api.errorDetail(e)}`);
     }
@@ -1839,9 +1921,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       const name = window.prompt('导入为工程名称:', example);
       if (!name) return;
       try {
-        const r = await api.createProject(name, example);
+        await api.createProject(name, example);
         await refreshProjects();
-        openProject(name, r.document);
+        openProject(name);
       } catch (e) {
         setStatus(`导入失败: ${api.errorDetail(e)}`);
       }
@@ -1862,9 +1944,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       const name = window.prompt('导入为新工程名称:', suggested || 'distilled_model');
       if (!name) return;
       try {
-        const r = await api.importDistilled(name, text);
+        await api.importDistilled(name, text);
         await refreshProjects();
-        openProject(name, r.document);
+        openProject(name);
         setStatus(`已导入蒸馏模型 ${name}`);
       } catch (err) {
         setStatus(`导入失败: ${api.errorDetail(err)}`);
@@ -2040,7 +2122,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       await pendingSaveRef.current.catch(() => {});
       await editLease.takeover(async () => {
         await refreshProjects();
-        if (current) await fetchProject(current, null, controller);
+        if (current) await fetchProject(current, controller);
         else {
           controller.abort();
           loadControllerRef.current = null;
@@ -2062,6 +2144,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         </span>
         {!canEdit && <button onClick={takeControl}
           disabled={['connecting', 'taking'].includes(editLease.status)}>接管并刷新</button>}
+        {externalChange && <button onClick={() => {
+          if (window.confirm('重新加载将放弃此页面未保存的工程和节点笔记。')) reloadCurrent();
+        }}>重新加载磁盘版本</button>}
         <span className="tb-group">
           <select value={current || ''} onChange={(e) => e.target.value && openProject(e.target.value)}>
             <option value="" disabled>
@@ -2151,7 +2236,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         </fieldset>
         <span className="toolbar-sep" />
         <span className="tb-group">
-          <button onClick={doSave} disabled={!canEdit || !dirty || !current || saving}>
+          <button onClick={doSave} disabled={!canEdit || !dirty || !current || saving || externalChange}>
             {saving ? '保存中…' : '保存'}
           </button>
           <label className="autosave">
@@ -2464,7 +2549,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
             }}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            nodesDraggable={canEdit}
+            nodesDraggable
             nodesConnectable={canEdit}
             edgesUpdatable={canEdit}
             deleteKeyCode={canEdit ? ['Delete', 'Backspace'] : null}

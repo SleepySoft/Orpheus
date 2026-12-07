@@ -19,13 +19,18 @@ const test = base.extend({
         if (typeof method !== 'function') return method;
         if (!['post', 'put', 'patch', 'delete'].includes(key)) return method.bind(target);
         return async (url, options = {}) => {
-          if (url.includes('/editor/') || /\/(interfaces|lesson\/check|rt\/read|rt\/read_bulk)$/.test(url))
+          if (url.includes('/editor/') || /\/(interfaces|lesson\/check|rt\/read|rt\/read_bulk)$/.test(url)
+              || (key === 'patch' && url.endsWith('/layout')))
             return method.call(target, url, options);
           const acquired = await target.post('/api/editor/acquire', { data: { takeover: true } });
           expect(acquired.ok(), await acquired.text()).toBeTruthy();
           const token = (await acquired.json()).token;
           const headers = { ...options.headers, 'X-Orpheus-Edit-Token': token };
           try {
+            if (key === 'put' && /^\/api\/projects\/[^/]+$/.test(url)) {
+              const snapshot = await target.get(url);
+              headers['If-Match'] = snapshot.headers().etag;
+            }
             return await method.call(target, url, { ...options, headers });
           } finally {
             const released = await target.post('/api/editor/release', { headers });

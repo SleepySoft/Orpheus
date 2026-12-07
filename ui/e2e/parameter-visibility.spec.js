@@ -67,7 +67,7 @@ test('Router 初始化/运行期公开参数默认隐藏，显露不删映射且
     if (request.method() === 'PUT' && path === '/api/projects/parameter-visibility-preview') {
       saved = request.postDataJSON();
       document = saved;
-      await route.fulfill({ json: saved });
+      await route.fulfill({ json: { revision: '"fixture"' } });
       return;
     }
     if (request.method() !== 'GET') {
@@ -81,10 +81,11 @@ test('Router 初始化/运行期公开参数默认隐藏，显露不删映射且
     else if (path === '/api/examples') data = [];
     else if (path === '/api/devices') data = { capture: [], playback: [] };
     else if (path.endsWith('/node_notes')) data = { notes: {} };
+    else if (path.endsWith('/revision')) data = { revision: '"fixture"' };
     else if (path.endsWith('/rt/status')) data = { running: false, logs: [], probes: {} };
     else if (path === '/api/projects/parameter-visibility-preview') data = document;
     else { await route.fulfill({ status: 404, json: { detail: `未模拟：${path}` } }); return; }
-    await route.fulfill({ json: data });
+    await route.fulfill({ json: data, headers: { etag: '"fixture"' } });
   });
   await page.goto('/');
   await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();

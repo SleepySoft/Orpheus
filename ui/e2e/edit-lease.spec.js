@@ -1,4 +1,6 @@
 const { test, expect } = require('@playwright/test');
+const fs = require('node:fs/promises');
+const path = require('node:path');
 
 test.use({ viewport: { width: 1600, height: 1000 } });
 
@@ -18,7 +20,10 @@ test('两页面只允许一个写者，接管刷新、保留失权页未保存�
       graph: { nodes: [{ id: 'gain', component: 'orpheus.builtin.gain',
         params: { gain_db: 1, channels: 1 }, position: { x: 200, y: 120 } }], connections: [] },
     };
-    expect((await request.put(`/api/projects/${name}`, { data: document, headers: setupHeaders })).ok()).toBeTruthy();
+    const initial = await request.get(`/api/projects/${name}`);
+    expect((await request.put(`/api/projects/${name}`, {
+      data: document, headers: { ...setupHeaders, 'If-Match': initial.headers().etag },
+    })).ok()).toBeTruthy();
     expect((await request.post('/api/editor/release', { headers: setupHeaders })).ok()).toBeTruthy();
     const open = async () => {
       const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
@@ -83,6 +88,8 @@ test('两页面只允许一个写者，接管刷新、保留失权页未保存�
     await expect.poll(async () =>
       (await (await request.get(`/api/projects/${name}`)).json()).graph.nodes[0].params.gain_db
     ).toBe(7);
+    await expect(a.getByRole('button', { name: '重新加载磁盘版本' })).toBeVisible();
+    await expect(popupGain).toHaveValue('9');
     await b.close();
     await expect.poll(async () =>
       (await (await request.get('/api/editor/lease')).json()).occupied
@@ -92,6 +99,29 @@ test('两页面只允许一个写者，接管刷新、保留失权页未保存�
     await expect(a.locator('.edit-lease-status')).toContainText('可编辑');
     await a.locator('.react-flow__node[data-id="gain"] .node-title').click();
     await expect(popup.locator('[data-interface="parameter:gain_db"] .param-field input')).toHaveValue('7');
+    const observer = await open();
+    await observer.goto('/');
+    await expect(observer.locator('.edit-lease-status')).toContainText('只读');
+    const agent = await headersFor();
+    const workspace = process.env.ORPHEUS_E2E_WORKSPACE || path.resolve(__dirname, '..', '..', 'workspace');
+    const manifest = path.join(workspace, name, 'project.yaml');
+    const original = await fs.readFile(manifest, 'utf8');
+    const changed = original.replace('  - id: gain\n', '  - id: gain\n    label: 后台修改后的名称\n');
+    expect(changed).not.toBe(original);
+    await fs.writeFile(manifest + '.next', changed);
+    await fs.rename(manifest + '.next', manifest);
+    const node = observer.locator('.react-flow__node[data-id="gain"]');
+    await expect(node).toContainText('后台修改后的名称');
+    await expect(observer.locator('.edit-lease-status')).toContainText('只读');
+    const box = await node.locator('.node-title').boundingBox();
+    await observer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await observer.mouse.down();
+    await observer.mouse.move(box.x + box.width / 2 + 100, box.y + box.height / 2 + 65, { steps: 5 });
+    await observer.mouse.up();
+    await expect.poll(async () =>
+      (await (await request.get(`/api/projects/${name}`)).json()).graph.nodes[0].position.x
+    ).toBeGreaterThan(200);
+    expect((await request.post('/api/editor/renew', { headers: agent })).ok()).toBeTruthy();
   } finally {
     for (const context of contexts) await context.close();
     const cleanupHeaders = await headersFor();

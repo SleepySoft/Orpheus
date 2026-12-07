@@ -81,8 +81,16 @@ export const createProject = (name, fromExample = null) =>
 export const importDistilled = (name, yamlText) =>
   unwrap(api.post(`${projectPath(name)}/distill`, { yaml: yamlText }));
 export const getProject = (name, config) => unwrap(api.get(projectPath(name), config));
-export const saveProject = (name, doc, token = getEditToken()) =>
-  unwrap(api.put(projectPath(name), doc, { editToken: token }));
+export const getProjectSnapshot = (name, config) =>
+  api.get(projectPath(name), config).then(({ data, headers }) => ({
+    document: data, revision: headers.etag,
+  }));
+export const getProjectRevision = (name, config) =>
+  unwrap(api.get(`${projectPath(name)}/revision`, config));
+export const saveProject = (name, doc, revision, token = getEditToken()) =>
+  unwrap(api.put(projectPath(name), doc, { editToken: token, headers: { 'If-Match': revision } }));
+export const saveCanvasPositions = (name, view, nodes) =>
+  unwrap(api.patch(`${projectPath(name)}/layout`, { view, nodes }, { editToken: null }));
 export const resolveProjectInterfaces = (name, document, viewKey, config) =>
   unwrap(api.post(`${projectPath(name)}/interfaces`, { document, view_key: viewKey }, config));
 export const checkLesson = (name) => unwrap(api.post(`${projectPath(name)}/lesson/check`));

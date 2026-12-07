@@ -54,7 +54,7 @@ test('源本体连接普通组件本体，退出后仍可连接PCM，保存两�
     if (path.startsWith('/api/editor/')) return route.continue();
     if (request.method() === 'PUT' && path === '/api/projects/drive-buffer-preview') {
       saved = request.postDataJSON();
-      await route.fulfill({ json: saved });
+      await route.fulfill({ json: { revision: '"fixture"' } });
       return;
     }
     if (request.method() !== 'GET') {
@@ -67,13 +67,14 @@ test('源本体连接普通组件本体，退出后仍可连接PCM，保存两�
     else if (path === '/api/examples') data = [];
     else if (path === '/api/devices') data = { capture: [], playback: [] };
     else if (path.endsWith('/node_notes')) data = { notes: {} };
+    else if (path.endsWith('/revision')) data = { revision: '"fixture"' };
     else if (path.endsWith('/rt/status')) data = { running: false, logs: [], probes: {} };
     else if (path === '/api/projects/drive-buffer-preview') data = document;
     else {
       await route.fulfill({ status: 404, json: { detail: `未模拟的请求：${path}` } });
       return;
     }
-    await route.fulfill({ json: data });
+    await route.fulfill({ json: data, headers: { etag: '"fixture"' } });
   });
   await page.goto('/');
   await expect(page.getByRole('dialog', { name: '正在载入工程' })).toHaveCount(0);

@@ -19,6 +19,7 @@ async function mockBackend(page, projectResponse) {
     else if (path === '/api/examples') data = [];
     else if (path === '/api/devices') data = { capture: [], playback: [] };
     else if (path.endsWith('/node_notes')) data = { notes: {} };
+    else if (path.endsWith('/revision')) data = { revision: '"fixture"' };
     else if (path.endsWith('/rt/status')) data = { running: false, logs: [], probes: {} };
     else if (path === '/api/projects/first' || path === '/api/projects/second') {
       await projectResponse(route, path.endsWith('/first') ? 'first' : 'second');
@@ -38,7 +39,7 @@ test('首次慢载入持续显示阶段与用时，完成画布初始化后退�
   page.on('pageerror', (error) => errors.push(error.message));
   await mockBackend(page, async (route) => {
     await waiting;
-    await route.fulfill({ json: document('first-node') });
+    await route.fulfill({ json: document('first-node'), headers: { etag: '"fixture"' } });
   });
   await page.goto('/');
   const dialog = page.getByRole('dialog', { name: '正在载入工程' });
@@ -66,7 +67,7 @@ test('切换失败解除载入状态并保留旧图，重试空图也能完成',
       await route.fulfill({ status: 500, json: { detail: '组件定义读取失败' } });
     } else {
       if (name === 'second') await waiting;
-      await route.fulfill({ json: document(name === 'first' ? 'first-node' : null) });
+      await route.fulfill({ json: document(name === 'first' ? 'first-node' : null), headers: { etag: '"fixture"' } });
     }
   });
   await page.goto('/');

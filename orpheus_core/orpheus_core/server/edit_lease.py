@@ -58,7 +58,11 @@ def install_edit_lease(app: FastAPI) -> None:
     @app.middleware("http")
     async def guard_writes(request: Request, call_next):
         path = request.url.path.rstrip("/")
+        layout_patch = (request.method == "PATCH"
+                        and path.startswith("/api/projects/")
+                        and path.count("/") == 4 and path.endswith("/layout"))
         if (not path.startswith("/api/") or path.startswith(prefix + "/")
+                or layout_patch
                 or request.method in {"GET", "HEAD", "OPTIONS"}
                 or (request.method == "POST"
                     and path.startswith("/api/projects/")

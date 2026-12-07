@@ -4,6 +4,7 @@ import asyncio
 
 import httpx
 import pytest
+import yaml
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -21,9 +22,11 @@ def test_takeover_fences_all_old_operations_and_reload(tmp_path):
     with TestClient(create_app(tmp_path)) as client:
         a = acquire(client)
         assert client.post("/api/projects", json={"name": "demo"}, headers=a).status_code == 201
-        initial = client.get("/api/projects/demo").json()
+        snapshot = client.get("/api/projects/demo")
+        initial = snapshot.json()
         changed = {**initial, "metadata": {"name": "A"}}
-        assert client.put("/api/projects/demo", json=changed, headers=a).status_code == 200
+        assert client.put("/api/projects/demo", json=changed,
+                          headers={**a, "If-Match": snapshot.headers["etag"]}).status_code == 200
         assert client.post("/api/editor/acquire", json={}).status_code == 409
         b = acquire(client, takeover=True)
         assert b != a
@@ -35,6 +38,66 @@ def test_takeover_fences_all_old_operations_and_reload(tmp_path):
         assert client.get("/api/projects/demo").json()["metadata"]["name"] == "A"
         assert client.post("/api/editor/release", headers=b).status_code == 200
         assert not client.get("/api/editor/lease").json()["occupied"]
+
+
+def test_external_definition_change_rejects_stale_document_before_write(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        browser = acquire(client)
+        path = "/api/projects/demo"
+        assert client.post("/api/projects", json={"name": "demo"}, headers=browser).status_code == 201
+        project_file = tmp_path / "workspace" / "demo" / "project.yaml"
+        source = project_file.with_name("module.component.yaml")
+        source.write_text("id: local.module\nname: 旧模块\ncategory: 本地\nversion: '1.0.0'\n"
+                          "abi_version: 1\npackage_type: composite\n"
+                          "graph: {nodes: [], connections: []}\n", encoding="utf-8")
+        original = yaml.safe_load(project_file.read_bytes())
+        original["imports"] = [source.name]
+        project_file.write_text(yaml.safe_dump(original), encoding="utf-8")
+        stale = client.get(path)
+        assert stale.json()["subcomponents"][0]["name"] == "旧模块"
+        agent = acquire(client, takeover=True)
+        assert client.put(path, json=stale.json(), headers=agent).status_code == 428
+        source.write_text(source.read_text(encoding="utf-8").replace("旧模块", "新模块名"), encoding="utf-8")
+        refreshed = client.get(path + "/revision").json()["revision"]
+        assert refreshed != stale.headers["etag"]
+        assert client.put(path, json=stale.json(),
+                          headers={**agent, "If-Match": stale.headers["etag"]}).status_code == 412
+        latest = client.get(path)
+        assert latest.headers["etag"] == refreshed
+        assert [sub["name"] for sub in latest.json()["subcomponents"]] == ["新模块名"]
+        assert yaml.safe_load(project_file.read_bytes()) == original
+        assert "新模块名" in source.read_text(encoding="utf-8")
+
+
+def test_layout_patch_bypasses_lease_but_cannot_restore_deleted_node(tmp_path):
+    with TestClient(create_app(tmp_path)) as client:
+        editor = acquire(client)
+        path = "/api/projects/demo"
+        assert client.post("/api/projects", json={"name": "demo"}, headers=editor).status_code == 201
+        snapshot = client.get(path)
+        doc = snapshot.json()
+        doc["graph"]["nodes"] = [{"id": "node", "component": "orpheus.builtin.gain"}]
+        assert client.put(path, json=doc, headers={**editor, "If-Match": snapshot.headers["etag"]}).status_code == 200
+        snapshot = client.get(path)
+        agent = acquire(client, takeover=True)
+        path_on_disk = tmp_path / "workspace" / "demo" / "project.yaml"
+        original = path_on_disk.read_bytes()
+        patch = {"view": "main", "nodes": {"node": {
+            "component": "orpheus.builtin.gain", "position": {"x": 18, "y": -7},
+        }}}
+        moved = client.patch(path + "/layout", json=patch, headers=editor)
+        assert moved.status_code == 200, moved.text
+        assert moved.json()["previous_revision"] == snapshot.headers["etag"]
+        assert client.get(path).json()["graph"]["nodes"][0]["position"] == {"x": 18, "y": -7}
+        assert path_on_disk.read_bytes() == original
+        assert client.put(path, json=snapshot.json(),
+                          headers={**agent, "If-Match": snapshot.headers["etag"]}).status_code == 412
+        snapshot = client.get(path)
+        doc = snapshot.json()
+        doc["graph"]["nodes"] = []
+        assert client.put(path, json=doc, headers={**agent, "If-Match": snapshot.headers["etag"]}).status_code == 200
+        assert client.patch(path + "/layout", json=patch).status_code == 412
+        assert client.get(path).json()["graph"]["nodes"] == []
 
 
 def test_expiration_without_cleanup_and_restart(tmp_path):

@@ -18,7 +18,7 @@ uvicorn worker。不同进程的内存租约互不协调，不能用多进程部
 
 ### 外部 HTTP 写客户端
 
-所有 API 写入须先申请工作区租约，并在请求头携带 `X-Orpheus-Edit-Token`。
+除独立画布坐标补丁外，API 写入须先申请工作区租约，并在请求头携带 `X-Orpheus-Edit-Token`。
 例如 PowerShell：
 
 ```powershell
@@ -35,6 +35,15 @@ Invoke-RestMethod -Method Post "$base/editor/release" -Headers $headers
 - `POST /api/editor/renew`、`POST /api/editor/release` 使用请求头中的当前令牌；
   过期或失权返回 409，`code=edit_lease_lost`，旧释放不能释放新持有者。
 - 读取（包括接口预览、教学检查和实时读回 POST）不需要编辑权。
+- 有意接管的 Agent 可在取得租约后直接编辑磁盘，也可走 API；操作期间持续续租，完成后释放。
+  租约不会锁住操作系统文件，直接编辑方必须遵守这一约定。替换整文件优先用原子替换，
+  批量改名应尽量缩短中间状态；界面遇到暂时无效的文件会保留已载入画布并重试。
+- `GET /api/projects/{name}` 的 `ETag` 是同一响应内工程快照的版本。整图 `PUT` 必须带
+  `If-Match`；缺失返回 428、版本过期返回 412，且不会改写结构或布局。无须下载整图即可用
+  `GET /api/projects/{name}/revision` 检查变化。修改了组件定义或布局后，应基于最新快照保存。
+- `PATCH /api/projects/{name}/layout` 无需租约，只接受 `{view, nodes}` 坐标补丁；视图是
+  `main` 或 `sub:<组件 ID>`，`nodes` 按节点 ID 提供 `{component, position: {x, y}}`；
+  访问桥用 `component: "@bridge"`。补丁只更新独立布局文件中仍存在的节点，绝不写结构。
 
 租约用于防止误覆盖，不是用户认证或多用户协同协议。
 

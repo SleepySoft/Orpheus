@@ -65,7 +65,7 @@ test('完整参数/Buffer/签名审查、独立显露保存重载及上游宿主
         return;
       }
       document = saved;
-      await route.fulfill({ json: saved });
+      await route.fulfill({ json: { revision: '"fixture"' } });
       return;
     }
     if (request.method() !== 'GET') {
@@ -79,10 +79,11 @@ test('完整参数/Buffer/签名审查、独立显露保存重载及上游宿主
     else if (path === '/api/examples') data = [];
     else if (path === '/api/devices') data = { capture: [], playback: [] };
     else if (path.endsWith('/node_notes')) data = { notes: {} };
+    else if (path.endsWith('/revision')) data = { revision: '"fixture"' };
     else if (path.endsWith('/rt/status')) data = { running: false, logs: [], probes: {} };
     else if (path === '/api/projects/interfaces-preview') data = document;
     else { await route.fulfill({ status: 404, json: { detail: `未模拟：${path}` } }); return; }
-    await route.fulfill({ json: data });
+    await route.fulfill({ json: data, headers: { etag: '"fixture"' } });
   });
   await page.goto('/');
   await expect(page.getByRole('dialog', { name: '正在载入工程' })).toHaveCount(0);

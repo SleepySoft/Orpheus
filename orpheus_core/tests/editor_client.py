@@ -1,6 +1,7 @@
 """已有业务回归使用真实编辑会话；租约回归直接使用原始 TestClient。"""
 
 import threading
+from urllib.parse import urlsplit
 
 from fastapi.testclient import TestClient
 
@@ -8,6 +9,16 @@ from orpheus_core.server.edit_lease import EDIT_HEADER
 
 
 class EditorClient(TestClient):
+    def put(self, url, **kwargs):
+        path = urlsplit(str(url)).path.rstrip("/")
+        if path.startswith("/api/projects/") and path.count("/") == 3:
+            headers = dict(kwargs.get("headers") or {})
+            if not any(key.lower() == "if-match" for key in headers):
+                revision = self.get(url).headers.get("etag")
+                if revision:
+                    kwargs["headers"] = {**headers, "If-Match": revision}
+        return super().put(url, **kwargs)
+
     def __enter__(self):
         super().__enter__()
         response = self.post("/api/editor/acquire", json={})

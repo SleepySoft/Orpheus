@@ -8,6 +8,7 @@ jest.mock('axios', () => ({
     get: jest.fn().mockResolvedValue({ data: {} }),
     post: jest.fn().mockResolvedValue({ data: {} }),
     put: jest.fn().mockResolvedValue({ data: {} }),
+    patch: jest.fn().mockResolvedValue({ data: {} }),
     delete: jest.fn().mockResolvedValue({ data: {} }),
   })),
 }));
@@ -34,17 +35,27 @@ test('工程载入请求传递中止信号', async () => {
 
 beforeEach(() => {
   api.setEditToken(null);
-  for (const method of ['get', 'post', 'put', 'delete']) {
+  for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
     client[method].mockResolvedValue({ data: {} });
   }
 });
 
-test('排队保存固定原租约，不因接管而使用新令牌发送旧快照', async () => {
+test('整图保存携带快照版本和发起时租约，布局保存不发送编辑令牌', async () => {
   api.setEditToken('old');
   const token = api.getEditToken();
   api.setEditToken('new');
-  await api.saveProject('demo', {}, token);
-  expect(client.put).toHaveBeenLastCalledWith('/projects/demo', {}, { editToken: 'old' });
+  await api.saveProject('demo', {}, '"revision"', token);
+  expect(client.put).toHaveBeenLastCalledWith('/projects/demo', {},
+    { editToken: 'old', headers: { 'If-Match': '"revision"' } });
+  const nodes = { gain: { component: 'orpheus.builtin.gain', position: { x: 2, y: 7 } } };
+  await api.saveCanvasPositions('demo', 'main', nodes);
+  expect(client.patch).toHaveBeenLastCalledWith('/projects/demo/layout', { view: 'main', nodes }, { editToken: null });
+});
+
+test('工程文档和保存基准来自同一个 HTTP 响应', async () => {
+  const document = { graph: { nodes: [] } };
+  client.get.mockResolvedValueOnce({ data: document, headers: { etag: '"snapshot"' } });
+  await expect(api.getProjectSnapshot('demo')).resolves.toEqual({ document, revision: '"snapshot"' });
 });
 
 test('旧请求的失权响应不能清除新编辑权', async () => {

@@ -18,7 +18,7 @@ import time
 import yaml
 import jsonschema
 
-from fastapi import Body, FastAPI, HTTPException, UploadFile
+from fastapi import Body, FastAPI, Header, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, StrictInt
@@ -148,6 +148,21 @@ class InterfacePreviewRequest(BaseModel):
     view_key: str = "main"
 
 
+class CanvasCoordinates(BaseModel):
+    x: float
+    y: float
+
+
+class CanvasPosition(BaseModel):
+    component: str
+    position: CanvasCoordinates
+
+
+class CanvasPositionPatch(BaseModel):
+    view: str
+    nodes: dict[str, CanvasPosition]
+
+
 class RtParamRequest(BaseModel):
     node: str
     param: str
@@ -247,6 +262,7 @@ def create_app(project_root: Path, *,
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["ETag"],
     )
 
     registry = Registry()
@@ -711,19 +727,40 @@ def create_app(project_root: Path, *,
         return {"name": name, "document": manager.get_document(name)}
 
     @app.get("/api/projects/{name:project_name}")
-    def get_project(name: str) -> dict[str, Any]:
+    def get_project(name: str, response: Response) -> dict[str, Any]:
         try:
-            return manager.get_document(name)
+            document, revision = manager.get_snapshot(name)
+            response.headers["ETag"] = revision
+            response.headers["Cache-Control"] = "no-store"
+            return document
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
 
-    @app.put("/api/projects/{name:project_name}")
-    def put_project(name: str, doc: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    @app.get("/api/projects/{name:project_name}/revision")
+    def get_project_revision(name: str, response: Response) -> dict[str, str]:
         try:
-            manager.put(name, doc)
+            response.headers["Cache-Control"] = "no-store"
+            return {"revision": manager.get(name).revision}
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        return {"status": "saved", "name": name}
+
+    @app.patch("/api/projects/{name:project_name}/layout")
+    def patch_project_layout(name: str, patch: CanvasPositionPatch) -> dict[str, str]:
+        try:
+            previous, revision = manager.patch_positions(
+                name, patch.view, {key: value.model_dump() for key, value in patch.nodes.items()})
+        except ProjectError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        return {"previous_revision": previous, "revision": revision}
+
+    @app.put("/api/projects/{name:project_name}")
+    def put_project(name: str, doc: dict[str, Any] = Body(...),
+                    if_match: str | None = Header(default=None)) -> dict[str, Any]:
+        try:
+            rec = manager.put(name, doc, expected_revision=if_match, require_revision=True)
+        except ProjectError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        return {"status": "saved", "name": name, "revision": rec.revision}
 
     @app.post("/api/projects/{name:project_name}/lesson/check")
     def check_lesson(name: str) -> dict[str, Any]:
