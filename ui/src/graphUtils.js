@@ -696,12 +696,26 @@ function* documentViewEntries(doc, globalComponents) {
   return subsMeta;
 }
 
+function applyEdgeLabels(view, labels = []) {
+  const byEndpoints = new Map(labels.map(({ from, to, label }) => [JSON.stringify([from, to]), label]));
+  for (const edge of view.edges) {
+    if (edge.type === 'control' || isDriveEdge(edge)) continue;
+    const label = byEndpoints.get(JSON.stringify(edgeEndpoints(edge)));
+    if (label) edge.data = { ...edge.data, signalLabel: label };
+  }
+}
+
+function edgeEndpoints(edge) {
+  return [`${edge.source}:${edge.sourceHandle}`, `${edge.target}:${edge.targetHandle}`];
+}
+
 export function docToViews(doc, globalComponents) {
   const entries = documentViewEntries(doc, globalComponents);
   const views = {};
   let entry = entries.next();
   while (!entry.done) {
     applyNodeUi(entry.value[1], doc.layout?.node_ui?.[entry.value[0]]);
+    applyEdgeLabels(entry.value[1], doc.layout?.edge_labels?.[entry.value[0]]);
     views[entry.value[0]] = entry.value[1];
     entry = entries.next();
   }
@@ -729,6 +743,7 @@ export async function docToViewsAsync(doc, globalComponents, { onProgress, signa
     if (entry.done) return { views, subsMeta: entry.value };
     const [key, view] = entry.value;
     applyNodeUi(view, doc.layout?.node_ui?.[key]);
+    applyEdgeLabels(view, doc.layout?.edge_labels?.[key]);
     views[key] = view;
     completed += 1;
     nodeCount += view.nodes.length;
@@ -758,13 +773,20 @@ export function viewsToDoc(views, subsMeta, baseDoc) {
     ),
   };
   const nodeUi = {};
+  const edgeLabels = {};
   for (const [viewKey, view] of Object.entries(views)) {
     nodeUi[viewKey] = Object.fromEntries(view.nodes.filter((node) => node.data.interfaceUi)
       .map((node) => [node.id, node.data.interfaceUi]));
+    const entries = view.edges.flatMap((edge) => {
+      if (!edge.data?.signalLabel || edge.type === 'control' || isDriveEdge(edge)) return [];
+      const [from, to] = edgeEndpoints(edge);
+      return [{ from, to, label: edge.data.signalLabel }];
+    });
+    if (entries.length) edgeLabels[viewKey] = entries;
   }
   const inlineLayout = { ...baseDoc?.layout };
   delete inlineLayout.file;
-  doc.layout = { version: 1, views: {}, ...inlineLayout, node_ui: nodeUi };
+  doc.layout = { version: 1, views: {}, ...inlineLayout, node_ui: nodeUi, edge_labels: edgeLabels };
   if (bridgeNodes.length > 0) {
     doc.bridges = bridgeNodes.map((node) => {
       const params = { ...(node.data.params || {}) };

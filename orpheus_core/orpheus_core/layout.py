@@ -85,9 +85,27 @@ def filter_node_ui(document: Document, node_ui: Document) -> Document:
     }
 
 
+def filter_edge_labels(document: Document, labels: Document) -> Document:
+    graphs = {"main": document.get("graph", {})}
+    graphs.update({"sub:" + sub["id"]: sub.get("graph", {})
+                   for sub in document.get("subcomponents", [])})
+    result = {}
+    for view, graph in graphs.items():
+        edges = {(edge["from"], edge["to"]) for edge in graph.get("connections", [])}
+        entries = {}
+        for label in labels.get(view, []):
+            key = (label["from"], label["to"])
+            if key in edges:
+                entries[key] = copy.deepcopy(label)
+        if entries:
+            result[view] = list(entries.values())
+    return result
+
+
 def split_document_layout(
     document: Document, *, extra_views: Document | None = None,
     extra_node_ui: Document | None = None,
+    extra_edge_labels: Document | None = None,
 ) -> tuple[Document, Document]:
     layout = document.get("layout", {})
     if layout and "file" not in layout:
@@ -113,6 +131,9 @@ def split_document_layout(
     node_ui = extra_node_ui if extra_node_ui is not None else layout.get("node_ui")
     if node_ui:
         result["node_ui"] = copy.deepcopy(node_ui)
+    edge_labels = extra_edge_labels if extra_edge_labels is not None else layout.get("edge_labels")
+    if edge_labels:
+        result["edge_labels"] = copy.deepcopy(edge_labels)
     validate_layout(result)
     return structure, result
 
@@ -131,12 +152,15 @@ def save_document(
     document: Document, owner: Path, *, separate_layout: bool = True,
     extra_views: Document | None = None,
     extra_node_ui: Document | None = None,
+    extra_edge_labels: Document | None = None,
 ) -> None:
     existing_path = reference_path(document, owner)
     if existing_path is not None and existing_path.is_file():
         _, stored_layout, _ = load_document_layout(document, owner)
         if extra_node_ui is None:
             extra_node_ui = stored_layout.get("node_ui")
+        if extra_edge_labels is None:
+            extra_edge_labels = stored_layout.get("edge_labels")
     if not separate_layout:
         if "layout" in document:
             _, layout, _ = load_document_layout(document, owner)
@@ -151,9 +175,14 @@ def save_document(
             node_ui = document.get("layout", {}).get("node_ui")
         if node_ui:
             inline.setdefault("layout", {"version": 1, "views": {}})["node_ui"] = copy.deepcopy(node_ui)
+        edge_labels = extra_edge_labels if extra_edge_labels is not None else document.get("layout", {}).get("edge_labels")
+        if edge_labels:
+            inline.setdefault("layout", {"version": 1, "views": {}})["edge_labels"] = copy.deepcopy(edge_labels)
         write_yaml_if_changed(owner, inline)
         return
-    structure, layout = split_document_layout(document, extra_views=extra_views, extra_node_ui=extra_node_ui)
+    structure, layout = split_document_layout(
+        document, extra_views=extra_views, extra_node_ui=extra_node_ui, extra_edge_labels=extra_edge_labels,
+    )
     path = reference_path(document, owner)
     if path is None:
         default_name = owner.stem + ".layout.yaml"

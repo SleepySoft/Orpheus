@@ -209,7 +209,7 @@ function Editor() {
   const [rt, setRt] = useState({ running: false, logs: [], probes: {} });
   const [logCollapsed, setLogCollapsed] = useState(false);
   const [logHeight, setLogHeight] = useState(180);
-const { screenToFlowPosition } = useReactFlow();
+const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
 
   // drag the log panel header vertically to resize it
   const onLogDragStart = useCallback(
@@ -1876,11 +1876,25 @@ const { screenToFlowPosition } = useReactFlow();
   // ---------------------------------------------------------- render
 
 
+  const inspectEdge = useCallback((id) => {
+    setEdgeInspection({ project: current, view: activeView, id });
+    setRightOpen(true);
+  }, [current, activeView]);
+  const activeEdgeInspection = edgeInspection?.project === current && edgeInspection?.view === activeView
+    ? edgeInspection : null;
+
   // 已连接接口始终可见；形状失配标红保留，显露不改变连线与驱动。
   const displayEdges = useMemo(
     () => {
       const connections = new Map((portInterfaces?.connections || [])
         .map((edge) => [`${edge.from}->${edge.to}`, edge]));
+      const tagCounts = new Map();
+      const nextTagSlot = (side, node, handle) => {
+        const key = JSON.stringify([side, node, handle]);
+        const slot = tagCounts.get(key) || 0;
+        tagCounts.set(key, slot + 1);
+        return slot;
+      };
       return projectDriveEdgesForView(view.nodes, view.edges)
         .filter((e) => !isDriveEdge(e) || flowMode === 'task_sequence')
         .map((e) => {
@@ -1903,6 +1917,13 @@ const { screenToFlowPosition } = useReactFlow();
             data: {
               ...e.data,
               ...connections.get(`${e.source}:${e.sourceHandle}->${e.target}:${e.targetHandle}`),
+              inspectLabel: () => inspectEdge(e.id),
+              ...(e.data?.signalLabel ? {
+                sourceTagSlot: nextTagSlot('out', e.source, e.sourceHandle),
+                targetTagSlot: nextTagSlot('in', e.target, e.targetHandle),
+              } : {}),
+              labelSelected: activeEdgeInspection?.id === e.id,
+              showLabelWire: activeEdgeInspection?.id === e.id && activeEdgeInspection?.showWire,
             },
           };
           const src = controlEndpointInfo(view.nodes, e.source, e.sourceHandle);
@@ -1914,7 +1935,8 @@ const { screenToFlowPosition } = useReactFlow();
           };
         });
     },
-    [canEdit, view.edges, view.nodes, flowMode, activeView, activeSub, updateView, portInterfaces]
+    [canEdit, view.edges, view.nodes, flowMode, activeView, activeSub, updateView, portInterfaces,
+      inspectEdge, activeEdgeInspection]
   );
 
   const viewMemberships = useMemo(() => driveMembershipsForViews(views, flowMode),
@@ -1953,8 +1975,26 @@ const { screenToFlowPosition } = useReactFlow();
   }, [canEdit, activeSub, view.nodes, view.edges, flowMode, memberships, portInterfaces]);
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
-  const inspectedEdge = edgeInspection?.project === current && edgeInspection.view === activeView
-    ? displayEdges.find((edge) => edge.id === edgeInspection.id) : null;
+  const inspectedEdge = activeEdgeInspection
+    ? displayEdges.find((edge) => edge.id === activeEdgeInspection.id) : null;
+  const editSignalLabel = (remove = false) => {
+    const previous = inspectedEdge.data?.signalLabel;
+    const label = remove ? '' : window.prompt('连线标签名称（最多 80 字）', previous || inspectedEdge.sourceHandle);
+    if (label === null || (!remove && !label.trim())) return;
+    if (label.trim().length > 80) {
+      setStatus('连线标签名称不能超过 80 字');
+      return;
+    }
+    updateView(activeView, (v) => ({ ...v, edges: v.edges.map((e) => e.id === inspectedEdge.id
+      ? { ...e, data: { ...e.data, signalLabel: label.trim() } } : e) }));
+    setDirty(true);
+  };
+  const jumpToEdgeEnd = (id) => {
+    const node = getNode(id);
+    if (!node) return;
+    setCenter(node.position.x + (node.width || 0) / 2, node.position.y + (node.height || 0) / 2,
+      { zoom: getZoom(), duration: 200 });
+  };
   const edgeError = inspectedEdge?.type === 'audio' ? audioEdgeError(inspectedEdge.data)
     : inspectedEdge?.type === 'control' && inspectedEdge.data?.mismatch
       ? `控制端口形状不匹配：${JSON.stringify(inspectedEdge.data.srcShape) ?? '未解析'} → `
@@ -2405,10 +2445,9 @@ const { screenToFlowPosition } = useReactFlow();
             onEdgeUpdate={(edge, params) => onConnect(params, edge)}
             onNodeClick={(_, node) => { setEdgeInspection(null); setSelectedId(node.id); }}
             onEdgeClick={(_, edge) => {
-              if ((edge.type === 'audio' && audioEdgeError(edge.data))
+              if (edge.type === 'audio'
                 || (edge.type === 'control' && edge.data?.mismatch)) {
-                setEdgeInspection({ project: current, view: activeView, id: edge.id });
-                setRightOpen(true);
+                inspectEdge(edge.id);
               } else {
                 setEdgeInspection(null);
               }
@@ -2441,6 +2480,25 @@ const { screenToFlowPosition } = useReactFlow();
           </NodeActionsContext.Provider>
         </div>
         <ParameterWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}>
+            {inspectedEdge?.type === 'audio' && (
+              <section aria-label="连线标签">
+                <h4>{inspectedEdge.data.signalLabel || '连线标签'}</h4>
+                <p>{inspectedEdge.source}:{inspectedEdge.sourceHandle} → {inspectedEdge.target}:{inspectedEdge.targetHandle}</p>
+                {inspectedEdge.data.signalLabel && <>
+                  <button type="button" onClick={() => jumpToEdgeEnd(inspectedEdge.source)}>跳到来源</button>
+                  <button type="button" onClick={() => jumpToEdgeEnd(inspectedEdge.target)}>跳到去向</button>
+                  <button type="button" onClick={() => setEdgeInspection((previous) => (
+                    { ...previous, showWire: !previous.showWire }
+                  ))}>{activeEdgeInspection.showWire ? '隐藏临时连线' : '临时显示连线'}</button>
+                </>}
+                {canEdit && <>
+                  <button type="button" onClick={() => editSignalLabel()}>
+                    {inspectedEdge.data.signalLabel ? '修改标签' : '转为标签'}
+                  </button>
+                  {inspectedEdge.data.signalLabel && <button type="button" onClick={() => editSignalLabel(true)}>恢复实线</button>}
+                </>}
+              </section>
+            )}
             {edgeError && (
               <section aria-label="连线错误" role="status">
                 <h4>连线错误</h4>

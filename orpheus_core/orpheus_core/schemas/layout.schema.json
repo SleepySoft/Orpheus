@@ -5,6 +5,22 @@
   "required": ["version", "views"],
   "properties": {
     "version": { "const": 1 },
+    "edge_labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["from", "to", "label"],
+          "properties": {
+            "from": { "type": "string", "minLength": 1 },
+            "to": { "type": "string", "minLength": 1 },
+            "label": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "\\S" }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
     "node_ui": {
       "type": "object",
       "additionalProperties": {

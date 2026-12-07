@@ -1,5 +1,5 @@
-import React from 'react';
-import { BaseEdge, getBezierPath } from 'reactflow';
+import React, { useState } from 'react';
+import { BaseEdge, EdgeLabelRenderer, getBezierPath } from 'reactflow';
 
 export function audioEdgeError(data) {
   if (data?.status === 'error') return `连线解析失败：${data.message}`;
@@ -26,6 +26,7 @@ export default function AudioEdge({
   data,
   selected,
 }) {
+  const [hovered, setHovered] = useState(false);
   const [edgePath] = getBezierPath({
     sourceX,
     sourceY,
@@ -38,15 +39,34 @@ export default function AudioEdge({
   const invalid = !!error;
   const title = error || (data?.status === 'matched' ? '两端端口规格匹配'
     : data?.status === 'blocked' ? `连线未校验：${data.message}` : '等待后端连线校验');
+  const labelled = !!data?.signalLabel;
+  const highlight = hovered || data?.labelSelected;
+  const endpointLabel = (side, x, y, slot) => (
+    <button type="button" className={`signal-tag nodrag nopan${highlight ? ' highlighted' : ''}${invalid ? ' invalid' : ''}`}
+      style={{ transform: `translate(${x}px, ${y - slot * 24}px) translate(${side === 'out' ? '8px' : 'calc(-100% - 8px)'}, -115%)` }}
+      title={title}
+      aria-label={`${side === 'out' ? '源端' : '目标端'}标签：${data.signalLabel}`}
+      onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}
+      onFocus={() => setHovered(true)} onBlur={() => setHovered(false)}
+      onClick={(event) => { event.stopPropagation(); data.inspectLabel?.(); }}>
+      {side === 'out' ? '出 ' : '入 '}{data.signalLabel}{invalid ? ' ⚠' : data.status === 'blocked' ? ' · 未校验' : ''}
+    </button>
+  );
   return (
+    <>
     <g className={`audio-edge-path${invalid ? ' mismatch' : ''}`}
       data-connection-status={data?.status || 'pending'}>
       <title>{title}</title>
-      <BaseEdge
+      {(!labelled || data.showLabelWire) && <BaseEdge
         id={id}
         path={edgePath}
         style={{ strokeWidth: selected ? 3 : 2.2, ...(invalid ? { stroke: '#e03131' } : {}) }}
-      />
+      />}
     </g>
+    {labelled && <EdgeLabelRenderer>
+      {endpointLabel('out', sourceX, sourceY, data.sourceTagSlot || 0)}
+      {endpointLabel('in', targetX, targetY, data.targetTagSlot || 0)}
+    </EdgeLabelRenderer>}
+    </>
   );
 }

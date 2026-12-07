@@ -2,6 +2,63 @@ const { test, expect } = require('./editor-test');
 
 test.use({ viewport: { width: 1600, height: 1000 } });
 
+test('连线标签按端点配对，可跳转、保存并恢复实线', async ({ page, request }) => {
+  const name = `test_signal_tags_${Date.now()}`;
+  const url = `/api/projects/${name}`;
+  expect((await request.post('/api/projects', { data: { name } })).ok()).toBeTruthy();
+  const connections = [{ from: 'src:out', to: 'bad:in' }, { from: 'src:out', to: 'ok:in' }];
+  try {
+    const document = {
+      version: '0.1.0',
+      graph: { connections, nodes: [
+        { id: 'src', component: 'orpheus.builtin.signal_gen', params: { channels: 2 }, position: { x: 0, y: 100 } },
+        { id: 'bad', component: 'orpheus.builtin.gain', params: { channels: 1 }, position: { x: 750, y: 100 } },
+        { id: 'ok', component: 'orpheus.builtin.null_sink', params: { channels: 2 }, position: { x: 750, y: 400 } },
+      ] },
+      layout: { version: 1, views: {}, edge_labels: { main: [
+        { ...connections[1], label: '音频' },
+      ] } },
+    };
+    expect((await request.put(url, { data: document })).ok()).toBeTruthy();
+    await page.route('**/api/projects', (route) => route.fulfill({ json: [{ name }] }));
+    await page.goto('/');
+    await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+    const invalid = page.locator('.audio-edge-path.mismatch');
+    const middle = await invalid.locator('.react-flow__edge-interaction').evaluate((path) => {
+      const point = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      return { x: point.x, y: point.y };
+    });
+    await page.mouse.click(middle.x, middle.y);
+    page.once('dialog', (dialog) => dialog.accept('音频'));
+    await page.getByRole('button', { name: '转为标签' }).click();
+    await expect(page.locator('.signal-tag')).toHaveCount(4);
+    await expect(invalid.locator('.react-flow__edge-path')).toHaveCount(0);
+    const badTag = page.locator('.signal-tag.invalid').filter({ hasText: '入' });
+    await badTag.click();
+    await expect(page.locator('.signal-tag.highlighted')).toHaveCount(2);
+    await expect(page.locator('.signal-tag.highlighted:not(.invalid)')).toHaveCount(0);
+    await expect(page.getByRole('status', { name: '连线错误' })).toContainText('通道数');
+    const viewport = page.locator('.react-flow__viewport');
+    const transform = await viewport.getAttribute('style');
+    await page.getByRole('button', { name: '跳到去向' }).click();
+    await expect(viewport).not.toHaveAttribute('style', transform);
+    await page.getByRole('button', { name: '临时显示连线' }).click();
+    await expect(invalid.locator('.react-flow__edge-path')).toHaveCount(1);
+    await page.getByRole('button', { name: '保存', exact: true }).click();
+    await expect.poll(async () => (await (await request.get(url)).json()).layout.edge_labels.main.length).toBe(2);
+    expect((await (await request.get(url)).json()).graph.connections).toEqual(connections);
+    await page.reload();
+    await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+    await expect(page.locator('.signal-tag')).toHaveCount(4);
+    await badTag.click();
+    await page.getByRole('button', { name: '恢复实线' }).click();
+    await expect(page.locator('.signal-tag')).toHaveCount(2);
+    await expect(invalid.locator('.react-flow__edge-path')).toHaveCount(1);
+  } finally {
+    expect((await request.delete(url)).ok()).toBeTruthy();
+  }
+});
+
 test('真实 API 递归解析实例端口，编辑快照不落盘且定义视图使用自身默认值', async ({ page, request }) => {
   const name = `test_port_interfaces_${Date.now()}`;
   expect((await request.post('/api/projects', { data: { name } })).status()).toBe(201);

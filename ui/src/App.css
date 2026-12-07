@@ -2919,3 +2919,17 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.signal-tag {
+  position: absolute;
+  pointer-events: auto;
+  padding: 2px 6px;
+  border: 1px solid #748bb0;
+  border-radius: 4px;
+  background: #202b40;
+  color: #f1f5ff;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.signal-tag.highlighted { outline: 2px solid #82b5ff; z-index: 1; }
+.signal-tag.invalid { border-color: #ff7777; color: #ffb9b9; }

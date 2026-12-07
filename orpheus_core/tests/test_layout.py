@@ -98,6 +98,36 @@ def test_interface_visibility_api_validates_and_preserves_empty_arrays(tmp_path)
         assert client.put("/api/projects/demo", json=restored).status_code == 400
 
 
+def test_signal_labels_api_roundtrip_keeps_structure_and_plan(tmp_path, registry):
+    path = tmp_path / "workspace" / "demo" / "project.yaml"
+    document = position_document()
+    save_document(document, path)
+    manager = ProjectManager(tmp_path, registry)
+    manager.put("demo", manager.get_document("demo"))
+    baseline = path.read_bytes()
+    before = GraphCompiler(registry).compile(flatten_project(manager.get("demo").project))
+    doc = manager.get_document("demo")
+    label = {**document["graph"]["connections"][0], "label": "音频"}
+    doc["layout"] = {"version": 1, "views": {}, "edge_labels": {"main": [
+        label, {"from": "deleted:out", "to": label["to"], "label": "旧标签"},
+    ]}}
+    manager.put("demo", doc)
+    manager.invalidate_cached_projects()
+    restored = manager.get_document("demo")
+    assert restored["layout"]["edge_labels"] == {"main": [label]}
+    project = manager.get("demo").project
+    assert GraphCompiler(registry).compile(flatten_project(project)) == before
+    assert path.read_bytes() == baseline
+    embedded = tmp_path / "embedded.yaml"
+    loader = ProjectLoader(registry)
+    loader.save(project, embedded, separate_layout=False)
+    assert loader.load(embedded).edge_labels == {"main": [label]}
+    restored["layout"]["edge_labels"] = {}
+    manager.put("demo", restored)
+    assert not manager.get("demo").project.edge_labels
+    assert path.read_bytes() == baseline
+
+
 @pytest.fixture(scope="module")
 def registry():
     result = Registry([ROOT / "components"])

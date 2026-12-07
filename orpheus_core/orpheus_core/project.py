@@ -15,7 +15,7 @@ import yaml
 
 from orpheus_core import schemas
 from orpheus_core.registry import ComponentInfo, Registry
-from orpheus_core.layout import filter_node_ui, load_document_layout, save_document
+from orpheus_core.layout import filter_edge_labels, filter_node_ui, load_document_layout, save_document
 
 
 @dataclass
@@ -225,6 +225,7 @@ class Project:
     layout_files: list[Path] = field(default_factory=list, repr=False, compare=False)
     layout_reference: dict[str, str] | None = field(default=None, repr=False, compare=False)
     node_ui: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
+    edge_labels: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
     registry: Registry | None = field(default=None, repr=False, compare=False)
     resources: dict[str, dict[str, Any]] = field(default_factory=dict)
     # 控制连接（顶层段）：编译期校验后进入 plan.control_links，运行期块边界两相快照投递
@@ -362,8 +363,13 @@ def project_to_dict(
         doc["imports"] = project.imports
     if project.layout_reference:
         doc["layout"] = copy.deepcopy(project.layout_reference)
-    if materialize_imports and project.node_ui:
-        doc["layout"] = {"version": 1, "views": {}, "node_ui": copy.deepcopy(project.node_ui)}
+    if materialize_imports and (project.node_ui or project.edge_labels):
+        layout = {"version": 1, "views": {}}
+        if project.node_ui:
+            layout["node_ui"] = copy.deepcopy(project.node_ui)
+        if project.edge_labels:
+            layout["edge_labels"] = copy.deepcopy(project.edge_labels)
+        doc["layout"] = layout
     if project.resources:
         doc["resources"] = project.resources
     if project.clock_domains:
@@ -880,6 +886,10 @@ class ProjectLoader:
         project.node_ui = filter_node_ui(
             project_to_dict(project, materialize_imports=True), layout.get("node_ui", {})
         )
+        if layout.get("edge_labels"):
+            project.edge_labels = filter_edge_labels(
+                project_to_dict(project, materialize_imports=True), layout["edge_labels"],
+            )
         # 保留未知顶层字段（presets / model_tree 等），往返不丢
         known = {
             "version", "metadata", "sample_rate", "block_size", "buffer_size",
@@ -900,4 +910,4 @@ class ProjectLoader:
             document.pop("layout", None)
         save_document(document, self._entry_path(path),
                       separate_layout=separate_layout, extra_views=readonly_views,
-                      extra_node_ui=project.node_ui)
+                      extra_node_ui=project.node_ui, extra_edge_labels=project.edge_labels)
