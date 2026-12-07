@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import copy
 from dataclasses import replace
+from fractions import Fraction
 from typing import Any
 
-from orpheus_core.compiler import CompileError, GraphCompiler, NodeSignatureError
+from orpheus_core.compiler import CompileError, GraphCompiler, NodeSignatureError, _resolve_value
 from orpheus_core.project import Graph, Node, Project, Subcomponent
 from orpheus_core.registry import Registry
 from orpheus_core.subgraph import NODE_SEP, flatten_project, instantiate_subgraph, subcomponent_id
@@ -50,11 +51,12 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
     """定位签名错误；保留不依赖失败节点的预览结果。"""
     subs = {sub.id: sub for sub in project.subcomponents}
     graph = project.graph
+    definition = None
     if view_key != "main":
-        sub = subs.get(subcomponent_id(view_key))
-        if sub is None:
+        definition = subs.get(subcomponent_id(view_key))
+        if definition is None:
             raise CompileError(f"不存在的组件视图：{view_key}")
-        graph = instantiate_subgraph(Node(id=sub.id, component=sub.id), sub)
+        graph = instantiate_subgraph(Node(id=definition.id, component=definition.id), definition)
     compiler = GraphCompiler(registry)
     nodes: dict[str, Any] = {}
     diagnostics = []
@@ -140,10 +142,32 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
             flat = replace(flat, tasks=tasks)
             conflicts: list[dict[str, Any]] = []
             edge_diagnostics: list[dict[str, Any]] = []
-            signatures, expanded = compiler.resolve_port_signatures(
-                flat, diagnostics=conflicts, connection_diagnostics=edge_diagnostics)
-            diagnostics.extend(conflicts)
             bindings = {binding["origin"]: binding["endpoint"] for binding in flat.interface_bindings}
+            preview_inputs: dict[str, dict[str, int | Fraction]] = {}
+            if definition is not None:
+                connected = {str(edge.to_ref) for edge in flat.graph.connections}
+                instance = Node(id=definition.id, component=definition.id,
+                                params={p.id: p.default for p in definition.public_parameters})
+                for port in definition.ports:
+                    if (port.direction != "input" or port.signature.get("type") not in (None, "audio")
+                            or port.maps_to.split(":", 1)[0] not in group):
+                        continue
+                    endpoint = bindings.get(port.maps_to, port.maps_to)
+                    if endpoint in connected:
+                        continue
+                    leaf = flat.graph.nodes[endpoint.split(":", 1)[0]]
+                    for field in ("block_size", "sample_rate"):
+                        if field not in port.signature:
+                            continue
+                        value = _resolve_value(port.signature[field], instance, tasks[leaf.task], exact=True)
+                        if (value is None or value <= 0
+                                or (field == "block_size" and Fraction(value).denominator != 1)):
+                            raise NodeSignatureError(leaf.id, f"接口 {port.id} 的 {field} 无法解析为有效值")
+                        preview_inputs.setdefault(endpoint, {})[field] = Fraction(value)
+            signatures, expanded = compiler.resolve_port_signatures(
+                flat, diagnostics=conflicts, connection_diagnostics=edge_diagnostics,
+                preview_inputs=preview_inputs)
+            diagnostics.extend(conflicts)
             for key, node in part.nodes.items():
                 sub = subs.get(subcomponent_id(node.component))
                 declarations = (

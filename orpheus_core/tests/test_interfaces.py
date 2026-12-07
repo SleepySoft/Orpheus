@@ -80,6 +80,23 @@ def test_definition_view_uses_its_own_defaults_not_an_arbitrary_instance(registr
     assert inner["nodes"]["body"]["ports"][0]["channels"] == 3
 
 
+def test_definition_view_uses_declared_audio_boundary_through_nested_alias(registry):
+    project = nested_project()
+    project.block_size = 32
+    project.sample_rate = 48000
+    outer = project.subcomponents[1]
+    outer.ports[0].signature.update(block_size=96, sample_rate="48000*3/13")
+    outer.graph.nodes["sink"] = Node("sink", "orpheus.builtin.null_sink", params={"channels": 5})
+    outer.graph.connections.append(connection("child:out", "sink:in"))
+    result = preview_interfaces(project, registry, "sub:outer")
+    assert not result["diagnostics"]
+    assert result["connections"][0]["status"] == "matched"
+    for node in ("child", "sink"):
+        assert {(p["frames"], p["sample_rate"]) for p in result["nodes"][node]["ports"]} == {
+            (96, 144000 / 13),
+        }
+
+
 def test_atomic_defaults_and_task_context_without_a_clock(registry):
     project = Project(tasks={"default": Task("default", block_size=48, sample_rate=44100)},
                       graph=Graph(nodes={"gain": Node("gain", "orpheus.builtin.gain")}))

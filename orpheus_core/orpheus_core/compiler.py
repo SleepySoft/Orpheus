@@ -551,6 +551,7 @@ class GraphCompiler:
 
     def _resolve_graph_ports(
         self, graph: Graph, node_task: Callable[[Node], Task],
+        *, preview_inputs: dict[str, dict[str, int | Fraction]] | None = None,
     ) -> tuple[dict[str, ResolvedPort], dict[str, list[dict[str, Any]]],
                dict[str, list[Connection]]]:
         for node in graph.nodes.values():
@@ -600,6 +601,16 @@ class GraphCompiler:
                 if key in resolved_ports:
                     continue
                 resolved_ports[key] = _resolve_port_signature(node, comp, port_manifest, nt)
+
+        for key, signature in (preview_inputs or {}).items():
+            port = resolved_ports.get(key)
+            if port and port.direction == "input" and port.type == "audio":
+                pm = next(p for p in expanded_ports[port.node_id] if p["id"] == key.split(":", 1)[1])
+                if "sample_rate" in signature and "sample_rate" not in pm:
+                    port = replace(port, sample_rate=Fraction(signature["sample_rate"]))
+                if "block_size" in signature and not port.block_size_explicit:
+                    port = replace(port, block_size=int(signature["block_size"]))
+                resolved_ports[key] = port
 
         # 同Task默认端口跟随上游速率；显式速率约束保持不变。
         rate_inputs: dict[str, list[Connection]] = {key: [] for key in graph.nodes}
@@ -684,8 +695,14 @@ class GraphCompiler:
         resolved_ports: dict[str, ResolvedPort], rate_inputs: dict[str, list[Connection]],
         node_task: Callable[[Node], Task], execution_order: list[str],
         *, explicit_delivery: bool = False,
+        preview_inputs: dict[str, dict[str, int | Fraction]] | None = None,
     ) -> dict[str, int]:
         connected_inputs = {str(conn.to_ref) for conn in graph.connections}
+        supplied_frames: dict[str, list[int]] = {}
+        for key, signature in (preview_inputs or {}).items():
+            port = resolved_ports.get(key)
+            if port and port.direction == "input" and port.type == "audio" and "block_size" in signature:
+                supplied_frames.setdefault(port.node_id, []).append(port.block_size)
         payload_audio_ports = {
             f"{node.id}:{port['id']}"
             for node in graph.nodes.values()
@@ -719,7 +736,7 @@ class GraphCompiler:
                     resolved_ports[str(conn.from_ref)].block_size
                     for conn in incoming
                     if drives_quantum(conn)
-                ]
+                ] + supplied_frames.get(node_id, [])
                 if sizes:
                     if strict and len(set(sizes)) > 1 and not scheduling.get("merge"):
                         raise NodeSignatureError(node_id,
@@ -757,7 +774,7 @@ class GraphCompiler:
                 sizes = [
                     resolved_ports[str(conn.from_ref)].block_size for conn in incoming
                     if drives_quantum(conn)
-                ]
+                ] + supplied_frames.get(node_id, [])
                 comp = self.registry.get(node.component)
                 scheduling = (comp.manifest.get("scheduling") or {}) if comp else {}
                 node_in_frames = (
@@ -974,6 +991,7 @@ class GraphCompiler:
     def resolve_port_signatures(
         self, project: Project, *, diagnostics: list[dict[str, Any]] | None = None,
         connection_diagnostics: list[dict[str, Any]] | None = None,
+        preview_inputs: dict[str, dict[str, int | Fraction]] | None = None,
     ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]]]:
         """只推导接口；无需时钟连通或可执行计划，复用编译阶段的全部签名规则。"""
         project = copy.deepcopy(project)
@@ -986,7 +1004,7 @@ class GraphCompiler:
                 raise NodeSignatureError(node.id, f"节点 {node.id} 引用不存在的 Task {node.task}")
             return tasks[node.task]
 
-        ports, expanded, incoming = self._resolve_graph_ports(project.graph, node_task)
+        ports, expanded, incoming = self._resolve_graph_ports(project.graph, node_task, preview_inputs=preview_inputs)
         for connection in project.graph.connections:
             for ref in (connection.from_ref, connection.to_ref):
                 if str(ref) not in ports:
@@ -999,6 +1017,7 @@ class GraphCompiler:
         in_frames = self._resolve_graph_blocks(
             project.graph, expanded, ports, incoming, node_task, order,
             explicit_delivery=project.flow_mode == "task_sequence",
+            preview_inputs=preview_inputs,
         )
         self._validate_interface_bindings(project, ports, expanded, node_task, diagnostics)
         if connection_diagnostics is not None:
