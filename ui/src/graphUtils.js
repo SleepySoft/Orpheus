@@ -244,7 +244,8 @@ function flattenedDriveMemberships(views, flowMode) {
         if (from && to) flatEdges.push({
           ...edge, source: from.id, target: to.id,
           sourceHandle: from.portId, targetHandle: to.portId,
-          data: { ...edge.data, propagate_drive: !(from.blocked || to.blocked) },
+          data: { ...edge.data, propagate_drive: edge.data?.propagate_drive !== false
+            && !(from.blocked || to.blocked) },
         });
       }
     }
@@ -611,7 +612,8 @@ export function graphToFlow(graph, catalogById, controlConnections = [], bridges
   const edges = (graph?.connections || []).map((c) => {
     const [source, sourceHandle] = c.from.split(':');
     const [target, targetHandle] = c.to.split(':');
-    return { id: `e-${c.from}-${c.to}`, source, target, sourceHandle, targetHandle };
+    return { id: `e-${c.from}-${c.to}`, source, target, sourceHandle, targetHandle,
+      ...(c.propagate_drive === false ? { data: { propagate_drive: false } } : {}) };
   });
   // 控制连接 → 控制边（id 前缀 ec- 避免与音频边冲突；handle 带 ctl: 前缀）
   const controlEdges = (controlConnections || []).map((c) => {
@@ -663,6 +665,7 @@ export function flowToGraph(nodes, edges) {
       .map((e) => ({
         from: `${e.source}:${e.sourceHandle}`,
         to: `${e.target}:${e.targetHandle}`,
+        ...(e.data?.propagate_drive === false ? { propagate_drive: false } : {}),
       })),
   };
 }

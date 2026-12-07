@@ -9,11 +9,29 @@ import {
   isControlHandle,
   resolveShape,
   resolvePorts,
+  resolvedDriveEdges,
   shapeEquals,
   shapeText,
   subCatalogEntry,
   viewsToDoc,
 } from './graphUtils';
+
+test('只传数据的连接保存后仍保留，不派生调用', () => {
+  const component = { id: 'test.stage', ports: [
+    { id: 'in', direction: 'input', type: 'audio', process: true },
+    { id: 'out', direction: 'output', type: 'audio', drive_port_no: 1 },
+  ] };
+  const connection = { from: 'a:out', to: 'b:in', propagate_drive: false };
+  const document = { graph: {
+    nodes: ['a', 'b'].map((id) => ({ id, component: component.id, position: { x: 0, y: 0 } })),
+    connections: [connection],
+  } };
+  const { views, subsMeta } = docToViews(document, [component]);
+  expect(viewsToDoc(views, subsMeta, document).graph.connections).toEqual([connection]);
+  expect(resolvedDriveEdges(views.main.nodes, views.main.edges)).toEqual([]);
+  const normal = { ...views.main.edges[0], data: {} };
+  expect(resolvedDriveEdges(views.main.nodes, [normal])).toHaveLength(1);
+});
 
 describe('显式可选数据端口', () => {
   const component = {

@@ -297,6 +297,10 @@ def _parse_graph(
                 to_ref=PortRef.parse(c["to"]),
             )
         )
+        if c.get("propagate_drive") is False:
+            graph.drive_barriers.add((c["from"], c["to"]))
+        elif "propagate_drive" in c and c["propagate_drive"] is not True:
+            raise ValueError(f"数据连接 {c['from']} → {c['to']} 的 propagate_drive 必须为布尔值")
     graph.drive_connections = _parse_drive_connections(graph_data.get("drive_connections", []))
     return graph
 
@@ -321,7 +325,9 @@ def _graph_to_dict(graph: Graph) -> dict[str, Any]:
             for n in graph.nodes.values()
         ],
         "connections": [
-            {"from": str(c.from_ref), "to": str(c.to_ref)}
+            {"from": str(c.from_ref), "to": str(c.to_ref),
+             **({"propagate_drive": False}
+                if (str(c.from_ref), str(c.to_ref)) in graph.drive_barriers else {})}
             for c in graph.connections
         ],
         **({"drive_connections": _drive_connections_to_dict(graph.drive_connections)}

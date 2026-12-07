@@ -299,7 +299,8 @@
             "required": ["from", "to"],
             "properties": {
               "from": { "type": "string" },
-              "to": { "type": "string" }
+              "to": { "type": "string" },
+              "propagate_drive": { "type": "boolean" }
             },
             "drive_connections": {
               "type": "array",

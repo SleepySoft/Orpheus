@@ -137,6 +137,10 @@ python -m orpheus_core.cli module-check workspace\modules\filter company.audio.f
 `compile` 或 `generate`。同一个模块可同时被验收工程、另一个复合模块和集成工程使用。
 验收工程是模块的消费者，不是模块定义或依赖的所有者。
 
+在 `task_sequence` 中，模块内的普通数据连接可声明 `propagate_drive: false`。
+它仍传输数据并保留签名、依赖校验，但不派生调用边。例如合流节点由一路输入驱动，
+同层的其他输入只提供数据；声明方仍须验证各输入在执行时已经就绪。
+
 ## 画布连线标签
 
 点击数据连线，在右侧面板选择「转为标签」。出端和入端标签属于原来的同一条连接：
