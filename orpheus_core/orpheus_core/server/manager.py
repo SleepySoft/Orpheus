@@ -69,9 +69,8 @@ class ProjectRecord:
 
     def current_dependency_versions(self) -> dict[Path, tuple[int, int]]:
         versions = {}
-        paths = {self.path, *self.project.component_manifests, *self.project.layout_files}
-        if self.project.shared_exports_path is not None:
-            paths.add(self.project.shared_exports_path)
+        paths = {self.path, *self.project.component_manifests, *self.project.layout_files,
+                 *self.project.component_export_files}
         for path in paths:
             if path.is_file():
                 stat = path.stat()
@@ -92,7 +91,7 @@ class ProjectManager:
         self.project_root = Path(project_root).resolve()
         self.workspace = (self.project_root / "workspace").resolve()
         self.workspace.mkdir(parents=True, exist_ok=True)
-        self._loader = ProjectLoader(registry)
+        self._loader = ProjectLoader(registry, package_root=self.workspace)
         self._schema = schemas.load_project_schema()
         self._records: dict[str, ProjectRecord] = {}
         self._lock = threading.RLock()
@@ -375,10 +374,11 @@ class ProjectManager:
             for sub in current.subcomponents
             if sub.imported and not sub.read_only and sub.source_path is not None
         }
+        read_only_ids = {sub.id for sub in current.subcomponents if sub.imported and sub.read_only}
         inline: list[dict[str, Any]] = []
         for sub in root_document.get("subcomponents", []) or []:
             component_id = sub.get("id", "")
-            if sub.get("read_only"):
+            if component_id in read_only_ids or sub.get("read_only"):
                 continue
             source_path = existing_paths.get(component_id)
             if source_path is None:
@@ -424,8 +424,18 @@ class ProjectManager:
                 _, layout = split_document_layout(doc)
                 doc = apply_layout(doc, layout)
                 reference_path(doc, yaml_path)
+                imports = doc.get("imports", [])
+                definitions = current
+                if imports != current.imports and any(
+                    isinstance(item, dict) and "package" in item for item in imports
+                ):
+                    definitions = self._loader.load_document(doc, yaml_path)
+                    read_only = {sub.id for sub in definitions.subcomponents if sub.imported and sub.read_only}
+                    for sub in doc.get("subcomponents", []):
+                        if sub["id"] in read_only:
+                            sub["read_only"] = True
                 persistent_doc = self._persist_composite_definitions(name, doc, current)
-                readonly_views = readonly_layout_views(current, doc)
+                readonly_views = readonly_layout_views(definitions, doc)
                 node_ui = filter_node_ui(doc, layout.get("node_ui", current.node_ui))
                 edge_labels = filter_edge_labels(doc, doc.get("layout", {}).get("edge_labels", current.edge_labels))
                 if current.layout_reference and "file" not in doc.get("layout", {}):

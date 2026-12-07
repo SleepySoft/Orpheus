@@ -96,6 +96,47 @@ graph:
 直接子工程在入口的 `imports` 中写 `{shared: 组件ID}`，无需加载父图，也不能指定任意上级路径。
 定义及其相对依赖仍限制在父工程目录内；子工程只读使用共享定义，结构编辑在父工程完成。
 
+## 独立交付与集成
+
+模块交付目录不需要 `project.yaml`，也不需要是集成工程的子目录。交付包含
+`shared-components.yaml`、清单列出的组件定义，以及定义显式依赖的源码、资源和子包。
+例如 `workspace/modules/filter/shared-components.yaml`：
+
+```yaml
+company.audio.filter: definitions/filter.component.yaml
+```
+
+`workspace/integration/project.yaml` 引用它，节点仍按公开组件 ID 和公开端口接线：
+
+```yaml
+imports:
+  - package: ../modules/filter
+    component: company.audio.filter
+    version: 1.0.0  # 可选；也可用 sha256 固定定义文件
+graph:
+  nodes:
+    - id: filter
+      component: company.audio.filter
+  connections: []
+```
+
+复合组件的定义里也可写同样的 `imports`。`package` 路径相对于**声明它的文件**，
+不是主图；服务端限制在 `workspace` 内，命令行可用全局 `--package-root` 指定共同根目录。
+包内的普通路径导入仍限于包内。集成工程可打开只读定义查看实现，但编辑和交付由模块方负责；
+修改集成图的布局不改交付文件。下载单个工程的 ZIP 不包含同级交付目录，迁移时需同时
+携带这些包并保留相对路径。
+
+独立检查默认参数下的公开端口与内部数据接线，不需要集成主图或时钟：
+
+```powershell
+python -m orpheus_core.cli module-check workspace\modules\filter company.audio.filter --block-size 128
+```
+
+这项检查输出端口规格，不产生执行计划。需要独立编译或运行时，可在交付目录旁放一个
+验收工程：像集成工程一样导入模块，显式连接时钟源、输入和输出，然后对验收工程运行
+`compile` 或 `generate`。同一个模块可同时被验收工程、另一个复合模块和集成工程使用。
+验收工程是模块的消费者，不是模块定义或依赖的所有者。
+
 ## 画布连线标签
 
 点击数据连线，在右侧面板选择「转为标签」。出端和入端标签属于原来的同一条连接：

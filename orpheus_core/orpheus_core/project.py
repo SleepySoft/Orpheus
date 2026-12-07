@@ -221,7 +221,7 @@ class Project:
     imports: list[Any] = field(default_factory=list)
     root_dir: Path | None = field(default=None, repr=False, compare=False)
     component_manifests: list[Path] = field(default_factory=list, repr=False, compare=False)
-    shared_exports_path: Path | None = field(default=None, repr=False, compare=False)
+    component_export_files: list[Path] = field(default_factory=list, repr=False, compare=False)
     layout_files: list[Path] = field(default_factory=list, repr=False, compare=False)
     layout_reference: dict[str, str] | None = field(default=None, repr=False, compare=False)
     node_ui: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
@@ -595,9 +595,10 @@ def readonly_layout_views(project: Project, document: dict[str, Any]) -> dict[st
 
 
 class ProjectLoader:
-    def __init__(self, registry: Registry | None = None) -> None:
+    def __init__(self, registry: Registry | None = None, *, package_root: Path | None = None) -> None:
         self._schema = schemas.load_project_schema()
         self._registry = registry
+        self._package_root = package_root.resolve() if package_root is not None else None
 
     @staticmethod
     def _entry_path(path: Path) -> Path:
@@ -607,7 +608,7 @@ class ProjectLoader:
     @staticmethod
     def _secure_path(base: Path, owner: Path, relative: str) -> Path:
         requested = Path(relative)
-        if requested.is_absolute():
+        if requested.is_absolute() or requested.drive:
             raise ValueError(f"component import must be relative: {relative}")
         target = (owner.parent / requested).resolve()
         try:
@@ -620,12 +621,16 @@ class ProjectLoader:
         if not project.imports:
             return
         base = entry_path.parent.resolve()
-        seen_paths: set[Path] = set()
+        package_root = self._package_root if self._package_root and base.is_relative_to(self._package_root) else base
+        visited_files: dict[tuple[Path, Path, bool], set[str]] = {}
+        installed = {info.id: info for info in registry.list_components()}
+        installed_ids = {key for key, info in installed.items() if info.package_type != "composite"}
         seen_ids: dict[str, Path] = {}
         resolving_ids: list[str] = []
-        shared_exports: dict[str, str] | None = None
+        resolving_paths: list[Path] = []
+        export_tables: dict[Path, dict[str, str]] = {}
 
-        def register_info(info: ComponentInfo) -> None:
+        def register_info(info: ComponentInfo, read_only: bool = False) -> None:
             previous = seen_ids.get(info.id)
             if previous is not None and previous != info.manifest_path:
                 raise ValueError(
@@ -636,91 +641,116 @@ class ProjectLoader:
                 project.component_manifests.append(info.manifest_path)
             if info.layout_path is not None and info.layout_path not in project.layout_files:
                 project.layout_files.append(info.layout_path)
-            if info.package_type == "composite" and not any(
-                sub.id == info.id for sub in project.subcomponents
-            ):
-                subcomponent = _subcomponent_from_manifest(info)
-                try:
-                    info.manifest_path.resolve().relative_to(base)
-                    subcomponent.read_only = False
-                except ValueError:
-                    subcomponent.read_only = True
+            if info.package_type != "composite":
+                return
+            existing = next((sub for sub in project.subcomponents if sub.id == info.id), None)
+            if existing is not None and not read_only:
+                return
+            subcomponent = _subcomponent_from_manifest(info)
+            subcomponent.read_only = read_only or not info.manifest_path.is_relative_to(base)
+            if existing is not None:
+                project.subcomponents[project.subcomponents.index(existing)] = subcomponent
+            else:
                 project.subcomponents.append(subcomponent)
 
-        def visit_file(manifest_path: Path, containment: Path, expected_id: str | None = None) -> None:
+        def check_pins(info: ComponentInfo, item: dict[str, Any]) -> None:
+            required_version = item.get("version")
+            if required_version and info.version != required_version:
+                raise ValueError(
+                    f"component {info.id!r} version mismatch: "
+                    f"required {required_version}, found {info.version}"
+                )
+            required_hash = item.get("sha256")
+            if required_hash and hashlib.sha256(info.manifest_path.read_bytes()).hexdigest() != required_hash.lower():
+                raise ValueError(f"component {info.id!r} manifest sha256 mismatch")
+
+        def visit_file(manifest_path: Path, containment: Path, *,
+                       export: dict[str, Any] | None = None, read_only: bool = False) -> set[str]:
             resolved = manifest_path.resolve()
             if not resolved.is_relative_to(containment):
                 raise ValueError(f"component import escapes project directory: {manifest_path}")
-            if resolved in seen_paths:
-                if expected_id is not None and seen_ids.get(expected_id) != resolved:
-                    raise ValueError(f"共享组件 ID 与定义不符：{expected_id}")
-                return
-            seen_paths.add(resolved)
+            if resolved in resolving_paths:
+                cycle = " -> ".join(str(path) for path in [*resolving_paths, resolved])
+                raise ValueError(f"component import cycle: {cycle}")
             if not resolved.is_file():
                 raise FileNotFoundError(f"component import not found: {resolved}")
             info = registry.add_manifest(resolved)
-            if expected_id is not None and info.id != expected_id:
-                raise ValueError(f"共享组件 ID 与定义不符：{expected_id} ≠ {info.id}")
-            register_info(info)
-            for nested in info.manifest.get("imports", []) or []:
-                visit_import(nested, resolved, containment)
+            if export is not None:
+                if info.id != export["component"]:
+                    raise ValueError(f"共享组件 ID 与定义不符：{export['component']} ≠ {info.id}")
+                check_pins(info, export)
+            visit_key = (resolved, containment, read_only)
+            if visit_key in visited_files:
+                return visited_files[visit_key]
+            register_info(info, read_only)
+            resolving_paths.append(resolved)
+            dependencies = {info.id}
+            try:
+                for nested in info.manifest.get("imports", []) or []:
+                    dependencies.update(visit_import(nested, resolved, containment, read_only=read_only))
+            finally:
+                resolving_paths.pop()
+            if read_only and info.package_type == "composite":
+                for node in info.manifest.get("graph", {}).get("nodes", []):
+                    child = node["component"].removeprefix("sub:")
+                    if child not in dependencies and child not in installed_ids:
+                        raise ValueError(f"模块 {info.id} 的节点 {node['id']} 缺少组件导入：{child}")
+            visited_files[visit_key] = dependencies
+            return dependencies
 
-        def visit_import(item: Any, owner: Path, containment: Path) -> None:
-            nonlocal shared_exports
+        def visit_export(directory: Path, item: dict[str, Any], *, read_only: bool = False) -> set[str]:
+            exports_path = self._secure_path(directory, directory / "project.yaml", "shared-components.yaml")
+            component_id = item["component"]
+            if exports_path not in export_tables:
+                if not exports_path.is_file():
+                    raise ValueError(f"未声明共享组件：{component_id}（{exports_path}）")
+                exports = yaml.safe_load(exports_path.read_text(encoding="utf-8"))
+                if not isinstance(exports, dict) or not all(
+                    isinstance(key, str) and isinstance(value, str) and value
+                    for key, value in exports.items()
+                ):
+                    raise ValueError(f"共享组件清单必须是 ID 到定义路径的映射：{exports_path}")
+                export_tables[exports_path] = exports
+                project.component_export_files.append(exports_path)
+            if component_id not in export_tables[exports_path]:
+                raise ValueError(f"未公开共享组件：{component_id}（{exports_path}）")
+            target = self._secure_path(directory, exports_path, export_tables[exports_path][component_id])
+            return visit_file(target, directory, export=item, read_only=read_only)
+
+        def visit_import(item: Any, owner: Path, containment: Path, *, read_only: bool = False) -> set[str]:
             if isinstance(item, dict):
                 if set(item) == {"shared"}:
                     if owner != entry_path:
                         raise ValueError("共享组件导入只能声明在工程入口")
                     parent = base.parent
-                    exports_path = self._secure_path(parent, parent / "project.yaml", "shared-components.yaml")
-                    if shared_exports is None:
-                        if not (parent / "project.yaml").is_file() or not exports_path.is_file():
-                            raise ValueError(f"父工程未声明共享组件：{item['shared']}")
-                        exports = yaml.safe_load(exports_path.read_text(encoding="utf-8"))
-                        if not isinstance(exports, dict) or not all(
-                            isinstance(key, str) and isinstance(value, str) and value
-                            for key, value in exports.items()
-                        ):
-                            raise ValueError(f"共享组件清单必须是 ID 到定义路径的映射：{exports_path}")
-                        shared_exports = exports
-                        project.shared_exports_path = exports_path
-                    component_id = item["shared"]
-                    if component_id not in shared_exports:
-                        raise ValueError(f"父工程未公开共享组件：{component_id}")
-                    target = self._secure_path(parent, exports_path, shared_exports[component_id])
-                    visit_file(target, parent, expected_id=component_id)
-                    return
+                    if not (parent / "project.yaml").is_file():
+                        raise ValueError(f"父工程未声明共享组件：{item['shared']}")
+                    return visit_export(parent, {"component": item["shared"]})
                 component_id = item.get("component")
                 if not component_id:
                     raise ValueError(f"invalid component import: {item!r}")
-                info = registry.get(component_id)
+                if "package" in item:
+                    if not owner.is_relative_to(package_root):
+                        raise ValueError(f"组件定义不在模块根目录内：{owner}")
+                    directory = self._secure_path(package_root, owner, item["package"])
+                    return visit_export(directory, item, read_only=True)
+                info = installed.get(component_id) if read_only else registry.get(component_id)
                 if info is None:
                     raise ValueError(f"global component import not found: {component_id}")
                 info = registry.add_manifest(info.manifest_path, replace=True)
                 if component_id in resolving_ids:
                     cycle = " -> ".join([*resolving_ids, component_id])
                     raise ValueError(f"component import cycle: {cycle}")
-                required_version = item.get("version")
-                if required_version and info.version != required_version:
-                    raise ValueError(
-                        f"global component {component_id!r} version mismatch: "
-                        f"required {required_version}, found {info.version}"
-                    )
-                required_hash = item.get("sha256")
-                if required_hash:
-                    actual_hash = hashlib.sha256(info.manifest_path.read_bytes()).hexdigest()
-                    if actual_hash != required_hash:
-                        raise ValueError(
-                            f"global component {component_id!r} manifest sha256 mismatch"
-                        )
+                check_pins(info, item)
                 register_info(info)
                 resolving_ids.append(component_id)
+                dependencies = {info.id}
                 try:
                     for nested in info.manifest.get("imports", []) or []:
-                        visit_import(nested, info.manifest_path, info.root_dir.resolve())
+                        dependencies.update(visit_import(nested, info.manifest_path, info.root_dir.resolve()))
                 finally:
                     resolving_ids.pop()
-                return
+                return dependencies
             if not isinstance(item, str) or not item:
                 raise ValueError(f"invalid component import: {item!r}")
             target = self._secure_path(containment, owner, item)
@@ -729,10 +759,11 @@ class ProjectLoader:
                 manifests.update(target.rglob("*.component.yaml"))
                 if not manifests:
                     raise FileNotFoundError(f"component import directory is empty: {target}")
+                dependencies = set()
                 for path in sorted(manifests):
-                    visit_file(path, containment)
-            else:
-                visit_file(target, containment)
+                    dependencies.update(visit_file(path, containment, read_only=read_only))
+                return dependencies
+            return visit_file(target, containment, read_only=read_only)
 
         for imported in project.imports:
             visit_import(imported, entry_path, base)

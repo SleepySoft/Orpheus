@@ -278,13 +278,14 @@
             "required": ["component"],
             "properties": {
               "component": { "type": "string" },
+              "package": { "type": "string", "minLength": 1 },
               "version": { "type": "string" },
               "sha256": { "type": "string" }
             }
           }
         ]
       },
-      "description": "Additional local files/directories or global component ids required by this definition"
+      "description": "Additional local files/directories, package exports or global component IDs"
     },
     "resources": {
       "type": "object",

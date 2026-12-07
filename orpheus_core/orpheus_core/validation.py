@@ -360,6 +360,7 @@ def validate_project(
     target: str | None = None,
     compile_graph: bool = True,
     display_root: Path | None = None,
+    package_root: Path | None = None,
 ) -> ProjectValidationReport:
     """Validate one project and collect every independent finding."""
     resolved_file = project_file.resolve()
@@ -407,7 +408,7 @@ def validate_project(
         return report
 
     try:
-        project = ProjectLoader(registry).load(resolved_file)
+        project = ProjectLoader(registry, package_root=package_root).load(resolved_file)
     except Exception as exc:
         report.add_error("project_model", f"无法构造工程模型: {exc}")
         report._set_stage("project_model", "failed")

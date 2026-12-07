@@ -7,6 +7,8 @@ import sys
 from pathlib import Path
 
 import click
+import jsonschema
+import yaml
 
 from orpheus_core.builder import BuildError, ComponentBuilder
 from orpheus_core.algorithm_index import (
@@ -30,10 +32,13 @@ from orpheus_core.todos import collect_todos
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=Path.cwd(),
 )
+@click.option("--package-root", type=click.Path(exists=True, file_okay=False, path_type=Path),
+              help="模块引用的共同根目录，默认使用 workspace")
 @click.pass_context
-def cli(ctx: click.Context, project_root: Path) -> None:
+def cli(ctx: click.Context, project_root: Path, package_root: Path | None) -> None:
     ctx.ensure_object(dict)
     ctx.obj["project_root"] = project_root
+    ctx.obj["package_root"] = package_root if package_root is not None else project_root / "workspace"
 
 
 @cli.command()
@@ -63,6 +68,7 @@ def validate(ctx: click.Context, paths: tuple[Path, ...], target: str | None,
             target=target,
             compile_graph=not no_compile,
             display_root=root,
+            package_root=ctx.obj["package_root"],
         )
         for project_file in project_files
     ]
@@ -157,7 +163,7 @@ def todos(ctx: click.Context, project_file: Path, as_json: bool,
     registry = Registry([ctx.obj["project_root"] / "components"])
     registry.scan()
     try:
-        project = ProjectLoader(registry).load(project_file)
+        project = ProjectLoader(registry, package_root=ctx.obj["package_root"]).load(project_file)
         report = collect_todos(project, include_done=include_done)
     except (OSError, ValueError) as exc:
         raise click.ClickException(str(exc)) from exc
@@ -192,7 +198,7 @@ def compile(ctx: click.Context, project_file: Path, target: str | None,
     registry.add_search_path(root / "components")
     registry.scan()
 
-    loader = ProjectLoader(registry)
+    loader = ProjectLoader(registry, package_root=ctx.obj["package_root"])
     project = loader.load(project_file)
     if debug_mode is not None:
         project.debug_mode = debug_mode
@@ -217,6 +223,41 @@ def compile(ctx: click.Context, project_file: Path, target: str | None,
     for warning in plan.warnings:
         click.echo(f"警告: {warning}", err=True)
     click.echo(f"execution plan written to {output}")
+
+
+@cli.command("module-check")
+@click.argument("package_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.argument("component_id")
+@click.option("--sample-rate", type=click.IntRange(min=1), default=48000, show_default=True)
+@click.option("--block-size", type=click.IntRange(min=1), default=128, show_default=True)
+@click.option("--flow-mode", type=click.Choice(["dataflow", "task_sequence"]), default="dataflow")
+@click.pass_context
+def module_check(ctx: click.Context, package_dir: Path, component_id: str,
+                 sample_rate: int, block_size: int, flow_mode: str) -> None:
+    """独立检查复合模块的公开端口和内部数据连线，不生成运行计划。"""
+    registry = Registry([ctx.obj["project_root"] / "components"])
+    registry.scan()
+    loader = ProjectLoader(registry, package_root=ctx.obj["package_root"])
+    try:
+        project = loader.load_document({
+            "version": "1.0.0", "sample_rate": sample_rate, "block_size": block_size,
+            "flow_mode": flow_mode, "imports": [{"package": ".", "component": component_id}],
+            "graph": {"nodes": [{"id": "module", "component": component_id}], "connections": []},
+        }, package_dir.resolve() / "project.yaml")
+        if not any(sub.id == component_id for sub in project.subcomponents):
+            raise ValueError(f"module-check 需要复合模块：{component_id}")
+        module_registry = project.registry or registry
+        flat = flatten_project(project, module_registry)
+        connections: list[dict] = []
+        signatures, _ = GraphCompiler(module_registry).resolve_port_signatures(flat, connection_diagnostics=connections)
+        messages = [edge["message"] for edge in connections if edge["status"] == "mismatch"]
+        if messages:
+            raise CompileError("\n".join(messages))
+    except (CompileError, OSError, ValueError, jsonschema.ValidationError, yaml.YAMLError) as exc:
+        raise click.ClickException(str(exc)) from exc
+    ports = {binding["origin"].split(":", 1)[1]: signatures[binding["endpoint"]]
+             for binding in flat.interface_bindings if binding["origin"].startswith("module:")}
+    click.echo(json.dumps({"component": component_id, "ports": ports}, ensure_ascii=False, indent=2))
 
 
 @cli.command()
@@ -287,7 +328,7 @@ def generate(ctx: click.Context, project_file: Path, output_dir: Path,
     registry.add_search_path(root / "components")
     registry.scan()
 
-    loader = ProjectLoader(registry)
+    loader = ProjectLoader(registry, package_root=ctx.obj["package_root"])
     project = loader.load(project_file)
     if debug_mode is not None:
         project.debug_mode = debug_mode

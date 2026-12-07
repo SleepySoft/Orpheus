@@ -497,7 +497,7 @@ def create_app(project_root: Path, *,
                 imports.append(imported)
             candidate = {**document, "imports": imports}
             # 先通过私有 Registry 完整加载，再更新工程 imports；失败不冒充注册成功。
-            loaded = ProjectLoader(registry).load_document(candidate, project_path)
+            loaded = ProjectLoader(registry, package_root=manager.workspace).load_document(candidate, project_path)
             info = next(i for i in loaded.registry.list_components()
                         if i.manifest_path.resolve() == path)
             manager.put(name, candidate)
@@ -745,7 +745,7 @@ def create_app(project_root: Path, *,
     def project_interfaces(name: str, request: InterfacePreviewRequest) -> dict[str, Any]:
         try:
             rec = manager.get(name)
-            project = ProjectLoader(registry).load_document(request.document, rec.path)
+            project = ProjectLoader(registry, package_root=manager.workspace).load_document(request.document, rec.path)
             return preview_interfaces(project, project.registry or registry, request.view_key)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc

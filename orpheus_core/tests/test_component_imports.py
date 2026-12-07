@@ -14,14 +14,16 @@ import json
 
 import pytest
 import yaml
+from click.testing import CliRunner
 from editor_client import EditorClient as TestClient
 
 from orpheus_core.compiler import CompileError, GraphCompiler
 from orpheus_core.builder import ComponentBuilder, run_cmake_with_msvc_env
+from orpheus_core.cli import cli
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.project import ProjectLoader, project_to_dict
 from orpheus_core.registry import Registry
-from orpheus_core.server.manager import ProjectManager
+from orpheus_core.server.manager import ProjectManager, ProjectValidationError
 from orpheus_core.server.app import create_app
 from orpheus_core.subgraph import flatten_project
 from orpheus_core.validation import discover_project_files, validate_project
@@ -468,6 +470,110 @@ def test_component_import_cannot_escape_project_directory(tmp_path: Path) -> Non
     )
     with pytest.raises(ValueError, match="escapes project directory"):
         ProjectLoader(builtin_registry()).load(project_dir)
+
+
+def test_peer_module_delivery_alone_nested_and_side_by_side(tmp_path: Path) -> None:
+    workspace = tmp_path / "workspace"
+    inner = workspace / "delivery_inner"
+    outer = workspace / "delivery_outer"
+    write_yaml(inner / "shared-components.yaml", {"test.inner": "filter.component.yaml"})
+    write_yaml(inner / "filter.component.yaml", composite_manifest(
+        "test.inner", "orpheus.builtin.gain", "gain",
+    ))
+    write_yaml(outer / "shared-components.yaml", {"test.outer": "components/chain.component.yaml"})
+    outer_manifest = outer / "components" / "chain.component.yaml"
+    write_yaml(outer_manifest, composite_manifest(
+        "test.outer", "test.inner", "filter",
+        imports=[{"package": "../../delivery_inner", "component": "test.inner"}],
+    ))
+    # 模块验收是消费者，交付目录不需要有 project.yaml。
+    write_yaml(outer / "acceptance" / "project.yaml", project_document(
+        [{"package": "..", "component": "test.outer"}], "test.outer",
+    ))
+    runner = CliRunner()
+    result = runner.invoke(cli, ["--project-root", str(ROOT), "--package-root", str(workspace),
+                                 "module-check", str(outer), "test.outer", "--block-size", "32"])
+    assert result.exit_code == 0, result.output or repr(result.exception)
+    assert set(json.loads(result.output)["ports"]) == {"in", "out"}
+    result = runner.invoke(cli, ["--project-root", str(ROOT), "--package-root", str(workspace),
+                                 "compile", str(outer / "acceptance")])
+    assert result.exit_code == 0, result.output or repr(result.exception)
+    acceptance_plan = json.loads((outer / "acceptance" / "project.plan.json").read_text(encoding="utf-8"))
+    assert "chain__filter__gain" in acceptance_plan["node_configs"]
+
+    integration = project_document([
+        "local.component.yaml",
+        {"package": "../delivery_outer", "component": "test.outer"},
+        {"package": "../delivery_inner", "component": "test.inner"},
+    ], "test.outer")
+    integration["graph"]["nodes"].append({"id": "second", "component": "test.inner"})
+    integration["graph"]["connections"][1:] = [
+        {"from": "chain:out", "to": "second:in"},
+        {"from": "second:out", "to": "sink:in"},
+    ]
+    integration_path = workspace / "integration" / "project.yaml"
+    write_yaml(integration_path.with_name("local.component.yaml"), composite_manifest(
+        "test.local", "orpheus.builtin.gain", "gain",
+    ))
+    write_yaml(integration_path, {**integration, "imports": ["local.component.yaml"]})
+    manager = ProjectManager(tmp_path, builtin_registry())
+    project = manager.put("integration", {
+        **manager.get_document("integration"), "imports": integration["imports"],
+    }).project
+    assert {sub.id for sub in project.subcomponents if sub.read_only} == {"test.inner", "test.outer"}
+    plan = GraphCompiler(project.registry).compile(flatten_project(project))
+    assert {"chain__filter__gain", "second__gain"} <= plan.node_configs.keys()
+    document = manager.get_document("integration")
+    before = outer_manifest.read_bytes()
+    sub = next(sub for sub in document["subcomponents"] if sub["id"] == "test.outer")
+    sub["read_only"] = False
+    sub["name"] = "不应写回"
+    manager.put("integration", document)
+    assert outer_manifest.read_bytes() == before
+    assert not (workspace / "integration" / "components").exists()
+    integration_before = integration_path.read_bytes()
+    invalid = {**integration, "imports": [{"package": "../../outside", "component": "test.outer"}]}
+    with pytest.raises(ProjectValidationError, match="escapes project directory"):
+        manager.put("integration", invalid)
+    assert integration_path.read_bytes() == integration_before
+    for component in ("gain", "signal_gen", "null_sink"):
+        relative = Path("components") / "orpheus" / "builtin" / component / "component.yaml"
+        destination = tmp_path / relative
+        destination.parent.mkdir(parents=True)
+        shutil.copyfile(ROOT / relative, destination)
+    with TestClient(create_app(tmp_path)) as client:
+        response = client.post("/api/projects/integration/interfaces", json={
+            "document": manager.get_document("integration"), "view_key": "main",
+        })
+        assert response.status_code == 200, response.text
+        assert response.json()["nodes"]["chain"]["status"] == "resolved"
+    write_yaml(outer / "shared-components.yaml", {})
+    with pytest.raises(ProjectValidationError, match="未公开共享组件"):
+        manager.get("integration")
+
+
+@pytest.mark.parametrize(("package", "error"), [
+    ("../../outside", "escapes project directory"),
+    ("../delivery", "缺少组件导入"),
+])
+def test_package_boundary_rejects_escape_and_undeclared_peer(
+    tmp_path: Path, package: str, error: str,
+) -> None:
+    workspace = tmp_path / "workspace"
+    delivery = workspace / "delivery"
+    write_yaml(delivery / "shared-components.yaml", {"test.package": "module.component.yaml"})
+    write_yaml(delivery / "module.component.yaml", composite_manifest(
+        "test.package", "test.peer", "gain",
+    ))
+    integration = workspace / "integration"
+    write_yaml(integration / "peer.component.yaml", composite_manifest(
+        "test.peer", "orpheus.builtin.gain", "gain",
+    ))
+    write_yaml(integration / "project.yaml", project_document(
+        ["peer.component.yaml", {"package": package, "component": "test.package"}], "test.package",
+    ))
+    with pytest.raises(ValueError, match=error):
+        ProjectLoader(builtin_registry(), package_root=workspace).load(integration)
 
 
 @pytest.mark.parametrize(
