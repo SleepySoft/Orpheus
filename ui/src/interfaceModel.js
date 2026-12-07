@@ -72,6 +72,7 @@ function configuredPortValue(port, field, data) {
 }
 
 export function portSignature(port, data) {
+  if (data.portResolution?.status === 'blocked') return '未校验：依赖的接口未能解析';
   if (port.type === 'trigger') {
     const error = data.portResolution?.status === 'error' ? ' · 解析失败'
       : port.resolution?.status === 'conflict' ? ' · 约束冲突' : '';

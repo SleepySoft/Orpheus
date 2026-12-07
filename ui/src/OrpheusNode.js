@@ -77,7 +77,8 @@ export default function OrpheusNode({ id, data, selected }) {
   const channelBadge = (p) => <span className="ch-badge" title={data.portResolution?.message || portOrigin(p)}>
     {data.portResolution?.status === 'error' && p.type !== 'trigger' ? '解析失败' : portSignature(p, data)}
   </span>;
-  const unresolvedLabel = data.portResolution?.status === 'error' ? '解析失败' : '解析中';
+  const unresolvedLabel = data.portResolution?.status === 'error' ? '解析失败'
+    : data.portResolution?.status === 'blocked' ? '未校验' : '解析中';
 
 
 /**

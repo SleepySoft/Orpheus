@@ -29,6 +29,12 @@ class CompileError(Exception):
     pass
 
 
+class NodeSignatureError(CompileError):
+    def __init__(self, node_id: str, message: str):
+        super().__init__(message)
+        self.node_id = node_id
+
+
 @dataclass
 class ResolvedPort:
     node_id: str
@@ -165,7 +171,7 @@ def _resolve_value(expr: Any, node: Node, task: Task, *, exact: bool = False) ->
                 result = Fraction(result) * Fraction(operand) if exact else int(result) * int(operand)
             else:
                 if int(operand) == 0:
-                    raise CompileError(f"division by zero in expression {expr!r} (node {node.id})")
+                    raise NodeSignatureError(node.id, f"division by zero in expression {expr!r} (node {node.id})")
                 result = Fraction(result) / Fraction(operand) if exact else int(result) // int(operand)
             i += 2
         return result
@@ -276,9 +282,9 @@ def _resolve_port_signature(
     if block_size is None:
         block_size = task.block_size
     if Fraction(block_size).denominator != 1:
-        raise CompileError(f"节点 {node.id} 端口 {port_manifest['id']}：载荷块长必须为正整数，比例不得截断")
+        raise NodeSignatureError(node.id, f"节点 {node.id} 端口 {port_manifest['id']}：载荷块长必须为正整数，比例不得截断")
     if int(channels) <= 0 or int(block_size) <= 0:
-        raise CompileError(f"节点 {node.id} 端口 {port_manifest['id']}：通道数与数据长度必须为正整数")
+        raise NodeSignatureError(node.id, f"节点 {node.id} 端口 {port_manifest['id']}：通道数与数据长度必须为正整数")
 
     return ResolvedPort(
         node_id=node.id,
@@ -550,7 +556,7 @@ class GraphCompiler:
         for node in graph.nodes.values():
             comp = self.registry.get(node.component)
             if comp is None:
-                raise CompileError(f"组件不存在：{node.component}（节点 {node.id}）")
+                raise NodeSignatureError(node.id, f"组件不存在：{node.component}（节点 {node.id}）")
             node.params = {**{p['id']: p['default'] for p in comp.manifest.get('parameters', [])
                              if 'default' in p and not (
                                  comp.manifest.get("clock_source") and p["id"] == "sample_rate"
@@ -643,7 +649,7 @@ class GraphCompiler:
                             node, node_task(node), exact=True,
                         )
                         if rate is None or rate <= 0:
-                            raise CompileError(f"cannot resolve sample rate for {key}")
+                            raise NodeSignatureError(node.id, f"cannot resolve sample rate for {key}")
                     elif node.id in automatic_wav_rates:
                         rate = input_rate
                     else:
@@ -704,7 +710,7 @@ class GraphCompiler:
                 ]
                 if sizes:
                     if strict and len(set(sizes)) > 1 and not scheduling.get("merge"):
-                        raise CompileError(
+                        raise NodeSignatureError(node_id,
                             f"block size mismatch at node {node_id}: inputs differ {sizes}"
                         )
                     quantum = math.lcm(*sizes) if scheduling.get("merge") else sizes[0]
@@ -778,7 +784,7 @@ class GraphCompiler:
                     else:
                         if (isinstance(bs_expr, str) and "in:block_size" in bs_expr
                                 and len(set(payload_sizes)) > 1):
-                            raise CompileError(
+                            raise NodeSignatureError(node_id,
                                 f"节点 {node_id}：输入数据长度 {payload_sizes} 不一致，"
                                 "无法唯一确定输出 in:block_size；请显式声明输出长度"
                             )
@@ -792,7 +798,7 @@ class GraphCompiler:
                         )
                         if (resolved_bs is None or resolved_bs <= 0
                                 or Fraction(resolved_bs).denominator != 1):
-                            raise CompileError(
+                            raise NodeSignatureError(node_id,
                                 f"节点 {node_id}：端口块长必须为正整数（{bs_expr}，输入{payload_size}帧）；"
                                 "请先用downrate积累到转换比例所需的完整批次"
                             )
@@ -872,7 +878,8 @@ class GraphCompiler:
         endpoint = binding["endpoint"]
         port = ports.get(endpoint)
         if port is None:
-            raise CompileError(f"接口 {binding['origin']} 引用不存在的端口 {endpoint}")
+            origin = binding["origin"]
+            raise NodeSignatureError(origin.split(":")[0], f"接口 {origin} 引用不存在的端口 {endpoint}")
         declared = {"direction": binding["direction"], **binding["signature"]}
         actual = port_signature_to_dict(port)
         actual["sample_rate"] = port.sample_rate
@@ -965,14 +972,14 @@ class GraphCompiler:
 
         def node_task(node: Node) -> Task:
             if node.task not in tasks:
-                raise CompileError(f"节点 {node.id} 引用不存在的 Task {node.task}")
+                raise NodeSignatureError(node.id, f"节点 {node.id} 引用不存在的 Task {node.task}")
             return tasks[node.task]
 
         ports, expanded, incoming = self._resolve_graph_ports(project.graph, node_task)
         for connection in project.graph.connections:
             for ref in (connection.from_ref, connection.to_ref):
                 if str(ref) not in ports:
-                    raise CompileError(f"连接引用不存在的端口 {ref}")
+                    raise NodeSignatureError(ref.node_id, f"连接引用不存在的端口 {ref}")
         dependencies = Graph(nodes=project.graph.nodes, connections=[
             connection for connection in project.graph.connections
             if ports[str(connection.to_ref)].timing != "latest"

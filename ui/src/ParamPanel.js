@@ -147,6 +147,8 @@ export default function ParamPanel({
       <InterfaceSection title="数据端口签名（逐端口）" count={(node.data.ports || []).length}>
       {node.data.portResolution?.status === 'error'
         && <p role="status">数据端口解析失败：{node.data.portResolution.message}</p>}
+      {node.data.portResolution?.status === 'blocked'
+        && <p role="status">数据端口未校验：{node.data.portResolution.message}</p>}
       {(node.data.portResolution?.diagnostics || []).map((item) => (
         <p role="status" key={item.origin}>接口约束冲突：{item.message}</p>
       ))}

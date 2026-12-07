@@ -22,6 +22,9 @@ test('失配连线标红并解释两端配置，修正后恢复，不因选中�
     act(() => root.render(<svg><AudioEdge id="edge" data={{ status: 'matched' }} /></svg>));
     expect(container.querySelector('.mismatch')).toBeNull();
     expect(container.querySelector('path').style.stroke).toBe('');
+    act(() => root.render(<svg><AudioEdge id="edge" data={{ status: 'blocked', message: '上游块长无效' }} /></svg>));
+    expect(container.querySelector('.mismatch')).toBeNull();
+    expect(container.querySelector('title').textContent).toBe('连线未校验：上游块长无效');
   } finally {
     act(() => root.unmount());
   }

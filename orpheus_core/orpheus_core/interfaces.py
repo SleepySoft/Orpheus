@@ -6,14 +6,14 @@ import copy
 from dataclasses import replace
 from typing import Any
 
-from orpheus_core.compiler import CompileError, GraphCompiler
+from orpheus_core.compiler import CompileError, GraphCompiler, NodeSignatureError
 from orpheus_core.project import Graph, Node, Project, Subcomponent
 from orpheus_core.registry import Registry
-from orpheus_core.subgraph import flatten_project, instantiate_subgraph, subcomponent_id
+from orpheus_core.subgraph import NODE_SEP, flatten_project, instantiate_subgraph, subcomponent_id
 
 
-def _groups(graph: Graph) -> list[set[str]]:
-    adjacent = {node: set() for node in graph.nodes}
+def _groups(graph: Graph, members: set[str] | None = None) -> list[set[str]]:
+    adjacent = {node: set() for node in (graph.nodes if members is None else members)}
     for edge in graph.connections:
         source, target = edge.from_ref.node_id, edge.to_ref.node_id
         if source in adjacent and target in adjacent:
@@ -47,7 +47,7 @@ def _definitions(graph: Graph, subs: dict[str, Subcomponent]) -> list[Subcompone
 
 
 def preview_interfaces(project: Project, registry: Registry, view_key: str = "main") -> dict[str, Any]:
-    """按数据连通分量报告错误；未连接时钟不妨碍查看声明接口。"""
+    """定位签名错误；保留不依赖失败节点的预览结果。"""
     subs = {sub.id: sub for sub in project.subcomponents}
     graph = project.graph
     if view_key != "main":
@@ -59,36 +59,59 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
     nodes: dict[str, Any] = {}
     diagnostics = []
     connections = []
+    downstream: dict[str, set[str]] = {key: set() for key in graph.nodes}
     for edge in graph.connections:
+        if edge.from_ref.node_id in downstream:
+            downstream[edge.from_ref.node_id].add(edge.to_ref.node_id)
         if edge.from_ref.node_id not in graph.nodes and edge.to_ref.node_id not in graph.nodes:
             diagnostics.append({"nodes": [], "message": f"连接引用不存在的节点：{edge.from_ref} → {edge.to_ref}"})
     parts: list[tuple[set[str], Graph, Project]] = []
 
-    def report_error(group: set[str], message: str) -> None:
-        diagnostics.append({"nodes": sorted(group), "message": message})
-        for key in group:
-            nodes[key] = {"status": "error", "message": message}
-        connections.extend({
-            "from": str(edge.from_ref), "to": str(edge.to_ref),
-            "status": "error", "differences": [], "message": message,
-        } for edge in graph.connections
-            if edge.from_ref.node_id in group or edge.to_ref.node_id in group)
+    def report_error(group: set[str], message: str, owners: set[str]) -> set[str]:
+        diagnostics.append({"nodes": sorted(owners), "message": message})
+        affected = set(owners) if owners else set(group)
+        pending = list(affected)
+        while pending:
+            for target in (downstream[pending.pop()] & group) - affected:
+                affected.add(target)
+                pending.append(target)
+        for key in affected:
+            nodes[key] = {"status": "error" if key in owners else "blocked", "message": message}
+        return group - affected
 
-    for group in _groups(graph):
+    def flatten(group: set[str]) -> tuple[Graph, Project]:
         part = Graph(
             nodes={key: copy.deepcopy(graph.nodes[key]) for key in graph.nodes if key in group},
             connections=[edge for edge in graph.connections
-                         if edge.from_ref.node_id in group or edge.to_ref.node_id in group],
+                         if (edge.from_ref.node_id in group or edge.to_ref.node_id in group)
+                         and all(ref.node_id in group or ref.node_id not in graph.nodes
+                                 for ref in (edge.from_ref, edge.to_ref))],
         )
         snapshot = replace(
             project, graph=part, subcomponents=_definitions(part, subs),
             control_connections=[], drive_connections=[], flow_mode="dataflow",
         )
+        return part, flatten_project(snapshot, registry)
+
+    def expand(group: set[str]) -> None:
         try:
-            flat = flatten_project(snapshot, registry)
+            part, flat = flatten(group)
             parts.append((group, part, flat))
         except (CompileError, ValueError) as exc:
-            report_error(group, str(exc))
+            broken = {}
+            for key in sorted(group):
+                try:
+                    flatten({key})
+                except (CompileError, ValueError) as local:
+                    broken[key] = str(local)
+            remaining = report_error(group, str(exc), set(broken))
+            for key, message in broken.items():
+                nodes[key]["message"] = message
+            for component in _groups(graph, remaining):
+                expand(component)
+
+    for group in _groups(graph):
+        expand(group)
 
     clock_context = replace(project, graph=Graph(nodes={
         key: node for _, _, flat in parts for key, node in flat.graph.nodes.items()
@@ -100,10 +123,19 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
             tasks[task.id] = compiler._resolve_source_rate(clock_context, task)
         except CompileError as exc:
             task_errors[task.id] = str(exc)
+    def visible_owner(group: set[str], node_id: str) -> str | None:
+        return max(
+            (key for key in group if node_id == key or node_id.startswith(key + NODE_SEP)),
+            key=len, default=None,
+        )
+
     for group, part, flat in parts:
+        owners: set[str] = set()
         try:
             for node in flat.graph.nodes.values():
                 if node.task in task_errors:
+                    owners = {owner for item in flat.graph.nodes.values() if item.task == node.task
+                              if (owner := visible_owner(group, item.id)) is not None}
                     raise CompileError(task_errors[node.task])
             flat = replace(flat, tasks=tasks)
             conflicts: list[dict[str, Any]] = []
@@ -155,5 +187,18 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
                     diagnostics.append({"nodes": [edge.from_ref.node_id, edge.to_ref.node_id],
                                         "from": source, "to": target, "message": message})
         except (CompileError, ValueError, TypeError, ZeroDivisionError) as exc:
-            report_error(group, str(exc))
+            if isinstance(exc, NodeSignatureError):
+                owner = visible_owner(group, exc.node_id)
+                owners = {owner} if owner is not None else set()
+            remaining = report_error(group, str(exc), owners)
+            for component in _groups(graph, remaining):
+                expand(component)
+    for edge in graph.connections:
+        affected = next((result for ref in (edge.from_ref, edge.to_ref)
+                         if (result := nodes.get(ref.node_id)) and result["status"] != "resolved"), None)
+        if affected:
+            connections.append({
+                "from": str(edge.from_ref), "to": str(edge.to_ref),
+                "status": "blocked", "differences": [], "message": affected["message"],
+            })
     return {"view_key": view_key, "nodes": nodes, "connections": connections, "diagnostics": diagnostics}

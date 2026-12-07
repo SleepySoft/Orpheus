@@ -2259,6 +2259,9 @@ const { screenToFlowPosition } = useReactFlow();
         {current && interfaceDocument && !portInterfaces && (
           <span role="status"> · 当前视图端口解析中，无需编译或运行</span>
         )}
+        {portInterfaces?.diagnostics?.filter((item) => item.nodes?.length === 0).map((item) => (
+          <span role="status" key={item.message}> · 接口未校验：{item.message}</span>
+        ))}
       </div>
       <div className="tabbar">
         {openTabs.map((key) => (

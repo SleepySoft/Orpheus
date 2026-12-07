@@ -31,7 +31,8 @@ export default function AudioEdge({
     + `${data.to}（${item.target ?? '未声明'}）`).join('\n');
   const title = data?.status === 'error' ? `连线解析失败：${data.message}`
     : invalid ? `连线配置不匹配，请手动修改；配置和连线均保留。\n${differences || data.message}`
-    : data?.status === 'matched' ? '两端端口规格匹配' : '等待后端连线校验';
+    : data?.status === 'matched' ? '两端端口规格匹配'
+    : data?.status === 'blocked' ? `连线未校验：${data.message}` : '等待后端连线校验';
   return (
     <g className={`audio-edge-path${invalid ? ' mismatch' : ''}`}
       data-connection-status={data?.status || 'pending'}>

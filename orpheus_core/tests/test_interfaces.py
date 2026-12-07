@@ -331,6 +331,33 @@ def test_invalid_component_does_not_hide_unrelated_signatures(registry, invalid)
     assert result["diagnostics"][0]["nodes"] == ["bad"]
 
 
+def test_bad_nested_resampler_does_not_mark_upstream_or_other_branch(registry):
+    resampler = Subcomponent("convert", ports=[
+        SubPort("in", "input", "up:in"),
+        SubPort("out", "output", "up:out"),
+    ], graph=Graph(nodes={"up": Node("up", "orpheus.builtin.rational_resample",
+                                    params={"up": 13, "down": 3})}))
+    project = Project(subcomponents=[resampler], graph=Graph(nodes={
+        "audio_in": Node("audio_in", "orpheus.builtin.signal_gen"),
+        "bands": Node("bands", "convert"),
+        "sink": Node("sink", "orpheus.builtin.gain"),
+        "monitor": Node("monitor", "orpheus.builtin.gain"),
+    }, connections=[
+        connection("audio_in:out", "bands:in"),
+        connection("bands:out", "sink:in"),
+        connection("audio_in:out", "monitor:in"),
+    ]))
+    result = preview_interfaces(project, registry)
+    assert result["nodes"]["bands"]["status"] == "error"
+    assert "bands__up" in result["nodes"]["bands"]["message"]
+    assert result["nodes"]["sink"]["status"] == "blocked"
+    assert result["nodes"]["audio_in"]["status"] == result["nodes"]["monitor"]["status"] == "resolved"
+    assert {(edge["to"], edge["status"]) for edge in result["connections"]} == {
+        ("bands:in", "blocked"), ("sink:in", "blocked"), ("monitor:in", "matched"),
+    }
+    assert [item["nodes"] for item in result["diagnostics"]] == [["bands"]]
+
+
 def test_variable_ports_use_manifest_defaults(registry):
     project = Project(graph=Graph(nodes={
         "pins": Node("pins", "orpheus.builtin.deinterleave", params={"channels": 3}),
