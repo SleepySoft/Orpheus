@@ -19,6 +19,7 @@
 - `sweep_record_plot.yaml`、`sweep_spectrum.yaml`：扫频测量。
 - `wav_channel_map.yaml`：通道拆分、映射与合并。
 - `wav_resample.yaml`：多速率与分频调度。
+- [`wav_reblock_24_to_32.yaml`](wav_reblock_24_to_32.yaml)：展开「选拍重分块」查看选拍器与 FIFO；每拍写入 24 帧，按 `0111` 交付 32 帧，输出 WAV 仍为 48 kHz。
 
 ## 平台与架构
 
