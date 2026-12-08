@@ -1664,6 +1664,9 @@ class GraphCompiler:
                 })
             if edge not in plan.call_graph[src]:
                 plan.call_graph[src].append(edge)
+        if task_flow:
+            from orpheus_core.task_flow import validate_reblock_cadence
+            validate_reblock_cadence(plan)
         children = {edge["node"] for targets in plan.call_graph.values() for edge in targets}
         plan.entry_nodes = [nid for nid in execution_order if nid not in children]
         for task in plan.tasks:

@@ -1,0 +1,18 @@
+id: orpheus.builtin.audio_reblock_fifo
+name: 音频重分块 FIFO
+category: 驱动与缓冲
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 同 Task 内同步缓冲。in 写入完整块；tick 读取指定长度并调用下游。欠载或溢出报错，不丢帧、不补零。
+algorithm: {lifecycle: [validate, prepare, reset, destroy]}
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:input_frames", process: true}
+  tick: {direction: input, type: trigger, process: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:output_frames", drive_port_no: 1}
+  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  input_frames: {name: 每次写入帧数, type: int, default: 24, range: [1, 65536], update_policy: restart_required, affects_signature: true}
+  output_frames: {name: 每次交付帧数, type: int, default: 32, range: [1, 65536], update_policy: restart_required, affects_signature: true}
+  capacity_frames: {name: 缓冲容量（帧）, type: int, default: 64, range: [1, 1048576], update_policy: restart_required}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

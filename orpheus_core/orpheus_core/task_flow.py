@@ -5,9 +5,58 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from fractions import Fraction
 
-from orpheus_core.compiler import CompileError, _expand_port_manifests, _resolve_value
+from orpheus_core.compiler import CompileError, ExecutionPlan, _expand_port_manifests, _resolve_value
 from orpheus_core.project import DriveConnection, PortRef, Project, Task
 from orpheus_core.registry import Registry
+
+
+def validate_reblock_cadence(plan: ExecutionPlan) -> None:
+    """只验证 WAV 同源直连：每次先交付音频，随后交付一个 tick。"""
+    fifos = [node for node, cfg in plan.node_configs.items()
+             if cfg["component"] == "orpheus.builtin.audio_reblock_fifo"]
+    if not fifos:
+        return
+    incoming = {node: [] for node in plan.node_configs}
+    for source, edges in plan.call_graph.items():
+        for edge in edges:
+            incoming[edge["node"]].append((source, edge))
+
+    for node in fifos:
+        params = plan.node_configs[node]["params"]
+        written, read, capacity = (params[k] for k in ("input_frames", "output_frames", "capacity_frames"))
+        if capacity < max(written, read):
+            raise CompileError(f"节点 {node} 重分块缓冲容量 {capacity} 帧，小于单次读写块长")
+        if len(incoming[node]) != 2:
+            continue
+        entries = {edge.get("target_interface"): (source, edge) for source, edge in incoming[node]}
+        if not {"in", "tick"} <= entries.keys():
+            continue
+        writer, write_edge = entries["in"]
+        selector, read_edge = entries["tick"]
+        if (plan.node_configs[writer]["component"] != "orpheus.builtin.wav_in"
+                or write_edge.get("source_interface") != "out"
+                or plan.node_configs[selector]["component"] != "orpheus.builtin.trigger_selector"
+                or read_edge.get("source_interface") != "out" or len(incoming[selector]) != 1):
+            continue
+        tick_source, tick_edge = incoming[selector][0]
+        if (tick_source != writer or tick_edge.get("source_interface") != "tick"
+                or tick_edge.get("target_interface") != "in"):
+            continue
+
+        pattern = plan.node_configs[selector]["params"]["pattern"]
+        if not isinstance(pattern, str) or not 1 <= len(pattern) <= 64 or set(pattern) - {"0", "1"}:
+            raise CompileError(f"节点 {selector} 的拍型必须为 1–64 个 0 或 1")
+        level = 0
+        for beat, gate in enumerate(pattern, 1):
+            level += written
+            if level > capacity:
+                raise CompileError(f"节点 {node} 第 {beat} 拍写入后溢出：需要 {level} 帧，容量 {capacity} 帧")
+            if gate == "1":
+                if level < read:
+                    raise CompileError(f"节点 {node} 第 {beat} 拍读取欠载：只有 {level} 帧，需要 {read} 帧")
+                level -= read
+        if level:
+            raise CompileError(f"节点 {node} 每周期剩余 {level} 帧，持续运行会溢出；请调整拍型或块长")
 
 
 def resolve_drive_connections(project: Project, registry: Registry) -> list[DriveConnection]:

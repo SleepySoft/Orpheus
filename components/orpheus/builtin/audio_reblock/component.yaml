@@ -1,0 +1,22 @@
+id: orpheus.builtin.audio_reblock
+name: 选拍重分块
+category: 驱动与缓冲
+version: 1.0.0
+abi_version: 7
+package_type: composite
+description: 同采样率重分块；in 每次写入完整小块，tick 经选拍后读取完整输出块并交付。
+interfaces:
+  in: {direction: input, type: audio, maps_to: fifo:in, process: true}
+  tick: {direction: input, type: trigger, maps_to: select:in, process: true}
+  out: {direction: output, type: audio, maps_to: fifo:out}
+  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true, maps_to: fifo:channels}
+  input_frames: {name: 每次写入帧数, type: int, default: 24, range: [1, 65536], update_policy: restart_required, affects_signature: true, maps_to: fifo:input_frames}
+  output_frames: {name: 每次交付帧数, type: int, default: 32, range: [1, 65536], update_policy: restart_required, affects_signature: true, maps_to: fifo:output_frames}
+  capacity_frames: {name: 缓冲容量（帧）, type: int, default: 64, range: [1, 1048576], update_policy: restart_required, maps_to: fifo:capacity_frames}
+  pattern: {name: 拍型（0跳过，1执行）, type: string, default: "0111", update_policy: restart_required, maps_to: select:pattern}
+graph:
+  nodes:
+    - {id: select, component: orpheus.builtin.trigger_selector, position: {x: 0, y: 100}}
+    - {id: fifo, component: orpheus.builtin.audio_reblock_fifo, position: {x: 340, y: 100}}
+  connections:
+    - {from: "select:out", to: "fifo:tick"}
