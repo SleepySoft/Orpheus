@@ -1,4 +1,4 @@
-"""音频入口驱动、三个显式出口和无跨调用状态的包络四入口验证。"""
+"""包络的音频/起始值驱动、显式出口和无跨调用状态的四入口验证。"""
 
 import pytest
 
@@ -27,6 +27,7 @@ int orpheus_test_envelope_source_algorithm(orpheus_test_envelope_source_State* s
             io->out.samples[n*@CHANNELS@+c]=(float)(n*17+c+call)*.03125f;
         int rc=orpheus_test_envelope_source_emit_out(ctx,&io->out);
         if(rc) return rc;
+        @EMIT_START@
     }
     return ORPHEUS_OK;
 }
@@ -54,8 +55,11 @@ int orpheus_test_envelope_capture_algorithm(orpheus_test_envelope_capture_State*
 '''
 
 
-@pytest.mark.parametrize("channels,frames,alpha,freeze", [(1, 1, .25, False), (128, 7, .75, True), (3, 8, -.5, True)])
-def test_audio_drives_explicit_envelope_gains_and_passthrough(tmp_path, channels, frames, alpha, freeze):
+@pytest.mark.parametrize("channels,frames,alpha,freeze,drive_start", [
+    (1, 1, .25, False, False), (128, 7, .75, True, False),
+    (3, 8, -.5, True, False), (3, 8, .75, True, True),
+])
+def test_explicit_envelope_gains_and_passthrough(tmp_path, channels, frames, alpha, freeze, drive_start):
     expected, passthrough = [], []
     for call in range(4):
         gains = [f32((c - call) * .03125) for c in range(channels)]
@@ -67,14 +71,19 @@ def test_audio_drives_explicit_envelope_gains_and_passthrough(tmp_path, channels
                 expected.append(bits(gains[c]))
                 passthrough.append(bits((n * 17 + c + call) * .03125))
     bulk = {"type": "bulk", "sample_format": "f32", "block_size": 1}
+    start = {**bulk, "direction": "output", "channels": channels}
+    if drive_start:
+        start["drive_port_no"] = 2
     source = create_component(tmp_path, "envelope_source", {
-        "start": {**bulk, "direction": "output", "channels": channels},
+        "start": start,
         "target": {**bulk, "direction": "output", "channels": channels},
         "alpha": {**bulk, "direction": "output", "channels": 1},
         "freeze": {**bulk, "direction": "output", "channels": 1, "sample_format": "i32"},
         "out": audio("output", channels=channels, drive_port_no=1), "calls": scalar("int", 0),
     }, SOURCE.replace("@CHANNELS@", str(channels)).replace("@FRAMES@", str(frames))
-        .replace("@ALPHA@", str(alpha)).replace("@FREEZE@", str(int(freeze))), source=True)
+        .replace("@ALPHA@", str(alpha)).replace("@FREEZE@", str(int(freeze)))
+        .replace("@EMIT_START@", "if ((rc=orpheus_test_envelope_source_emit_start(ctx,&io->start))) return rc;"
+                 if drive_start else ""), source=True)
     capture = create_component(tmp_path, "envelope_capture", {
         "in": audio("input", channels=channels, process=True),
         "gains": {**bulk, "direction": "input", "channels": channels, "process": True},
@@ -97,7 +106,7 @@ def test_audio_drives_explicit_envelope_gains_and_passthrough(tmp_path, channels
         "source": Node("source", "orpheus.test.envelope_source"),
         "envelope": Node("envelope", "orpheus.builtin.one_pole_envelope", params={"channels": channels}),
         "capture": Node("capture", "orpheus.test.envelope_capture"),
-    }, connections=edges))
+    }, connections=edges, drive_barriers={("source:out", "envelope:in")} if drive_start else set()))
     harness = four_entry_harness().replace(",8)", f",{frames})").replace("(8)", f"({frames})")
     case = compile_delivery_backends(tmp_path, registry, project, manifests, harness)
     check_four_entries(case, [[0, 6, 0, 0], [1, 12, 0, frames]])

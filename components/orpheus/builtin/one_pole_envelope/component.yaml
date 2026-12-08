@@ -4,9 +4,9 @@ category: "数学与控制"
 version: 1.0.0
 abi_version: 7
 package_type: source
-description: 无跨调用状态；显式起始值按每样本(1-alpha)*target+alpha*gain递推，冻结时保持起始值；音频参考决定帧长和采样率，同时透明传递原音频，发布同速率包络及末样本增益。
+description: 无跨调用状态；显式起始值按每样本(1-alpha)*target+alpha*gain递推，冻结时保持起始值。音频参考决定帧长和采样率；由起始值驱动时，音频输入只供数。发布原音频、同速率包络及末样本增益。
 interfaces:
-  start: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: 1}
+  start: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: 1, process: true}
   target: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: 1}
   alpha: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1}
   freeze: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1}
