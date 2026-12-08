@@ -249,11 +249,12 @@ function ProjectOutline({ doc, views, subsMeta, activeView, onLocate, onOpenView
 
   const outline = useMemo(() => {
     const subName = (id) => subsMeta.find((s) => s.id === id)?.name || id;
-    const walk = (viewKey, nodes) =>
+    const walk = (viewKey, nodes, path) =>
       (nodes || []).map((n) => {
         const comp = n.data.component;
         if (isSubRef(comp)) {
           const sid = subIdOf(comp);
+          const childPath = [...path, { viewKey: comp, nodeId: n.id }];
           return {
             id: `${viewKey}/${n.id}`,
             kind: 'sub',
@@ -261,12 +262,13 @@ function ProjectOutline({ doc, views, subsMeta, activeView, onLocate, onOpenView
             subId: sid,
             name: subName(sid),
             viewKey,
-            children: walk(subViewKey(sid), views[subViewKey(sid)]?.nodes || []),
+            path: childPath,
+            children: walk(comp, views[comp]?.nodes || [], childPath),
           };
         }
-        return { id: `${viewKey}/${n.id}`, kind: 'node', node: n, viewKey };
+        return { id: `${viewKey}/${n.id}`, kind: 'node', node: n, viewKey, path };
       });
-    return walk('main', views.main?.nodes || []);
+    return walk('main', views.main?.nodes || [], [{ viewKey: 'main' }]);
   }, [views, subsMeta]);
 
   const matches = (n) => {
@@ -296,9 +298,9 @@ function ProjectOutline({ doc, views, subsMeta, activeView, onLocate, onOpenView
           onClick={() => {
             if (isSub) {
               toggleSub(item.subId);
-              onOpenView(subViewKey(item.subId));
+              onOpenView(subViewKey(item.subId), item.path);
             } else {
-              onLocate(item.viewKey, node.id);
+              onLocate(item.viewKey, node.id, item.path);
             }
           }}
           title={

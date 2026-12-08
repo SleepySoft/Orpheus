@@ -59,6 +59,7 @@ import ParamBrowser from './ParamBrowser';
 import Palette from './Palette';
 import SourceComponentDialog from './SourceComponentDialog';
 import ProjectTree from './ProjectTree';
+import { resolveViewPath } from './viewHierarchy';
 import SubPortsPanel from './SubPortsPanel';
 import ProjectSettings from './ProjectSettings';
 import LessonPanel from './LessonPanel';
@@ -152,6 +153,7 @@ function Editor() {
   const [subsMeta, setSubsMeta] = useState([]);
   const [openTabs, setOpenTabs] = useState(['main']);
   const [activeView, setActiveView] = useState('main');
+  const [viewPaths, setViewPaths] = useState({});
   const [selectedId, setSelectedId] = useState(null);
   const [edgeInspection, setEdgeInspection] = useState(null);
   const [selectedIds, setSelectedIds] = useState([]);
@@ -257,6 +259,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     [fullCatalog]
   );
   const view = views[activeView] || EMPTY_VIEW;
+  const viewPath = useMemo(
+    () => resolveViewPath(views, activeView, viewPaths[activeView]), [views, activeView, viewPaths]
+  );
   const flowMode = doc?.flow_mode || 'dataflow';
   const nodesInitialized = useNodesInitialized();
   const initializedViewRef = useRef('');
@@ -334,6 +339,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     setSubsMeta(sm);
     setOpenTabs((tabs) => preserveView ? tabs.filter((key) => v[key]) : ['main']);
     setActiveView((key) => preserveView && v[key] ? key : 'main');
+    if (!preserveView) setViewPaths({});
     setSelectedId(null);
     setSelectedIds([]);
     setDirty(false);
@@ -1172,30 +1178,34 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
     [views, current, catalogById, canEditRef]
   );
 
+  const activateView = useCallback((viewKey, path) => {
+    if (path) setViewPaths((previous) => ({ ...previous, [viewKey]: path }));
+    setOpenTabs((tabs) => tabs.includes(viewKey) ? tabs : [...tabs, viewKey]);
+    setActiveView(viewKey);
+    setSelectedId(null);
+    setSelectedIds([]);
+  }, []);
+
   const onLocateParam = useCallback(
     (viewKey, nodeId) => {
-      setActiveView(viewKey);
+      activateView(viewKey);
       setSelectedId(nodeId);
       setShowParams(false);
     },
-    []
+    [activateView]
   );
 
   /** 工程树定位：切到节点所在视图并选中该节点。 */
-  const onLocateNode = useCallback((viewKey, nodeId) => {
+  const onLocateNode = useCallback((viewKey, nodeId, path) => {
     updateView(viewKey, (currentView) => ({
       ...currentView,
       nodes: currentView.nodes.map((node) => ({ ...node, selected: node.id === nodeId })),
     }));
-    setOpenTabs((tabs) => tabs.includes(viewKey) ? tabs : [...tabs, viewKey]);
-    setActiveView(viewKey);
+    activateView(viewKey, path);
     setSelectedId(nodeId);
     setSelectedIds([nodeId]);
     setRightOpen(true);
-  }, [updateView]);
-
-  /** 工程树导航：打开指定视图（主图或子组件画布）。 */
-  const onOpenView = useCallback((viewKey) => setActiveView(viewKey), []);
+  }, [activateView, updateView]);
 
   /** 左侧栏拖拽调宽：mousedown 后跟随鼠标移动，clamp 160..480，宽度持久化。 */
   useEffect(() => {
@@ -1335,21 +1345,19 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
 
   const onNodeDoubleClick = useCallback(
     (_, node) => {
-      if (!isSubRef(node.data.component)) return;
       const key = node.data.component;
-      setOpenTabs((tabs) => (tabs.includes(key) ? tabs : [...tabs, key]));
-      setActiveView(key);
-      setSelectedId(null);
+      if (!isSubRef(key) || !views[key]) return;
+      activateView(key, [...viewPath, { viewKey: key, nodeId: node.id }]);
     },
-    []
+    [activateView, viewPath, views]
   );
 
   const closeTab = useCallback(
     (key) => {
       setOpenTabs((tabs) => tabs.filter((t) => t !== key));
-      if (activeView === key) setActiveView('main');
+      if (activeView === key) activateView('main');
     },
-    [activeView]
+    [activeView, activateView]
   );
 
   // ---------------------------------------------------------- subcomponents
@@ -1473,13 +1481,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       },
       [subViewKey(subId)]: { nodes: internalNodes, edges: internalEdges },
     }));
-    setOpenTabs((tabs) => [...tabs, subViewKey(subId)]);
-    setActiveView(subViewKey(subId));
-    setSelectedIds([]);
-    setSelectedId(null);
+    activateView(subViewKey(subId), [...viewPath, { viewKey: subViewKey(subId), nodeId: instanceId }]);
     setDirty(true);
     setStatus(`已包装为子组件 ${subId}（${ports.length} 个端口）`);
-  }, [selectedIds, view, activeView, promptSubId]);
+  }, [selectedIds, view, activeView, promptSubId, activateView, viewPath]);
 
   const deleteSub = useCallback(
     (subComponentId) => {
@@ -2480,10 +2485,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
           <div
             key={key}
             className={`tab ${activeView === key ? 'active' : ''}`}
-            onClick={() => {
-              setActiveView(key);
-              setSelectedId(null);
-            }}
+            onClick={() => activateView(key)}
           >
             {key === 'main' ? '主图' : `📦 ${subsMeta.find((s) => subViewKey(s.id) === key)?.name || key}`}
             {key !== 'main' && (
@@ -2500,6 +2502,27 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
           </div>
         ))}
       </div>
+      {current && (
+        <nav className="view-hierarchy" aria-label="画布层级">
+          <ol>
+            {viewPath.map(({ viewKey, nodeId }, index) => {
+              const node = views[viewPath[index - 1]?.viewKey]?.nodes.find((item) => item.id === nodeId);
+              const label = viewKey === 'main' ? '主图'
+                : node?.data.label || nodeId || subsMeta.find((sub) => subViewKey(sub.id) === viewKey)?.name || viewKey;
+              return (
+                <li key={index}>
+                  {index > 0 && <span className="view-hierarchy-separator" aria-hidden="true">›</span>}
+                  {index === viewPath.length - 1
+                    ? <span aria-current="location">{label}</span>
+                    : <button type="button" onClick={() => activateView(viewKey, viewPath.slice(0, index + 1))}>
+                        {label}
+                      </button>}
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
+      )}
       <div className="main">
         <button
           className="side-toggle side-toggle-left"
@@ -2563,7 +2586,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
                 subsMeta={subsMeta}
                 activeView={activeView}
                 onLocate={onLocateNode}
-                onOpenView={onOpenView}
+                onOpenView={activateView}
               />
             )}
             {leftTab === 'notes' && (

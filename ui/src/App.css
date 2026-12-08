@@ -463,6 +463,53 @@
   color: #e03131;
 }
 
+.view-hierarchy {
+  flex-shrink: 0;
+  overflow-x: auto;
+  background: #fff;
+  border-bottom: 1px solid #dee2e6;
+}
+
+.view-hierarchy ol {
+  display: flex;
+  width: max-content;
+  margin: 0;
+  padding: 3px 12px;
+  list-style: none;
+  font-size: 13px;
+}
+
+.view-hierarchy li {
+  display: flex;
+  align-items: center;
+}
+
+.view-hierarchy button,
+.view-hierarchy [aria-current] {
+  padding: 3px 8px;
+}
+
+.view-hierarchy button {
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #1864ab;
+  font: inherit;
+  cursor: pointer;
+}
+
+.view-hierarchy button:hover {
+  background: #e7f5ff;
+}
+
+.view-hierarchy-separator {
+  color: #6c757d;
+}
+
+.view-hierarchy [aria-current] {
+  font-weight: 600;
+}
+
 /* ---------------------------------------------------------- right bar */
 
 .rightbar {
