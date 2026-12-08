@@ -48,6 +48,32 @@ def test_discover_cloned_repositories_and_nested_projects(tmp_path):
                 if item["name"] == rec.name)["open"]
 
 
+def test_noproj_hides_subtree_from_browser_only(tmp_path):
+    workspace = tmp_path / "workspace"
+    names = ["repo", "repo/private", "repo/private/nested", "repo/public"]
+    for name in names:
+        write_project(workspace / name)
+    # 同名目录不是标记文件。
+    (workspace / "repo/public/.noproj").mkdir()
+    marker = workspace / "repo/private/.noproj"
+    with TestClient(create_app(tmp_path)) as client:
+        def browse():
+            response = client.get("/api/projects")
+            assert response.status_code == 200
+            return [item["name"] for item in response.json()]
+
+        assert browse() == names
+        assert client.get(project_url("repo/private/nested")).status_code == 200
+        marker.touch()
+        assert browse() == ["repo", "repo/public"]
+        assert client.get(project_url("repo/private/nested")).status_code == 200
+        response = client.delete(project_url("repo/private"))
+        assert response.status_code == 400
+        assert "子工程" in response.json()["detail"]
+        marker.unlink()
+        assert browse() == names
+
+
 @pytest.mark.parametrize("name", [
     "", ".", "..", "../outside", "/absolute", "a//b", "a/../b", "a/./b",
     "C:/outside", "a\\b", "a/", "a:other", "a?", "a.", "a /b", "CON", "a/NUL.txt",

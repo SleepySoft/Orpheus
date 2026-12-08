@@ -142,13 +142,16 @@ class ProjectManager:
             raise ProjectValidationError(f"工程文件不可为符号链接：{name}")
         return path
 
-    def project_paths(self) -> list[Path]:
-        """递归发现工程；不跟随链接，不扫描版本库元数据和依赖缓存。"""
+    def project_paths(self, *, for_browsing: bool = False) -> list[Path]:
+        """递归发现工程；仅浏览时遵循 .noproj，删除保护仍检查隐藏工程。"""
         def scan_error(error: OSError) -> None:
             raise ProjectValidationError(f"扫描 workspace 失败：{error}") from error
 
         paths = []
         for directory, children, files in os.walk(self.workspace, onerror=scan_error):
+            if for_browsing and ".noproj" in files:
+                children.clear()
+                continue
             parent = Path(directory)
             children[:] = sorted(
                 child for child in children
@@ -168,7 +171,7 @@ class ProjectManager:
     def list_projects(self) -> list[dict[str, Any]]:
         """List projects on disk, merged with in-memory dirty state."""
         result: list[dict[str, Any]] = []
-        for yaml_path in self.project_paths():
+        for yaml_path in self.project_paths(for_browsing=True):
             name = yaml_path.parent.relative_to(self.workspace).as_posix()
             metadata: dict[str, Any] = {}
             error = None
