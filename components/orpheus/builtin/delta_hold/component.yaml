@@ -15,6 +15,7 @@ description: >-
   输入为f32，输出为i32，禁止隐式类型转换及内存重叠；NULL输出仍推进状态。
 interfaces:
   in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:batches", process: true}
+  tick: {direction: input, type: trigger, process: true}
   out: {direction: output, type: bulk, sample_format: i32, channels: "param:channels", block_size: "param:batches", drive_port_no: 1}
   channels: {name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
   batches: {name: 顺序批次数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}

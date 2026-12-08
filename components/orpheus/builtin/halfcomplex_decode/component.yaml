@@ -20,6 +20,7 @@ input_alternatives: [[in, spectrum]]
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", process: true}
   spectrum: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", layout: halfcomplex, frame_size: "param:fft_size", process: true}
+  run: {direction: input, type: trigger, process: true}
   out: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:bins*2*param:batches", drive_port_no: 1}
   tick: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
   channels: {name: 通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}

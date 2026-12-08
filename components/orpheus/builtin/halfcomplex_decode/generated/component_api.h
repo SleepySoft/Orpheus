@@ -45,15 +45,27 @@ typedef struct orpheus_builtin_halfcomplex_decode_OutputI16 {
     bool active;
 } orpheus_builtin_halfcomplex_decode_OutputI16;
 
+typedef struct orpheus_builtin_halfcomplex_decode_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_halfcomplex_decode_InputTrigger;
+typedef struct orpheus_builtin_halfcomplex_decode_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_halfcomplex_decode_OutputTrigger;
+
 enum {
     ORPHEUS_BUILTIN_HALFCOMPLEX_DECODE_INPUT_IN = 0,
     ORPHEUS_BUILTIN_HALFCOMPLEX_DECODE_INPUT_SPECTRUM = 1,
+    ORPHEUS_BUILTIN_HALFCOMPLEX_DECODE_INPUT_RUN = 2,
 };
 #define ORPHEUS_BUILTIN_HALFCOMPLEX_DECODE_DRIVE_OUT UINT32_C(1)
 #define ORPHEUS_BUILTIN_HALFCOMPLEX_DECODE_DRIVE_TICK UINT32_C(2)
 typedef struct orpheus_builtin_halfcomplex_decode_IO {
     orpheus_builtin_halfcomplex_decode_InputF32 in;
     orpheus_builtin_halfcomplex_decode_InputF32 spectrum;
+    orpheus_builtin_halfcomplex_decode_InputTrigger run;
     orpheus_builtin_halfcomplex_decode_OutputF32 out;
     orpheus_builtin_halfcomplex_decode_OutputI32 tick;
 } orpheus_builtin_halfcomplex_decode_IO;

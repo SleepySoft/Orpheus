@@ -45,14 +45,26 @@ typedef struct orpheus_builtin_bulk_subtract_OutputI16 {
     bool active;
 } orpheus_builtin_bulk_subtract_OutputI16;
 
+typedef struct orpheus_builtin_bulk_subtract_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_bulk_subtract_InputTrigger;
+typedef struct orpheus_builtin_bulk_subtract_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_bulk_subtract_OutputTrigger;
+
 enum {
     ORPHEUS_BUILTIN_BULK_SUBTRACT_INPUT_A = 0,
     ORPHEUS_BUILTIN_BULK_SUBTRACT_INPUT_B = 1,
+    ORPHEUS_BUILTIN_BULK_SUBTRACT_INPUT_TICK = 2,
 };
 #define ORPHEUS_BUILTIN_BULK_SUBTRACT_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_bulk_subtract_IO {
     orpheus_builtin_bulk_subtract_InputF32 a;
     orpheus_builtin_bulk_subtract_InputF32 b;
+    orpheus_builtin_bulk_subtract_InputTrigger tick;
     orpheus_builtin_bulk_subtract_OutputF32 out;
 } orpheus_builtin_bulk_subtract_IO;
 

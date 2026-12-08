@@ -45,13 +45,25 @@ typedef struct orpheus_builtin_complex_power_OutputI16 {
     bool active;
 } orpheus_builtin_complex_power_OutputI16;
 
+typedef struct orpheus_builtin_complex_power_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_complex_power_InputTrigger;
+typedef struct orpheus_builtin_complex_power_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_complex_power_OutputTrigger;
+
 enum {
     ORPHEUS_BUILTIN_COMPLEX_POWER_INPUT_IN = 0,
+    ORPHEUS_BUILTIN_COMPLEX_POWER_INPUT_TICK = 1,
 };
 #define ORPHEUS_BUILTIN_COMPLEX_POWER_DRIVE_POWER UINT32_C(1)
 #define ORPHEUS_BUILTIN_COMPLEX_POWER_DRIVE_ENERGY UINT32_C(2)
 typedef struct orpheus_builtin_complex_power_IO {
     orpheus_builtin_complex_power_InputF32 in;
+    orpheus_builtin_complex_power_InputTrigger tick;
     orpheus_builtin_complex_power_OutputF32 power;
     orpheus_builtin_complex_power_OutputF32 energy;
 } orpheus_builtin_complex_power_IO;

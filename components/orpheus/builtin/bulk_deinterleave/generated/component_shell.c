@@ -4,6 +4,7 @@
 
 static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param=NULL},
 };
 
@@ -14,7 +15,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.bulk_deinterleave", .version="1.1.0", .abi_version=7,
-    .ports=ports, .port_count=2,
+    .ports=ports, .port_count=3,
     .params=params, .param_count=2,
     .state_size=sizeof(orpheus_builtin_bulk_deinterleave_State), .alignment=_Alignof(orpheus_builtin_bulk_deinterleave_State),
     .scratch_size=0, .latency_samples=0,
@@ -159,6 +160,7 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     if (!s || !s->_orpheus_alive || !ctx) return ORPHEUS_ERR_INVALID_ARG;
     uint32_t _orpheus_input_count=0, _orpheus_output_count=0;
     _orpheus_input_count+=1;
+    _orpheus_input_count+=1;
     int64_t _orpheus_count_out=s->channels;
     if (_orpheus_count_out < 1 || _orpheus_count_out > 128)
         return ORPHEUS_ERR_INVALID_ARG;
@@ -182,6 +184,12 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     io.in.samples=io.in.buffer ? (const float*)io.in.buffer->data : NULL;
     if (io.in.buffer && io.in.buffer->frame_count != (uint32_t)_orpheus_payload_in)
         return ORPHEUS_ERR_INVALID_ARG;
+    _orpheus_input_slot+=1;
+    io.tick.input_index=_orpheus_input_slot;
+    if (ctx->inputs && ctx->input_count>(_orpheus_input_slot) && ctx->inputs[_orpheus_input_slot])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.delivery=ctx->trigger_input==(_orpheus_input_slot) ? ctx->delivery : NULL;
+    if (io.tick.delivery && io.tick.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
     _orpheus_input_slot+=1;
     uint32_t _orpheus_output_slot=0;
     double _orpheus_payload_out=(double)(s->elements);

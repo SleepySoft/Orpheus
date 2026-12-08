@@ -17,6 +17,7 @@ description: >-
   输入/输出及输出间禁止重叠；仅prepare分配历史，process不分配。
 interfaces:
   in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:bins*param:batches", process: true}
+  tick: {direction: input, type: trigger, process: true}
   fast: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:bins*param:batches", drive_port_no: 1}
   slow: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:bins*param:batches", drive_port_no: 2}
   channels: {name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}

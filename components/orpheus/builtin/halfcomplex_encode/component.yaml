@@ -19,6 +19,7 @@ algorithm:
   lifecycle: [validate]
 interfaces:
   in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:bins*2*param:batches", process: true}
+  tick: {direction: input, type: trigger, process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", drive_port_no: 1}
   spectrum: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", layout: halfcomplex, frame_size: "param:fft_size", drive_port_no: 2}
   channels: {name: 通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}

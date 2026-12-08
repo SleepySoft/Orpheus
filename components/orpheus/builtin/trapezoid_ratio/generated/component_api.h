@@ -45,14 +45,26 @@ typedef struct orpheus_builtin_trapezoid_ratio_OutputI16 {
     bool active;
 } orpheus_builtin_trapezoid_ratio_OutputI16;
 
+typedef struct orpheus_builtin_trapezoid_ratio_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_trapezoid_ratio_InputTrigger;
+typedef struct orpheus_builtin_trapezoid_ratio_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_trapezoid_ratio_OutputTrigger;
+
 enum {
     ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_NUMERATOR = 0,
     ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_DENOMINATOR = 1,
+    ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_TICK = 2,
 };
 #define ORPHEUS_BUILTIN_TRAPEZOID_RATIO_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_trapezoid_ratio_IO {
     orpheus_builtin_trapezoid_ratio_InputF32 numerator;
     orpheus_builtin_trapezoid_ratio_InputF32 denominator;
+    orpheus_builtin_trapezoid_ratio_InputTrigger tick;
     orpheus_builtin_trapezoid_ratio_OutputF32 out;
 } orpheus_builtin_trapezoid_ratio_IO;
 

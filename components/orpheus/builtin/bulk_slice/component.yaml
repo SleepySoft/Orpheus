@@ -12,6 +12,7 @@ algorithm:
   lifecycle: [validate]
 interfaces:
   in: {direction: input, type: bulk, sample_format: f32, channels: "param:input_channels", block_size: "param:input_elements", process: true}
+  tick: {direction: input, type: trigger, process: true}
   out: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", drive_port_no: 1, drive_divide: 1}
   input_channels: {name: 输入通道数, type: int, default: 1, range: [1, 128], update_policy: restart_required, affects_signature: true, readback: true}
   input_elements: {name: 输入每通道元素数, type: int, default: 129, range: [1, 65536], update_policy: restart_required, affects_signature: true, readback: true}

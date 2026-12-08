@@ -45,13 +45,25 @@ typedef struct orpheus_builtin_dual_trapezoid_smooth_OutputI16 {
     bool active;
 } orpheus_builtin_dual_trapezoid_smooth_OutputI16;
 
+typedef struct orpheus_builtin_dual_trapezoid_smooth_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_dual_trapezoid_smooth_InputTrigger;
+typedef struct orpheus_builtin_dual_trapezoid_smooth_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_dual_trapezoid_smooth_OutputTrigger;
+
 enum {
     ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_INPUT_IN = 0,
+    ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_INPUT_TICK = 1,
 };
 #define ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_DRIVE_FAST UINT32_C(1)
 #define ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_DRIVE_SLOW UINT32_C(2)
 typedef struct orpheus_builtin_dual_trapezoid_smooth_IO {
     orpheus_builtin_dual_trapezoid_smooth_InputF32 in;
+    orpheus_builtin_dual_trapezoid_smooth_InputTrigger tick;
     orpheus_builtin_dual_trapezoid_smooth_OutputF32 fast;
     orpheus_builtin_dual_trapezoid_smooth_OutputF32 slow;
 } orpheus_builtin_dual_trapezoid_smooth_IO;

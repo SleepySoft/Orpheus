@@ -5,6 +5,7 @@
 static const OrpheusPort ports[] = {
     {.id="numerator", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=((double)(0) * (double)(0)), .is_variable=true, .channels_param="channels"},
     {.id="denominator", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=((double)(0) * (double)(0)), .is_variable=true, .channels_param="channels"},
+    {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=((double)(0) * (double)(0)), .is_variable=true, .channels_param="channels"},
 };
 
@@ -19,7 +20,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.trapezoid_ratio", .version="1.2.0", .abi_version=7,
-    .ports=ports, .port_count=3,
+    .ports=ports, .port_count=4,
     .params=params, .param_count=6,
     .state_size=sizeof(orpheus_builtin_trapezoid_ratio_State), .alignment=_Alignof(orpheus_builtin_trapezoid_ratio_State),
     .scratch_size=0, .latency_samples=0,
@@ -255,6 +256,11 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     io.denominator.samples=io.denominator.buffer ? (const float*)io.denominator.buffer->data : NULL;
     if (io.denominator.buffer && io.denominator.buffer->frame_count != (uint32_t)_orpheus_payload_denominator)
         return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.input_index=2;
+    if (ctx->inputs && ctx->input_count>(2) && ctx->inputs[2])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.delivery=ctx->trigger_input==(2) ? ctx->delivery : NULL;
+    if (io.tick.delivery && io.tick.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
     if (s->bins < 1 || s->bins > 65536) return ORPHEUS_ERR_INVALID_ARG;
     if (s->batches < 1 || s->batches > 64) return ORPHEUS_ERR_INVALID_ARG;
     double _orpheus_payload_out=(double)(((double)(s->bins) * (double)(s->batches)));

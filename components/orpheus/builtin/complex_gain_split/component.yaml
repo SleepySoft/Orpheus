@@ -19,5 +19,6 @@ interfaces:
   reverb: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements*2", drive_port_no: 2}
   channels: {name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
   elements: {name: 每通道复数点数, type: int, default: 129, range: [1, 65536], update_policy: restart_required, affects_signature: true}
+  tick: {direction: input, type: trigger, process: true}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

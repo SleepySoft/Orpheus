@@ -7,6 +7,7 @@ static const OrpheusPort ports[] = {
     {.id="gain", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="impulse", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=((double)(0) * (double)(2)), .is_variable=true, .channels_param="channels"},
     {.id="reverb", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=((double)(0) * (double)(2)), .is_variable=true, .channels_param="channels"},
+    {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -16,7 +17,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.complex_gain_split", .version="1.1.0", .abi_version=7,
-    .ports=ports, .port_count=4,
+    .ports=ports, .port_count=5,
     .params=params, .param_count=2,
     .state_size=sizeof(orpheus_builtin_complex_gain_split_State), .alignment=_Alignof(orpheus_builtin_complex_gain_split_State),
     .scratch_size=0, .latency_samples=0,
@@ -184,6 +185,11 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     io.gain.samples=io.gain.buffer ? (const float*)io.gain.buffer->data : NULL;
     if (io.gain.buffer && io.gain.buffer->frame_count != (uint32_t)_orpheus_payload_gain)
         return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.input_index=2;
+    if (ctx->inputs && ctx->input_count>(2) && ctx->inputs[2])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.delivery=ctx->trigger_input==(2) ? ctx->delivery : NULL;
+    if (io.tick.delivery && io.tick.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
     if (s->elements < 1 || s->elements > 65536) return ORPHEUS_ERR_INVALID_ARG;
     double _orpheus_payload_impulse=(double)(((double)(s->elements) * (double)(2)));
     if (!isfinite(_orpheus_payload_impulse) || _orpheus_payload_impulse < 1

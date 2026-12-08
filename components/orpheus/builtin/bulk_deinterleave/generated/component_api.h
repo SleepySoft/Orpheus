@@ -45,9 +45,20 @@ typedef struct orpheus_builtin_bulk_deinterleave_OutputI16 {
     bool active;
 } orpheus_builtin_bulk_deinterleave_OutputI16;
 
+typedef struct orpheus_builtin_bulk_deinterleave_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_bulk_deinterleave_InputTrigger;
+typedef struct orpheus_builtin_bulk_deinterleave_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_bulk_deinterleave_OutputTrigger;
+
 #define ORPHEUS_BUILTIN_BULK_DEINTERLEAVE_DRIVE_OUT_BASE UINT32_C(1)
 typedef struct orpheus_builtin_bulk_deinterleave_IO {
     orpheus_builtin_bulk_deinterleave_InputF32 in;
+    orpheus_builtin_bulk_deinterleave_InputTrigger tick;
     orpheus_builtin_bulk_deinterleave_OutputF32 out[128];
     uint32_t out_count;
 } orpheus_builtin_bulk_deinterleave_IO;

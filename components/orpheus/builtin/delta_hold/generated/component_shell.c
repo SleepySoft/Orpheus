@@ -4,6 +4,7 @@
 
 static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_I32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
 };
 
@@ -16,7 +17,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.delta_hold", .version="1.1.0", .abi_version=7,
-    .ports=ports, .port_count=2,
+    .ports=ports, .port_count=3,
     .params=params, .param_count=4,
     .state_size=sizeof(orpheus_builtin_delta_hold_State), .alignment=_Alignof(orpheus_builtin_delta_hold_State),
     .scratch_size=0, .latency_samples=0,
@@ -203,6 +204,11 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     io.in.samples=io.in.buffer ? (const float*)io.in.buffer->data : NULL;
     if (io.in.buffer && io.in.buffer->frame_count != (uint32_t)_orpheus_payload_in)
         return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.input_index=1;
+    if (ctx->inputs && ctx->input_count>(1) && ctx->inputs[1])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.delivery=ctx->trigger_input==(1) ? ctx->delivery : NULL;
+    if (io.tick.delivery && io.tick.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
     double _orpheus_payload_out=(double)(s->batches);
     if (!isfinite(_orpheus_payload_out) || _orpheus_payload_out < 1
             || _orpheus_payload_out > UINT32_MAX || _orpheus_payload_out != (uint32_t)_orpheus_payload_out)

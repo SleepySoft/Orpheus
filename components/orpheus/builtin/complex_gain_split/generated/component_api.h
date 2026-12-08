@@ -45,9 +45,20 @@ typedef struct orpheus_builtin_complex_gain_split_OutputI16 {
     bool active;
 } orpheus_builtin_complex_gain_split_OutputI16;
 
+typedef struct orpheus_builtin_complex_gain_split_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_complex_gain_split_InputTrigger;
+typedef struct orpheus_builtin_complex_gain_split_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_complex_gain_split_OutputTrigger;
+
 enum {
     ORPHEUS_BUILTIN_COMPLEX_GAIN_SPLIT_INPUT_IN = 0,
     ORPHEUS_BUILTIN_COMPLEX_GAIN_SPLIT_INPUT_GAIN = 1,
+    ORPHEUS_BUILTIN_COMPLEX_GAIN_SPLIT_INPUT_TICK = 2,
 };
 #define ORPHEUS_BUILTIN_COMPLEX_GAIN_SPLIT_DRIVE_IMPULSE UINT32_C(1)
 #define ORPHEUS_BUILTIN_COMPLEX_GAIN_SPLIT_DRIVE_REVERB UINT32_C(2)
@@ -56,6 +67,7 @@ typedef struct orpheus_builtin_complex_gain_split_IO {
     orpheus_builtin_complex_gain_split_InputF32 gain;
     orpheus_builtin_complex_gain_split_OutputF32 impulse;
     orpheus_builtin_complex_gain_split_OutputF32 reverb;
+    orpheus_builtin_complex_gain_split_InputTrigger tick;
 } orpheus_builtin_complex_gain_split_IO;
 
 static inline int orpheus_builtin_complex_gain_split_emit_impulse(const OrpheusProcessContext* ctx,

@@ -5,6 +5,7 @@
 static const OrpheusPort ports[] = {
     {.id="a", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="b", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
 };
 
@@ -15,7 +16,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.bulk_subtract", .version="1.1.0", .abi_version=7,
-    .ports=ports, .port_count=3,
+    .ports=ports, .port_count=4,
     .params=params, .param_count=2,
     .state_size=sizeof(orpheus_builtin_bulk_subtract_State), .alignment=_Alignof(orpheus_builtin_bulk_subtract_State),
     .scratch_size=0, .latency_samples=0,
@@ -182,6 +183,11 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     io.b.samples=io.b.buffer ? (const float*)io.b.buffer->data : NULL;
     if (io.b.buffer && io.b.buffer->frame_count != (uint32_t)_orpheus_payload_b)
         return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.input_index=2;
+    if (ctx->inputs && ctx->input_count>(2) && ctx->inputs[2])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.tick.delivery=ctx->trigger_input==(2) ? ctx->delivery : NULL;
+    if (io.tick.delivery && io.tick.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
     double _orpheus_payload_out=(double)(s->elements);
     if (!isfinite(_orpheus_payload_out) || _orpheus_payload_out < 1
             || _orpheus_payload_out > UINT32_MAX || _orpheus_payload_out != (uint32_t)_orpheus_payload_out)

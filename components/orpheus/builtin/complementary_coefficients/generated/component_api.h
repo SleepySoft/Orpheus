@@ -45,12 +45,24 @@ typedef struct orpheus_builtin_complementary_coefficients_OutputI16 {
     bool active;
 } orpheus_builtin_complementary_coefficients_OutputI16;
 
+typedef struct orpheus_builtin_complementary_coefficients_InputTrigger {
+    const OrpheusDelivery* delivery;
+    uint32_t input_index;
+} orpheus_builtin_complementary_coefficients_InputTrigger;
+typedef struct orpheus_builtin_complementary_coefficients_OutputTrigger {
+    OrpheusDelivery delivery;
+    uint32_t drive_port_no;
+    bool active;
+} orpheus_builtin_complementary_coefficients_OutputTrigger;
+
 enum {
     ORPHEUS_BUILTIN_COMPLEMENTARY_COEFFICIENTS_INPUT_IN = 0,
+    ORPHEUS_BUILTIN_COMPLEMENTARY_COEFFICIENTS_INPUT_TICK = 1,
 };
 #define ORPHEUS_BUILTIN_COMPLEMENTARY_COEFFICIENTS_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_complementary_coefficients_IO {
     orpheus_builtin_complementary_coefficients_InputF32 in;
+    orpheus_builtin_complementary_coefficients_InputTrigger tick;
     orpheus_builtin_complementary_coefficients_OutputF32 out;
 } orpheus_builtin_complementary_coefficients_IO;
 
