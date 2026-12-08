@@ -96,6 +96,7 @@ cd ui; npm start                      # 前端热更新（:3000，代理到 :800
 4. **组件入口符号**：组件 .c 的 ABI 入口必须用 `ORPHEUS_ENTRY_NAME` 宏包裹（缺省 `orpheus_get_interface`），否则静态链接多组件符号冲突崩溃。新组件照抄现有组件写法。
 5. **设备回调周期 ≠ 图块长**：rt_host 回调里必须按 block_size 分块处理（参考 `rt_host.cpp`），设备周期请求下限 10ms。
 6. **编码中文注释**：所有新代码注释/字符串按仓库惯例用中文。
+7. **固定选拍与同速重分块优先复用内置组件**：纯触发分频/跳拍用 `trigger_selector`；同一 Task 内按选定节拍把音频改为另一固定块长并交付，用 `audio_reblock`。已有组件能满足契约时不得另造实现、在算法内计数跳拍，或改变 Task 基础节拍迁就局部支路。例外须说明现有组件不能满足的具体契约，见[驱动入口与 Buffer 分离设计](docs/HOW/reference/drive-entry-buffer-design.md#选拍重分块音频供数与纯触发合成交付)。
 
 ## 典型工作流
 
