@@ -3,7 +3,7 @@ metadata:
   name: 纯驱动源（无音频）
   description: >-
     紫色胶囊是纯触发标记，不是普通音频节点，没有PCM端口。
-    100Hz源通过编号触发口驱动100Hz控制链和显式四分频器；参数数组独立交付。
+    100Hz源分别驱动每拍链、四分频支路和每四拍跳过首拍的支路；参数数组独立交付。
 flow_mode: task_sequence
 sample_rate: 48000
 block_size: 480
@@ -25,20 +25,32 @@ graph:
       params: {count: 2, initial_values: "3,4"}
       position: {x: 480, y: 430}
     - id: divide
-      component: orpheus.builtin.trigger_divider
+      component: orpheus.builtin.trigger_selector
       label: 显式四分频 / 25Hz
-      params: {factor: 4, phase: 3}
+      params: {pattern: "0001"}
       position: {x: 250, y: 430}
     - id: consumer
       component: orpheus.builtin.bulk_relay
       label: 慢速控制消费者
       params: {count: 2}
       position: {x: 850, y: 430}
+    - id: select
+      component: orpheus.builtin.trigger_selector
+      label: 每四拍放行第 2、3、4 拍
+      params: {pattern: "0111"}
+      position: {x: 250, y: 700}
+    - id: selected
+      component: orpheus.builtin.bulk_relay
+      label: 只在选中拍执行
+      params: {count: 2}
+      position: {x: 540, y: 700}
   connections: []
 drive_connections:
   - {from: "trigger:out", to: "fast:in"}
   - {from: "trigger:out", to: "divide:in"}
   - {from: "divide:out", to: "slow:in"}
   - {from: "divide:out", to: "consumer:in"}
+  - {from: "trigger:out", to: "select:in"}
+  - {from: "select:out", to: "selected:in"}
 control_connections:
   - {from: "slow:values", to: "consumer:values"}

@@ -64,7 +64,7 @@
 
 ```text
 wav_in.out ───────────────► resample.in
-wav_in.tick ─► trigger_divider（2倍、相位1）─► resample.tick
+wav_in.tick ─► 分频选拍器（01）─► resample.tick
 resample.out ─────────────► wav_out（24kHz）
 ```
 

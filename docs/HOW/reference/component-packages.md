@@ -351,7 +351,7 @@ device_in/out沿用宿主借用图端口缓冲的硬件数据面，不另建BULK
 
 task_source每次调用实际emit一次编号1的out，不分配PCM，0帧上下文仍是一拍。
 频率由宿主Task解释，组件不计时；Delivery透传时间线，不等待会合或去重。
-UI直接显示真实触发出口，同口扇出按保存顺序；实际分频使用trigger_divider，
+UI直接显示真实触发出口，同口扇出按保存顺序；实际分频使用 `trigger_selector` 或 `trigger_divider`，
 连接不再接受every/phase再分频，绘图drive_divide不影响执行。
 参考[纯任务驱动源](../../../components/orpheus/builtin/task_source/README.md)。
 
@@ -819,6 +819,12 @@ trigger_divider 是纯触发组件：每次实际收到 in 才推进一次计数
 factor/phase 均重建生效，必须满足 0<=phase<factor；reset 从相位0重新计数，
 下游失败不回滚已消费的触发。factor 可配置，未硬编码一个可能失真的
 drive_divide 绘图倍率。Task顺序示例使用本组件实现二分频。
+
+`trigger_selector`（分频选拍器）按实际收到的触发循环读取 1–64 位拍型，`1` 放行、`0` 跳过。
+例如 `pattern: "01"` 取第 2、4、6 拍，`pattern: "0111"` 取第 2、3、4、6、7、8 拍。
+全 `0` 可停用支路，空值和非 `0/1` 字符无效。拍型重建生效，复位从第一位开始。
+选中的拍同步发出纯触发，帧位置和 epoch 不被重新编号；多相位不代表均匀的输出频率。
+见[纯驱动源示例](../../../examples/trigger_source_demo.yaml)。
 
 wav_out 的 in 是处理入口，但它是终点，没有驱动出口，不隐式续调。
 prepare 为会话分配原有的 16M 个 float 缓存，process 只验证并复制，

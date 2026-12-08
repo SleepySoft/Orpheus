@@ -34,9 +34,9 @@ graph:
         x: 350
         y: 100
     - id: read_clock
-      component: orpheus.builtin.trigger_divider
+      component: orpheus.builtin.trigger_selector
       task: default
-      params: {factor: 2, phase: 1}
+      params: {pattern: "01"}
       position: {x: 350, y: 300}
     - id: wav_out
       component: orpheus.builtin.wav_out
