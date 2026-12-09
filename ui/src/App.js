@@ -46,6 +46,7 @@ import {
   driveSequenceTargets,
   removeFlowEdgesForNodes,
 } from './graphUtils';
+import { layoutCanvas } from './canvasLayout';
 import OrpheusNode from './OrpheusNode';
 import AudioEdge, { audioEdgeError } from './AudioEdge';
 import ControlEdge from './ControlEdge';
@@ -216,7 +217,7 @@ function Editor() {
   const [rt, setRt] = useState({ running: false, logs: [], probes: {} });
   const [logCollapsed, setLogCollapsed] = useState(false);
   const [logHeight, setLogHeight] = useState(180);
-const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
+const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReactFlow();
 
   // drag the log panel header vertically to resize it
   const onLogDragStart = useCallback(
@@ -672,6 +673,47 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
       .finally(() => { layoutPendingRef.current -= 1; });
   }, [current, activeView]);
 
+  const saveViewPositions = useCallback((moved) => {
+    const graph = activeView === 'main' ? doc?.graph
+      : doc?.subcomponents?.find((sub) => subViewKey(sub.id) === activeView)?.graph;
+    const existing = new Map(graph?.nodes.map((node) => [node.id, node.component]));
+    const positions = {};
+    for (const { id, position } of moved) {
+      const component = existing.get(id)
+        ?? (activeView === 'main' && doc?.bridges?.some((bridge) => bridge.id === id) ? '@bridge' : null);
+      if (component && position) {
+        positions[id] = { component, position: { x: Math.round(position.x), y: Math.round(position.y) } };
+      }
+    }
+    savePositions(positions);
+  }, [activeView, doc, savePositions]);
+
+  const autoLayout = useCallback(() => {
+    if (!current || loading || saving || externalChange || draggingRef.current || !nodesInitialized) return;
+    const measured = view.nodes.map((node) => getNode(node.id));
+    if (measured.some((node) => !node?.width || !node.height)) {
+      setStatus('节点尺寸尚未就绪，暂不能自动排布。');
+      return;
+    }
+    const sized = view.nodes.map((node, index) => ({
+      ...node, width: measured[index].width, height: measured[index].height,
+    }));
+    const { positions, bounds } = layoutCanvas(sized, view.edges);
+    const moved = view.nodes.flatMap(({ id, position }) => {
+      const next = positions.get(id);
+      return next.x === position.x && next.y === position.y ? [] : [{ id, position: next }];
+    });
+    if (moved.length) {
+      updateView(activeView, (v) => ({
+        ...v,
+        nodes: v.nodes.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position })),
+      }));
+      saveViewPositions(moved);
+    }
+    fitBounds(bounds, { padding: 0.12 });
+  }, [activeView, current, externalChange, fitBounds, getNode, loading, nodesInitialized, saveViewPositions,
+    saving, updateView, view]);
+
   const onNodesChange = useCallback(
     (changes) => {
       if (!canEditRef.current) changes = changes.filter((change) => ['select', 'dimensions', 'position'].includes(change.type));
@@ -702,24 +744,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         }
         return;
       }
-      const graph = activeView === 'main' ? doc?.graph
-        : doc?.subcomponents?.find((sub) => subViewKey(sub.id) === activeView)?.graph;
-      const positions = {};
-      for (const change of moved) {
-        const oldNode = graph?.nodes.find((node) => node.id === change.id);
-        const isBridge = activeView === 'main' && doc?.bridges?.some((bridge) => bridge.id === change.id);
+      saveViewPositions(moved.map((change) => {
         const position = change.position || dragPositionsRef.current.get(change.id);
         dragPositionsRef.current.delete(change.id);
-        if ((oldNode || isBridge) && position) {
-          positions[change.id] = {
-            component: oldNode?.component ?? '@bridge',
-            position: { x: Math.round(position.x), y: Math.round(position.y) },
-          };
-        }
-      }
-      savePositions(positions);
+        return { id: change.id, position };
+      }));
     },
-    [activeView, selectedId, updateView, canEditRef, doc, savePositions]
+    [activeView, selectedId, updateView, canEditRef, saveViewPositions]
   );
 
   /** 显式删除选中节点（多选/单选通用；连边一并清理）。 */
@@ -2318,6 +2349,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
         </fieldset>
         <span className="toolbar-sep" />
         <span className="tb-group">
+          <button onClick={autoLayout}
+            disabled={!current || !!loading || saving || externalChange || !nodesInitialized || view.nodes.length < 2}
+            title="只按依赖从左到右重排当前页，保存坐标，不改变接线或执行顺序">
+            自动排布
+          </button>
           <button onClick={doSave} disabled={!canEdit || !dirty || !current || saving || externalChange}>
             {saving ? '保存中…' : '保存'}
           </button>
@@ -2658,6 +2694,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter } = useReactFlow();
             deleteKeyCode={canEdit ? ['Delete', 'Backspace'] : null}
             selectionKeyCode="Control"
             multiSelectionKeyCode="Control"
+            minZoom={0.05}
             fitView
           >
             <Background />
