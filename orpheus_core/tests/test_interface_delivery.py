@@ -357,6 +357,37 @@ def test_real_component_demo_compiles():
                for node in project.graph.nodes.values())
 
 
+def test_unready_latest_marks_shared_fanout_empty_without_changing_capacity():
+    registry = Registry([ROOT / "components"])
+    registry.scan()
+    project = ProjectLoader(registry).load_document({
+        "version": "0.1.0", "sample_rate": 48000, "block_size": 32, "flow_mode": "task_sequence",
+        "drive_connections": [
+            {"from": "clock:out", "to": "constant:tick"},
+            {"from": "clock:out", "to": "memory:tick"},
+        ],
+        "graph": {
+            "nodes": [
+                {"id": "clock", "component": "orpheus.builtin.task_source"},
+                {"id": "constant", "component": "orpheus.builtin.bulk_constant"},
+                {"id": "memory", "component": "orpheus.builtin.scalar_memory"},
+                {"id": "direct", "component": "orpheus.builtin.bulk_sum", "params": {"elements": 1}},
+                {"id": "held", "component": "orpheus.builtin.bulk_sum", "params": {"elements": 1}},
+            ],
+            "connections": [
+                {"from": "constant:first", "to": "direct:in"},
+                {"from": "constant:first", "to": "memory:in"},
+                {"from": "memory:out", "to": "held:in"},
+            ],
+        },
+    }, ROOT / "examples" / "interface_delivery_demo.yaml")
+    plan = GraphCompiler(project.registry).compile(project)
+    assert {buf["to"]: (buf["frame_count"], buf.get("initially_empty", False))
+            for buf in plan.buffers.values()} == {
+        "direct:in": (1, True), "memory:in": (1, True), "held:in": (1, False),
+    }
+
+
 def test_unmarked_interfaces_do_not_infer_drives(delivery_backends):
     _, _, _, project, registry = delivery_backends
     local = registry.fork()

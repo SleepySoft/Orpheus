@@ -52,6 +52,7 @@ struct BufferConfig {
     std::string sample_format;
     uint32_t channels;
     uint32_t frame_count;
+    bool initially_empty = false;
     bool rate_bridge = false;  // 合流桥接 buffer：深度=合流量子，骨架按写游标滚动填充
     bool task_bridge = false;  // 跨 Task SPSC：生产任务写、消费任务触发前读取
     uint32_t producer_frames = 0;

@@ -170,6 +170,7 @@ Plan Plan::load_from_file(const std::string& path) {
         bc.sample_format = it.value().value("sample_format", "f32");
         bc.channels = it.value().value("channels", 2u);
         bc.frame_count = it.value().value("frame_count", p.block_size);
+        bc.initially_empty = it.value().value("initially_empty", false);
         bc.rate_bridge = it.value().value("rate_bridge", false);
         bc.task_bridge = it.value().value("task_bridge", false);
         bc.producer_frames = it.value().value("producer_frames", 0u);

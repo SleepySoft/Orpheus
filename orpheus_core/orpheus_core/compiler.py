@@ -1696,6 +1696,14 @@ class GraphCompiler:
 
 
         # 分配 buffer id：每个连接一个 buffer
+        # 同一生产端的普通扇出共享缓冲区，首次交付前须统一标记为空。
+        initially_empty_sources = {
+            str(conn.from_ref)
+            for conn in graph.connections
+            if project.flow_mode == "task_sequence"
+            and any(port["id"] == conn.to_ref.port_id and port.get("allow_unready")
+                    for port in expanded_ports[conn.to_ref.node_id])
+        }
         buffer_id = 0
         for conn in graph.connections:
             if resolved_ports[str(conn.from_ref)].type == "trigger":
@@ -1746,6 +1754,7 @@ class GraphCompiler:
                 "sample_format": from_port.sample_format,
                 "channels": from_port.channels,
                 "frame_count": frame_count,
+                **({"initially_empty": True} if str(conn.from_ref) in initially_empty_sources else {}),
                 **({"layout": from_port.layout} if from_port.layout is not None else {}),
                 **({"frame_size": from_port.frame_size} if from_port.frame_size is not None else {}),
                 **({"rate_bridge": True} if merging else {}),

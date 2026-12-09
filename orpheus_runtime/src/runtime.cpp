@@ -141,7 +141,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         }
         buf->channels = bc.channels;
         buf->frame_capacity = bc.frame_count;
-        buf->frame_count = bc.frame_count;
+        buf->frame_count = bc.initially_empty ? 0 : bc.frame_count;
         buf->interleaved = true;
         buffers_[bc.id] = std::move(buf);
     }

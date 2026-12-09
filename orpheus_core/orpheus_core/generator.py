@@ -1286,7 +1286,7 @@ class CodeGenerator:
             lines.append(f'    g_buffer_{s_buf}.format = {abi_format};')
             lines.append(f'    g_buffer_{s_buf}.channels = {buf["channels"]};')
             lines.append(f'    g_buffer_{s_buf}.frame_capacity = {buf["frame_count"]};')
-            lines.append(f'    g_buffer_{s_buf}.frame_count = {buf["frame_count"]};')
+            lines.append(f'    g_buffer_{s_buf}.frame_count = {0 if buf.get("initially_empty") else buf["frame_count"]};')
             lines.append(f'    g_buffer_{s_buf}.interleaved = 1;')
         # rate-bridge staging buffer 初始化
         for src, info in bridge_srcs.items():
