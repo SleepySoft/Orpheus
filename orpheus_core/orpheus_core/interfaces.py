@@ -149,14 +149,15 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
                 instance = Node(id=definition.id, component=definition.id,
                                 params={p.id: p.default for p in definition.public_parameters})
                 for port in definition.ports:
-                    if (port.direction != "input" or port.signature.get("type") not in (None, "audio")
+                    if (port.direction != "input" or port.signature.get("type") not in (None, "audio", "bulk")
                             or port.maps_to.split(":", 1)[0] not in group):
                         continue
                     endpoint = bindings.get(port.maps_to, port.maps_to)
                     if endpoint in connected:
                         continue
                     leaf = flat.graph.nodes[endpoint.split(":", 1)[0]]
-                    for field in ("block_size", "sample_rate"):
+                    fields = ("sample_rate",) if port.signature.get("type") == "bulk" else ("block_size", "sample_rate")
+                    for field in fields:
                         if field not in port.signature:
                             continue
                         value = _resolve_value(port.signature[field], instance, tasks[leaf.task], exact=True)

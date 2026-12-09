@@ -97,6 +97,30 @@ def test_definition_view_uses_declared_audio_boundary_through_nested_alias(regis
         }
 
 
+def test_definition_view_uses_declared_bulk_rate_through_nested_alias(registry):
+    signature = {"type": "bulk", "layout": "halfcomplex", "frame_size": 256,
+                 "block_size": 256, "sample_rate": 3000}
+    inner = Subcomponent(
+        id="inner",
+        ports=[SubPort("spectrum", "input", "decode:spectrum", signature=signature.copy()),
+               SubPort("out", "output", "decode:out")],
+        graph=Graph(nodes={"decode": Node("decode", "orpheus.builtin.halfcomplex_decode")}),
+    )
+    outer = Subcomponent(
+        id="outer",
+        ports=[SubPort("spectrum", "input", "child:spectrum", signature=signature.copy())],
+        graph=Graph(nodes={"child": Node("child", "inner")}),
+    )
+    project = Project(sample_rate=48000, subcomponents=[inner, outer])
+
+    result = preview_interfaces(project, registry, "sub:outer")
+
+    assert not result["diagnostics"]
+    assert [(p["id"], p["sample_rate"]) for p in result["nodes"]["child"]["ports"]] == [
+        ("spectrum", 3000), ("out", 3000),
+    ]
+
+
 def test_atomic_defaults_and_task_context_without_a_clock(registry):
     project = Project(tasks={"default": Task("default", block_size=48, sample_rate=44100)},
                       graph=Graph(nodes={"gain": Node("gain", "orpheus.builtin.gain")}))

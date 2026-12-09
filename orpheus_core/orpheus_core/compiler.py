@@ -602,9 +602,14 @@ class GraphCompiler:
                     continue
                 resolved_ports[key] = _resolve_port_signature(node, comp, port_manifest, nt)
 
+        preview_bulk_rates: dict[str, set[Fraction]] = {}
         for key, signature in (preview_inputs or {}).items():
             port = resolved_ports.get(key)
-            if port and port.direction == "input" and port.type == "audio":
+            if not port or port.direction != "input":
+                continue
+            if port.type == "bulk" and port.timing != "latest" and "sample_rate" in signature:
+                preview_bulk_rates.setdefault(port.node_id, set()).add(Fraction(signature["sample_rate"]))
+            if port.type == "audio":
                 pm = next(p for p in expanded_ports[port.node_id] if p["id"] == key.split(":", 1)[1])
                 if "sample_rate" in signature and "sample_rate" not in pm:
                     port = replace(port, sample_rate=Fraction(signature["sample_rate"]))
@@ -635,7 +640,7 @@ class GraphCompiler:
                     and resolved_ports[str(conn.from_ref)].type == "audio"
                 }
                 if not incoming:
-                    rates = {
+                    rates = preview_bulk_rates.get(node.id) or {
                         resolved_ports[f"{node.id}:{pm['id']}"].sample_rate
                         for pm in expanded_ports[node.id]
                         if pm["direction"] == "input" and pm.get("type", "audio") == "audio"
@@ -858,7 +863,7 @@ class GraphCompiler:
                     raise CompileError(f"节点 {node_id}：layout/frame_size 仅用于非音频数据端口")
                 if "frame_size" not in pm:
                     continue
-                if pm["direction"] == "input" and key not in connected_inputs:
+                if pm["direction"] == "input" and key not in connected_inputs and key not in (preview_inputs or {}):
                     continue
                 size_expr = pm["frame_size"]
                 value = _resolve_value(size_expr, node, node_task(node), exact=True)
