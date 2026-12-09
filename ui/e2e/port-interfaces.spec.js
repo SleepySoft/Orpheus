@@ -2,6 +2,70 @@ const { test, expect } = require('./editor-test');
 
 test.use({ viewport: { width: 1600, height: 1000 } });
 
+test('端口检查完成及重新打开组件时，节点和初始视口不跳动', async ({ page, request }) => {
+  const name = `test_interface_geometry_${Date.now()}`;
+  const url = `/api/projects/${name}`;
+  const component = 'test.stable_geometry';
+  expect((await request.post('/api/projects', { data: { name } })).status()).toBe(201);
+  let finishCheck;
+  const pending = new Promise((resolve) => { finishCheck = resolve; });
+  try {
+    const saved = await request.put(url, { data: {
+      version: '0.1.0',
+      graph: { nodes: [{ id: 'instance', component }], connections: [] },
+      subcomponents: [{
+        id: component, name: '几何测试',
+        graph: {
+          nodes: [
+            { id: 'src', component: 'orpheus.builtin.gain', position: { x: 200, y: 180 } },
+            { id: 'dst', component: 'orpheus.builtin.gain', position: { x: 700, y: 240 } },
+            { id: 'clock', component: 'orpheus.builtin.signal_gen', position: { x: 10, y: 100 } },
+            { id: 'sink', component: 'orpheus.builtin.host_audio', params: { mode: 1 },
+              position: { x: 920, y: 270 } },
+          ],
+          connections: [{ from: 'clock:out', to: 'src:in' },
+            { from: 'src:out', to: 'dst:in' }, { from: 'dst:out', to: 'sink:in' }],
+        },
+      }],
+    } });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+    await page.route('**/api/projects', (route) => route.fulfill({ json: [{ name }] }));
+    await page.route(`**${url}/interfaces`, async (route) => {
+      if (route.request().postDataJSON().view_key === `sub:${component}`) await pending;
+      await route.continue();
+    });
+    await page.goto('/');
+    await page.locator('.react-flow__node[data-id="instance"]').dblclick();
+    const badge = page.locator('.react-flow__node[data-id="src"] .ch-badge').first();
+    await expect(badge).toContainText('连线校验中');
+    const measure = () => page.locator('.react-flow').evaluate((flow) => ({
+      camera: flow.querySelector('.react-flow__viewport').style.transform,
+      nodes: [...flow.querySelectorAll('.react-flow__node')].map((node) => ({
+        position: node.style.transform,
+        width: node.offsetWidth,
+        height: node.offsetHeight,
+        handles: [...node.querySelectorAll('.react-flow__handle')].map((handle) => {
+          const rect = handle.getBoundingClientRect();
+          const bounds = node.getBoundingClientRect();
+          return [rect.left - bounds.left, rect.top - bounds.top].map((offset) => Math.round(offset * 100) / 100);
+        }),
+      })),
+    }));
+    const before = await measure();
+    finishCheck();
+    await expect(badge).toContainText('48000Hz');
+    await expect(badge).toHaveAttribute('title', /48000Hz/);
+    expect(await measure()).toEqual(before);
+    await page.locator('.tabbar .tab').filter({ hasText: '主图' }).click();
+    await page.locator('.react-flow__node[data-id="instance"]').dblclick();
+    await expect(badge).toContainText('48000Hz');
+    await expect.poll(measure).toEqual(before);
+  } finally {
+    finishCheck();
+    expect((await request.delete(url)).ok()).toBeTruthy();
+  }
+});
+
 test('连线标签按端点配对，可跳转、保存并恢复实线', async ({ page, request }) => {
   const name = `test_signal_tags_${Date.now()}`;
   const url = `/api/projects/${name}`;

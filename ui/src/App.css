@@ -2068,9 +2068,10 @@ pre {
   border-color: #3a9ba8;
 }
 .source-buffer-summary {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  contain: inline-size;
+  gap: 5px;
   margin: 8px;
   padding: 8px;
   border: 1px solid #247a87;
@@ -2079,8 +2080,19 @@ pre {
   background: #102a32;
   font-size: 11px;
 }
+.source-buffer-summary strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .source-buffer-summary small {
-  flex-basis: 100%;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 13px;
+  height: 26px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .drive-source-marker {
   display: flex;
@@ -3024,6 +3036,18 @@ pre {
 .audio-port-row .ch-badge,
 .audio-port-row small {
   flex-basis: 100%;
+}
+.audio-port-row .ch-badge {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-height: 14px;
+  height: 28px;
+  overflow: hidden;
+}
+.audio-port-row .trigger-signature {
+  -webkit-line-clamp: 1;
+  height: 14px;
 }
 .declared-interface small {
   color: #68727f;
