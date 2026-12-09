@@ -62,6 +62,7 @@ enum {
     ORPHEUS_BUILTIN_SCALAR_MEMORY_INPUT_TICK = 3,
 };
 #define ORPHEUS_BUILTIN_SCALAR_MEMORY_DRIVE_OUT UINT32_C(1)
+#define ORPHEUS_BUILTIN_SCALAR_MEMORY_DRIVE_READY UINT32_C(2)
 typedef struct orpheus_builtin_scalar_memory_IO {
     orpheus_builtin_scalar_memory_InputF32 in;
     orpheus_builtin_scalar_memory_InputI32 update;
@@ -69,6 +70,7 @@ typedef struct orpheus_builtin_scalar_memory_IO {
     orpheus_builtin_scalar_memory_InputTrigger tick;
     orpheus_builtin_scalar_memory_OutputF32 out;
     orpheus_builtin_scalar_memory_OutputI32 enabled;
+    orpheus_builtin_scalar_memory_OutputTrigger ready;
 } orpheus_builtin_scalar_memory_IO;
 
 static inline int orpheus_builtin_scalar_memory_emit_out(const OrpheusProcessContext* ctx,
@@ -76,6 +78,14 @@ static inline int orpheus_builtin_scalar_memory_emit_out(const OrpheusProcessCon
     if (!ctx || !output || !output->active || output->delivery.buffer != output->buffer
             || output->drive_port_no < UINT32_C(1)
             || output->drive_port_no > UINT32_C(1))
+        return ORPHEUS_ERR_INVALID_ARG;
+    return orpheus_emit(ctx, output->drive_port_no, &output->delivery);
+}
+static inline int orpheus_builtin_scalar_memory_emit_ready(const OrpheusProcessContext* ctx,
+        const orpheus_builtin_scalar_memory_OutputTrigger* output) {
+    if (!ctx || !output || !output->active || output->delivery.buffer != NULL
+            || output->drive_port_no < UINT32_C(2)
+            || output->drive_port_no > UINT32_C(2))
         return ORPHEUS_ERR_INVALID_ARG;
     return orpheus_emit(ctx, output->drive_port_no, &output->delivery);
 }

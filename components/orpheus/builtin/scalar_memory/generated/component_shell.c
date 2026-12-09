@@ -9,6 +9,7 @@ static const OrpheusPort ports[] = {
     {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
     {.id="enabled", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_I32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="ready", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -18,7 +19,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.scalar_memory", .version="1.1.0", .abi_version=7,
-    .ports=ports, .port_count=6,
+    .ports=ports, .port_count=7,
     .params=params, .param_count=2,
     .state_size=sizeof(orpheus_builtin_scalar_memory_State), .alignment=_Alignof(orpheus_builtin_scalar_memory_State),
     .scratch_size=0, .latency_samples=0,
@@ -248,6 +249,12 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     }
     io.enabled.delivery=(OrpheusDelivery){.buffer=io.enabled.buffer, .frame_index=ctx->frame_index,
         .epoch=ctx->epoch, .timeline_flags=ctx->timeline_flags};
+    io.ready.active=true;
+    io.ready.drive_port_no=2u;
+    if (ctx->outputs && ctx->output_count>(2) && ctx->outputs[2])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.ready.delivery=(OrpheusDelivery){.buffer=NULL,.frame_index=ctx->frame_index,
+        .epoch=ctx->epoch,.timeline_flags=ctx->timeline_flags};
     return orpheus_builtin_scalar_memory_algorithm(s, &io, ctx);
 }
 static const OrpheusComponentInterface interface = {

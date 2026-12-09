@@ -58,6 +58,7 @@ int orpheus_builtin_scalar_memory_algorithm(orpheus_builtin_scalar_memory_State*
     if (io->out.buffer) memcpy(io->out.samples, &value, sizeof(value));
     if (io->enabled.buffer) memcpy(io->enabled.samples, &update, sizeof(update));
     int rc = orpheus_builtin_scalar_memory_emit_out(ctx, &io->out);
+    if (rc == ORPHEUS_OK) rc = orpheus_builtin_scalar_memory_emit_ready(ctx, &io->ready);
     if (rc || !s->write_after_call || !update) return rc;
     if (!ready(io->in.buffer)) return ORPHEUS_ERR_INVALID_ARG;
     memcpy(&s->algorithm.value, io->in.buffer->data, sizeof(s->algorithm.value));

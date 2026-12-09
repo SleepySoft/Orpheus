@@ -482,7 +482,8 @@ scalar_math 的 a/b/c、bulk_math 的 a/b 都是独立处理入口，
 不以 `hypotf` 改变 NaN、Inf 或溢出语义。
 
 scalar_memory 仅 tick 驱动，in/update/initial 均为 latest 侧输入，
-enabled 是非驱动门控输出。初值参数为 `initial_value`，与 initial 数据口分开。
+enabled 是非驱动门控输出，`ready` 在 `out` 成功交付后发出纯触发，不携带标量。
+初值参数为 `initial_value`，与 initial 数据口分开。
 默认模式先读取并提交输入，再交付下游；下游失败不回滚已提交值。
 `write_after_call` 模式先交付旧值，仅在下游成功返回后重新验证并读取当前输入，
 失败不提交历史；门控为零不读取输入。reset 清除历史，动态修改初值仅影响尚未初始化的延后模式。

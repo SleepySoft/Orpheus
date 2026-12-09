@@ -8,6 +8,7 @@ description: >-
   tick显式触发f32存储单元，in/update/initial均为latest侧输入。
   默认在交付前按update更新in；write_after_call时先交付旧值（首次用initial端口或initial_value），
   下游成功返回后才验证并提交in，允许明确顺序的同次调用反馈，不做跨Task同步。
+  ready在out交付后发出纯触发，可驱动下一处历史读取而不携带标量。
   延后模式下游失败不提交；默认模式交付前已提交。update未接或非零时更新，否则保持。
   enabled仅透传本次i32门控，不驱动其它节点；NULL输出仍交付并更新，零量子不交付。
 algorithm:
@@ -19,6 +20,7 @@ interfaces:
   tick: {direction: input, type: trigger, process: true}
   out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, drive_port_no: 1}
   enabled: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1}
+  ready: {direction: output, type: trigger, drive_port_no: 2}
   initial_value: {name: 首次反馈读值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
   write_after_call: {name: 交付返回后提交反馈, type: bool, default: false, update_policy: restart_required}
 memory: {alignment: 8}

@@ -35,7 +35,10 @@ static bool same(float a, float b) {
 typedef struct { OrpheusBuffer* input; float* old; float* candidate; } Feedback;
 static int feedback_emit(void* user, uint32_t port, const OrpheusDelivery* delivery) {
     Feedback* f=(Feedback*)user; ++calls;
-    if (port!=1 || !delivery) return 99;
+    if (!delivery || (port!=1 && port!=2)) return 99;
+    ports=ports*10+port;
+    if (port==1) return 0;
+    if (delivery->buffer) return 99;
     if (downstream) return downstream;
     *f->candidate=*f->old+2.0f; f->input->frame_count=1;
     if (feedback_fault==1) f->input->data=NULL;
@@ -57,13 +60,13 @@ static int memory_contract(void) {
     OrpheusBuffer in=buffer(&candidate,1),gate=buffer(&update,1),seed=buffer(&initial,1),out=buffer(&old,1);
     gate.format=ORPHEUS_FORMAT_I32;
     int32_t gate_value=-99; OrpheusBuffer forwarded=buffer(&gate_value,1); forwarded.format=ORPHEUS_FORMAT_I32;
-    const OrpheusBuffer* inputs[]={&in,&gate,NULL}; OrpheusBuffer* outputs[]={&out,&forwarded};
+    const OrpheusBuffer* inputs[]={&in,&gate,NULL}; OrpheusBuffer* outputs[]={&out,&forwarded,NULL};
     Feedback f={&in,&old,&candidate};
     OrpheusContinuation continuation={.emit=feedback_emit,.user=&f};
-    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=3,.output_count=2,
+    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=3,.output_count=3,
         .frame_count=64,.continuation=&continuation};
-    in.frame_count=0; calls=0;
-    CHECK(api->process(handle,&context)==0 && calls==1 && old==3 && state.algorithm.value==5 && state.algorithm.initialized && gate_value==1);
+    in.frame_count=0; calls=0; ports=0;
+    CHECK(api->process(handle,&context)==0 && calls==2 && ports==12 && old==3 && state.algorithm.value==5 && state.algorithm.initialized && gate_value==1);
     CHECK(api->process(handle,&context)==0 && old==5 && state.algorithm.value==7);
     update=0; CHECK(api->process(handle,&context)==0 && old==7 && state.algorithm.value==7 && gate_value==0);
     update=1; downstream=-77;
@@ -89,7 +92,7 @@ static int memory_contract(void) {
     update=0; candidate=5;
     CHECK(api->process(handle,&context)==0 && isnan(old) && isnan(state.algorithm.value));
     update=1; candidate=-0.0f; outputs[0]=NULL; calls=0;
-    CHECK(api->process(handle,&context)==0 && calls==1 && signbit(state.algorithm.value));
+    CHECK(api->process(handle,&context)==0 && calls==2 && signbit(state.algorithm.value));
     in.frame_count=0; CHECK(api->process(handle,&context)!=0 && signbit(state.algorithm.value));
     in.frame_count=1; context.frame_count=0; calls=0;
     CHECK(api->process(handle,&context)==0 && calls==0);
