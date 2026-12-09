@@ -11,10 +11,17 @@ test('复合组件自动排布仅保存当前页坐标，刷新后保留', async
     subcomponents: [{
       id: component, name: '排布测试',
       graph: {
-        nodes: [...ids].reverse().map((id, i) => ({
-          id, component: 'orpheus.builtin.gain', position: { x: 100 + (i % 12) * 30, y: 100 },
-        })),
-        connections: ids.slice(12).map((id, i) => ({ from: `${ids[i]}:out`, to: `${id}:in` })),
+        nodes: [
+          ...[...ids].reverse().map((id, i) => ({
+            id, component: 'orpheus.builtin.gain', position: { x: 100 + (i % 12) * 30, y: 100 },
+          })),
+          { id: 'history', component: 'orpheus.builtin.scalar_memory', params: { write_after_call: true } },
+          { id: 'step', component: 'orpheus.builtin.scalar_math' },
+        ],
+        connections: [
+          ...ids.slice(12).map((id, i) => ({ from: `${ids[i]}:out`, to: `${id}:in` })),
+          { from: 'history:out', to: 'step:a' }, { from: 'step:out', to: 'history:in' },
+        ],
       },
     }],
   };
@@ -26,7 +33,7 @@ test('复合组件自动排布仅保存当前页坐标，刷新后保留', async
     const load = async () => {
       await page.goto('/');
       await page.locator('.react-flow__node[data-id="instance"]').dblclick();
-      await expect(page.locator('.react-flow__node')).toHaveCount(ids.length);
+      await expect(page.locator('.react-flow__node')).toHaveCount(ids.length + 2);
     };
     const read = async () => (await request.get(url)).json();
     await load();
@@ -45,6 +52,12 @@ test('复合组件自动排布仅保存当前页坐标，刷新后保留', async
     for (const id of ids.slice(12)) {
       expect(xy[id].x).toBeGreaterThan(xy[`n${Number(id.slice(1)) - 12}`].x);
     }
+    expect(xy.step.x).toBeGreaterThan(xy.history.x);
+    const feedback = page.locator('[data-history-write="true"] .react-flow__edge-path');
+    await expect(feedback).toHaveCSS('stroke-dasharray', '6px, 4px');
+    expect((await feedback.boundingBox()).y).toBeLessThan(
+      (await page.locator('.react-flow__node[data-id="history"]').boundingBox()).y,
+    );
     const fits = await page.locator('.react-flow').evaluate((canvas) => {
       const bounds = canvas.getBoundingClientRect();
       return [...canvas.querySelectorAll('.react-flow__node')].every((node) => {

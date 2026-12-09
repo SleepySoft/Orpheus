@@ -1,4 +1,4 @@
-import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
   Background,
   Controls,
@@ -46,7 +46,7 @@ import {
   driveSequenceTargets,
   removeFlowEdgesForNodes,
 } from './graphUtils';
-import { layoutCanvas } from './canvasLayout';
+import { historyReturnLanes, layoutCanvas, sameLayoutInput } from './canvasLayout';
 import OrpheusNode from './OrpheusNode';
 import AudioEdge, { audioEdgeError } from './AudioEdge';
 import ControlEdge from './ControlEdge';
@@ -688,8 +688,15 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     savePositions(positions);
   }, [activeView, doc, savePositions]);
 
-  const autoLayout = useCallback(() => {
-    if (!current || loading || saving || externalChange || draggingRef.current || !nodesInitialized) return;
+  const [arranging, setArranging] = useState(false);
+  const layoutContextRef = useRef(null);
+  useLayoutEffect(() => {
+    layoutContextRef.current = { current, activeView, view, blocked: loading || saving || externalChange };
+    return () => { layoutContextRef.current = null; };
+  }, [activeView, current, externalChange, loading, saving, view]);
+
+  const autoLayout = useCallback(async () => {
+    if (!current || arranging || loading || saving || externalChange || draggingRef.current || !nodesInitialized) return;
     const measured = view.nodes.map((node) => getNode(node.id));
     if (measured.some((node) => !node?.width || !node.height)) {
       setStatus('节点尺寸尚未就绪，暂不能自动排布。');
@@ -698,20 +705,35 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     const sized = view.nodes.map((node, index) => ({
       ...node, width: measured[index].width, height: measured[index].height,
     }));
-    const { positions, bounds } = layoutCanvas(sized, view.edges);
-    const moved = view.nodes.flatMap(({ id, position }) => {
-      const next = positions.get(id);
-      return next.x === position.x && next.y === position.y ? [] : [{ id, position: next }];
-    });
-    if (moved.length) {
-      updateView(activeView, (v) => ({
-        ...v,
-        nodes: v.nodes.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position })),
-      }));
-      saveViewPositions(moved);
+    const onSamePage = () => layoutContextRef.current?.current === current
+      && layoutContextRef.current.activeView === activeView;
+    setArranging(true);
+    try {
+      const { positions, bounds } = await layoutCanvas(sized, view.edges);
+      if (!onSamePage()) return;
+      if (layoutContextRef.current.blocked || draggingRef.current
+        || !sameLayoutInput(view, layoutContextRef.current.view)) {
+        setStatus('画布已变化，本次自动排布已取消。');
+        return;
+      }
+      const moved = view.nodes.flatMap(({ id, position }) => {
+        const next = positions.get(id);
+        return next.x === position.x && next.y === position.y ? [] : [{ id, position: next }];
+      });
+      if (moved.length) {
+        updateView(activeView, (v) => ({
+          ...v,
+          nodes: v.nodes.map((node) => ({ ...node, position: positions.get(node.id) ?? node.position })),
+        }));
+        saveViewPositions(moved);
+      }
+      fitBounds(bounds, { padding: 0.12 });
+    } catch (error) {
+      if (onSamePage()) setStatus(`自动排布失败: ${api.errorDetail(error)}`);
+    } finally {
+      if (layoutContextRef.current) setArranging(false);
     }
-    fitBounds(bounds, { padding: 0.12 });
-  }, [activeView, current, externalChange, fitBounds, getNode, loading, nodesInitialized, saveViewPositions,
+  }, [activeView, arranging, current, externalChange, fitBounds, getNode, loading, nodesInitialized, saveViewPositions,
     saving, updateView, view]);
 
   const onNodesChange = useCallback(
@@ -2038,6 +2060,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       const nodePorts = new Map(view.nodes.map((node) =>
         [node.id, resolvedNodeInterfaces(node.data, portInterfaces, node.id).ports || []]));
       const nodeLabels = new Map(view.nodes.map((node) => [node.id, node.data.label]));
+      const feedbackLanes = historyReturnLanes(view.nodes, view.edges);
       let driveNumber = 0;
       const nextTagSlot = (side, node, handle) => {
         const key = JSON.stringify([side, node, handle]);
@@ -2083,6 +2106,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             data: {
               ...e.data,
               ...connections.get(`${e.source}:${e.sourceHandle}->${e.target}:${e.targetHandle}`),
+              feedbackLane: feedbackLanes.get(e.id),
               inspectLabel: () => inspectEdge(e.id),
               ...(e.data?.signalLabel ? {
                 sourceTagSlot: nextTagSlot('out', e.source, e.sourceHandle),
@@ -2350,9 +2374,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         <span className="toolbar-sep" />
         <span className="tb-group">
           <button onClick={autoLayout}
-            disabled={!current || !!loading || saving || externalChange || !nodesInitialized || view.nodes.length < 2}
-            title="只按依赖从左到右重排当前页，保存坐标，不改变接线或执行顺序">
-            自动排布
+            disabled={!current || arranging || !!loading || saving || externalChange || !nodesInitialized || view.nodes.length < 2}
+            title="按数据依赖重排当前页，历史写回单独绕行，不改变接线或执行顺序">
+            {arranging ? '排布中…' : '自动排布'}
           </button>
           <button onClick={doSave} disabled={!canEdit || !dirty || !current || saving || externalChange}>
             {saving ? '保存中…' : '保存'}
@@ -2694,7 +2718,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             deleteKeyCode={canEdit ? ['Delete', 'Backspace'] : null}
             selectionKeyCode="Control"
             multiSelectionKeyCode="Control"
-            minZoom={0.05}
+            minZoom={0.02}
             fitView
           >
             <Background />

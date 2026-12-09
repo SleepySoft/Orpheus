@@ -37,8 +37,14 @@ export default function AudioEdge({
   });
   const error = audioEdgeError(data);
   const invalid = !!error;
-  const title = error || (data?.status === 'matched' ? '两端端口规格匹配'
+  const lane = data?.feedbackLane;
+  const feedback = Number.isFinite(lane);
+  const path = feedback
+    ? `M ${sourceX},${sourceY} H ${sourceX + 24} V ${lane} H ${targetX - 24} V ${targetY} H ${targetX}`
+    : edgePath;
+  const statusTitle = error || (data?.status === 'matched' ? '两端端口规格匹配'
     : data?.status === 'blocked' ? `连线未校验：${data.message}` : '等待后端连线校验');
+  const title = feedback ? `历史写回（下次调用读取） · ${statusTitle}` : statusTitle;
   const labelled = !!data?.signalLabel;
   const highlight = hovered || data?.labelSelected;
   const offset = (side, slot) => (side === 'out' ? 1 : -1) * (12 + slot * 160);
@@ -62,6 +68,7 @@ export default function AudioEdge({
   return (
     <>
     <g className={`audio-edge-path${invalid ? ' mismatch' : ''}`}
+      data-history-write={feedback || undefined}
       data-connection-status={data?.status || 'pending'}>
       <title>{title}</title>
       {labelled && !data.showLabelWire && endpoints.map(({ side, x, y, slot }) => (
@@ -70,8 +77,9 @@ export default function AudioEdge({
       ))}
       {(!labelled || data.showLabelWire) && <BaseEdge
         id={id}
-        path={edgePath}
-        style={{ strokeWidth: selected ? 3 : 2.2, ...(invalid ? { stroke: '#e03131' } : {}) }}
+        path={path}
+        style={{ strokeWidth: selected ? 3 : 2.2, ...(feedback ? { strokeDasharray: '6 4' } : {}),
+          ...(invalid ? { stroke: '#e03131' } : {}) }}
       />}
     </g>
     {labelled && <EdgeLabelRenderer>
