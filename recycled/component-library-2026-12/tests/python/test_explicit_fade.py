@@ -2,7 +2,11 @@
 import math
 
 from test_table_interfaces import f32
-from test_sample_gain import verify_sample_gains
+from test_sample_gain import verify_sample_gains as _verify_sample_gains
+from pathlib import Path
+
+def verify_sample_gains(*args, **kwargs):
+    return _verify_sample_gains(*args, component_manifests=[Path(__file__).resolve().parents[2] / "components/fade/component.yaml"], **kwargs)
 
 
 def reference_fade(name, samples, params, state):

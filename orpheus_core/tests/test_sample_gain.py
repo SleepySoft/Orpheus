@@ -53,7 +53,7 @@ def reference_block(samples, params, state):
     return output
 
 
-def verify_sample_gains(tmp_path, cases, reference=None, component="gain_ramper", input_ports=("in",)):
+def verify_sample_gains(tmp_path, cases, reference=None, component="gain_ramper", input_ports=("in",), component_manifests=()):
     from test_generated_double_bank import _build
     frames, width = sum(BLOCKS)*32, max(p["channels"] for p in cases.values())*len(input_ports)
     samples = [[((n*113+c*911) % 50001)-25000 for c in range(width)] for n in range(frames)]
@@ -79,6 +79,8 @@ def verify_sample_gains(tmp_path, cases, reference=None, component="gain_ramper"
     project = Project(metadata={"name": "显式逐样本分组增益"}, tasks={"default": Task(id="default", sample_rate=48000, block_size=32)})
     project.graph = Graph(nodes=nodes, connections=edges)
     registry = Registry(); registry.add_search_path(ROOT / "components"); registry.scan()
+    for manifest in component_manifests:
+        registry.add_manifest(manifest)
     plan = GraphCompiler(registry).compile(project)
     assert not plan.warnings
     assert plan.entry_nodes == ["source"]

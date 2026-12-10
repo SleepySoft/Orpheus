@@ -1,6 +1,8 @@
 id: orpheus.builtin.square
 name: "逐样本平方"
-category: "数学与控制"
+category: 数学与数组
+order: 20
+palette_level: common
 description: 逐样本平方 y=x²（功率 / PSD / 相干计算用）
 version: 1.0.0
 abi_version: 7

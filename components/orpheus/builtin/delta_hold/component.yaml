@@ -1,6 +1,8 @@
 id: orpheus.builtin.delta_hold
 name: "增量触发保持"
-category: "数学与控制"
+category: 控制与平滑
+order: 40
+palette_level: advanced
 version: 1.1.0
 abi_version: 7
 package_type: source

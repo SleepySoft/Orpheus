@@ -1,5 +1,9 @@
 # orpheus.builtin.rational_resample — 有理倍采样率转换
 
+## 用途与典型接线
+
+按L/M比例用多相FIR转换采样率。例如48kHz按1/3变为16kHz；完整输入块乘up/down必须得到整数长度。输出与输入表示相同持续时间，不是减慢播放。
+
 ## 接口与实际调用
 
 `in` 是 `process: true` 的音频入口；每次接收完整 `input_frames` 帧，
@@ -49,3 +53,36 @@ python scripts\generate_component.py components\orpheus\builtin\rational_resampl
 原生测试保留频响、阻带、DC、reset与分块一致性基线；
 图级测试用独立直接卷积预期检查动态/生成代码的 global/Task 四种入口，
 覆盖降采样、插值、64通道及同实例一拍多次真实交付。
+
+<!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
+
+## 完整接口与参数对照
+
+下面按当前组件声明列出接口、默认值与更新边界。`重新准备`意味着停止后重新配置/编译；运行期改值是否可连控制链，还需同时满足bindable/control_source和类型、shape要求。端口交付与块末参数控制链是两条不同的调用路径。
+
+所属分类：延迟与重采样；组件库层级：常用。
+
+### 处理与边界
+
+L/M多相FIR转换，in每次接收完整input_frames载荷后显式交付1号out； 输出长度为input_frames×up/down，须为正整数，不截断、不等待会合。
+
+### 端口
+
+| 端口 | 方向与载荷 | 通道与每次数据量 | 触发及使用条件 |
+|---|---|---|---|
+| `in` | input / audio f32 | param:channels通道 × param:input_frames项 | 实际到达可触发处理 |
+| `out` | output / audio f32 | param:channels通道 × param:input_frames*param:up/param:down项 | 交付编号1 |
+
+### 参数与观测
+
+| 参数 | 含义与类型 | 默认值 | 范围或形状 | 生效与访问 |
+|---|---|---|---|---|
+| `channels` | 通道数 / int | 2 | 范围 [1, 64] | 重新准备后生效；改变端口签名 |
+| `up` | 插值因子 / int | 3 | 范围 [1, 512] | 重新准备后生效；改变端口签名 |
+| `down` | 抽取因子 / int | 13 | 范围 [1, 512] | 重新准备后生效；改变端口签名 |
+| `taps` | 每相滤波抽头数 / int | 128 | 范围 [16, 1024] | 重新准备后生效 |
+| `input_frames` | 每次输入帧数 / int | 416 | 范围 [1, 65536] | 重新准备后生效；改变端口签名 |
+
+### 与相近组件的选择
+
+先按本页输入输出、shape和更新策略选择，再核对上游数据是否已准备。实际组件源码与声明位于同目录；不要仅凭显示名推定它会等待其它输入、自动补齐数据或更改Task节拍。

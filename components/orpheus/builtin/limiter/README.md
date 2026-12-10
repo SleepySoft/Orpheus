@@ -81,3 +81,48 @@ source ──► limiter(threshold_db=-1.0, mode=shared,
 ```
 
 这是保护最终输出的常见链路：限幅器先把大峰值压住，软削波再进一步柔化顶部，避免 WAV 输出出现硬削波。
+
+<!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
+
+## 完整接口与参数对照
+
+下面按当前组件声明列出接口、默认值与更新边界。`重新准备`意味着停止后重新配置/编译；运行期改值是否可连控制链，还需同时满足bindable/control_source和类型、shape要求。端口交付与块末参数控制链是两条不同的调用路径。
+
+所属分类：增益与动态；组件库层级：常用。
+
+### 处理与边界
+
+共享/逐通道峰值包络，或双参数组的逐通道反馈增益限幅
+
+### 端口
+
+| 端口 | 方向与载荷 | 通道与每次数据量 | 触发及使用条件 |
+|---|---|---|---|
+| `in` | input / audio f32 | param:channels通道 × 跟随有效输入/配置项 | 实际到达可触发处理 |
+| `out` | output / audio f32 | param:channels通道 × 跟随有效输入/配置项 | 交付编号1 |
+
+### 参数与观测
+
+| 参数 | 含义与类型 | 默认值 | 范围或形状 | 生效与访问 |
+|---|---|---|---|---|
+| `mode` | 模式 / string | "shared" | 选项 shared, per_channel, feedback | 重新准备后生效 |
+| `threshold_db` | 阈值 / float | -6.0 | 单位 dB；范围 [-96.0, 24.0] | 按实现平滑更新 |
+| `attack_ms` | 启动时间 / float | 5.0 | 单位 ms；范围 [0.1, 1000.0] | 按实现平滑更新 |
+| `release_ms` | 释放时间 / float | 100.0 | 单位 ms；范围 [1.0, 5000.0] | 按实现平滑更新 |
+| `attack_coeffs` | 每通道启动系数 / string | "0.0237" | 以声明与算法校验为准 | 重新准备后生效 |
+| `release_coeffs` | 每通道释放系数 / string | "1.00024" | 以声明与算法校验为准 | 重新准备后生效 |
+| `k1` | 每通道 k1 / string | "0.01185" | 以声明与算法校验为准 | 重新准备后生效 |
+| `max_attack` | 每通道最大衰减 / string | "0.31623" | 以声明与算法校验为准 | 重新准备后生效 |
+| `channels` | 通道数 / int | 2 | 范围 [1, 32] | 重新准备后生效；改变端口签名 |
+| `parameter_set` | 反馈参数组 / int | 1 | 范围 [1, 2] | 块边界更新；可读回 |
+| `disabled` | 反馈限幅旁路 / bool | false | 以声明与算法校验为准 | 块边界更新；可读回 |
+| `feedback_attack` | 反馈启动系数（两组） / string | "" | shape [2, 'param:channels'] | 重新准备后生效；数组资源 |
+| `feedback_release` | 反馈释放乘数（两组） / string | "" | shape [2, 'param:channels'] | 重新准备后生效；数组资源 |
+| `feedback_k1` | 反馈检测系数（两组） / string | "" | shape [2, 'param:channels'] | 重新准备后生效；数组资源 |
+| `feedback_min_factor` | 反馈最小乘数（两组） / string | "" | shape [2, 'param:channels'] | 重新准备后生效；数组资源 |
+| `active_mask` | 本块限幅通道位图 / int | 0 | 以声明与算法校验为准 | 立即更新；只读；可作控制源；可读回 |
+| `gain` | 最后通道当前增益 / float | 1.0 | 以声明与算法校验为准 | 立即更新；只读；可作控制源；可读回 |
+
+### 与相近组件的选择
+
+先按本页输入输出、shape和更新策略选择，再核对上游数据是否已准备。实际组件源码与声明位于同目录；不要仅凭显示名推定它会等待其它输入、自动补齐数据或更改Task节拍。

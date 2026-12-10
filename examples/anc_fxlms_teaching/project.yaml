@@ -1,0 +1,38 @@
+version: 0.1.0
+metadata:
+  name: anc_fxlms_teaching
+  description: 简化次路ANC教学：同一测试信号作为参考与期望信号，观察自适应核学习；不代表真实声学次路。
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+imports:
+- components/anc_fxlms/component.yaml
+graph:
+  nodes:
+  - id: tone
+    component: orpheus.builtin.signal_gen
+    params:
+      frequency: 200.0
+      amplitude: 0.25
+      duration_s: 1.0
+      channels: 1
+  - id: anc
+    component: orpheus.builtin.anc_fxlms
+    params:
+      channels: 1
+      filter_length: 128
+      step_size: 0.05
+      secondary_gain: 1.0
+      secondary_delay: 0.0
+  - id: out
+    component: orpheus.builtin.wav_out
+    params:
+      file_path: outputs/anc_teaching.wav
+      channels: 1
+  connections:
+  - from: tone:out
+    to: anc:d
+  - from: tone:out
+    to: anc:x
+  - from: anc:out
+    to: out:in

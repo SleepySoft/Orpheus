@@ -1,6 +1,8 @@
 id: orpheus.builtin.resample
 name: "整数倍降采样"
-category: "驱动与缓冲"
+category: 延迟与重采样
+order: 40
+palette_level: common
 description: >-
   in按factor分组平均或选点并写入私有存储，写满不调用下游；
   tick独立读取output_frames帧并交付1号out。选点须由上游承担抗混叠。

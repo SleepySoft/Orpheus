@@ -1,7 +1,8 @@
 id: orpheus.builtin.negate
 name: "音频反相"
-category: "增益与动态"
-order: 5
+category: 数学与数组
+order: 10
+palette_level: common
 description: 反相：out = -in。用于主动降噪等需要取反相抵消信号的场景。
 version: 1.1.0
 abi_version: 7

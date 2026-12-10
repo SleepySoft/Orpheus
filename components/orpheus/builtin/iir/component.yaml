@@ -1,6 +1,8 @@
 id: orpheus.builtin.iir
 name: "直接型任意阶IIR"
-category: "滤波与均衡"
+category: 滤波与均衡
+order: 90
+palette_level: advanced
 description: 归一化直接型II转置IIR，保持多项式阶数与状态递推，不转为二阶节级联
 version: 1.0.0
 abi_version: 7

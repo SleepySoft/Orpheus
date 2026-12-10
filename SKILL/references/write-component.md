@@ -24,8 +24,9 @@
 ```yaml
 id: orpheus.builtin.example      # 必须匹配 ^[a-z0-9_]+(\.[a-z0-9_]+)+$
 name: 示例组件                    # UI 中文显示名（必填）
-category: 基础/滤波               # 多级路径，'/' 分层：顶层=基础(常用/教学)|音效|高级(公司项目)|平台；二级自由命名，如 基础/信号源 高级/频域
-order: 1                         # 可选：叶内排序权重（小的在前，缺省按名字排）
+category: 滤波与均衡              # 公共库使用既定12类；项目私有组件可自定多级分类
+order: 10                        # 公共库显式排序，按10递增
+palette_level: common            # common | advanced，仅影响组件库展示
 description: 一句话说明
 version: 1.0.0
 abi_version: 1
@@ -116,3 +117,7 @@ python -m pytest orpheus_core/tests/      # 回归
 ```
 
 有探针参数（readback）时：离线运行后应出现在 run 响应 `probes` 和 UI 节点上。
+
+## 公共库归属与学习说明
+
+新增组件遵循[分类实施清单](../../docs/HOW/reference/component-library-plan.md)。不将模型固定布局、调音请求协议或兼容算法放进公共库；项目私有实现按imports显式导入。公共组件必须提供中文README，说明解决的问题、典型接线、参数单位/默认值/更新策略、端口shape、触发与侧输入、历史与reset，以及相近组件的选择依据。运行`python scripts/check_component_library.py`核对接口覆盖和引用闭合。

@@ -81,7 +81,7 @@ def test_parse_flow_splits_blocks_and_respects_parens() -> None:
     # 新增分析组件映射：相干矩阵 / 查表插值 / 功率谱
     assert map_block("FormCoherenceMatrixGXY") == "orpheus.builtin.coherence_matrix"
     assert map_block("SpeedBounds") == "orpheus.builtin.interp_lut"
-    assert map_block("PSD") == "orpheus.builtin.psd"
+    assert map_block("PSD") == "orpheus.builtin.placeholder"
     # 主链路由/选择 + FDP 频域系数施加：原占位 -> 已映射组件
     assert map_block("ApplyCoefficients") == "orpheus.builtin.matrix_mul"
     assert map_block("SelectSurroundDiscrete") == "orpheus.builtin.input_select"
@@ -151,7 +151,7 @@ def test_distill_external_sas_topology_expansion() -> None:
         # 分析组件已接入（原为占位）：相干矩阵 / 查表插值 / 功率谱
         assert "orpheus.builtin.coherence_matrix" in comps
         assert "orpheus.builtin.interp_lut" in comps
-        assert "orpheus.builtin.psd" in comps
+        assert "orpheus.builtin.psd" not in comps
         # model_tree 注释随展开保留，且经重载往返不丢
         got = client.get(f"/api/projects/{name}").json()
         assert len(got["subcomponents"]) == 13

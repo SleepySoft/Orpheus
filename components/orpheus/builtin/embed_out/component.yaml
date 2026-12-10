@@ -1,6 +1,8 @@
 id: orpheus.builtin.embed_out
 name: 嵌入式音频输出
 category: 输入与输出
+order: 130
+palette_level: advanced
 description: >-
   嵌入式平台完整块出口；in为唯一驱动入口，每次真实到达复制到samples并置valid。
   宿主通过in的read绑定读取最新完整块；多次到达保留最后一块，不等待消费或自动排队。

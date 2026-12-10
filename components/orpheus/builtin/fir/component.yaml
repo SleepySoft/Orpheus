@@ -1,8 +1,9 @@
 id: orpheus.builtin.fir
 name: FIR 滤波器
-category: "滤波与均衡"
+category: 滤波与均衡
+order: 50
+palette_level: common
 description: "所有通道使用同一组系数的FIR卷积，保存各通道历史；系数数量决定抽头数，taps只读。需要逐通道系数或异构抽头数时使用fir_bank。"
-order: 2
 version: 1.0.0
 abi_version: 7
 package_type: source

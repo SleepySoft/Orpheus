@@ -1,6 +1,8 @@
 id: orpheus.builtin.saturation
 name: 饱和限幅
-category: "增益与动态"
+category: 增益与动态
+order: 70
+palette_level: common
 description: 饱和限幅（limit 上限，soft=0 硬削波 / 1 软饱和曲线）
 version: 1.0.0
 abi_version: 7

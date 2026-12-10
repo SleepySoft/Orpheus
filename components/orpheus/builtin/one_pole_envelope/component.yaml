@@ -1,6 +1,8 @@
 id: orpheus.builtin.one_pole_envelope
 name: "逐样本增益包络"
-category: "数学与控制"
+category: 增益与动态
+order: 140
+palette_level: advanced
 version: 1.0.0
 abi_version: 7
 package_type: source

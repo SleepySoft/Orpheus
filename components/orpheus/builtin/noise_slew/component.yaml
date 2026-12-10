@@ -1,6 +1,8 @@
 id: orpheus.builtin.noise_slew
-name: "音频变化率限幅"
-category: "增益与动态"
+name: 逐样本变化率限制
+category: 增益与动态
+order: 150
+palette_level: advanced
 description: >-
   逐样本变化率限幅；每通道保存上次输出，按rise/fall速率限制本次增量。
   速率除以prepare采样率得到每样本限幅，运行期改速率同步更新实际限幅，不清历史。

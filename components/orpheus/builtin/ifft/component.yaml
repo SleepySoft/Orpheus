@@ -1,6 +1,8 @@
 id: orpheus.builtin.ifft
 name: 实数IFFT
-category: "频域与分析"
+category: 频域处理
+order: 30
+palette_level: common
 description: >-
   显式fft_size和batches的半复数实数IFFT，含1/N归一化。
   in音频视图与spectrum半复数BULK视图必须且只能连接一个；有效输入驱动一次并显式交付1号out。

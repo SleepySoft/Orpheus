@@ -1,6 +1,8 @@
 id: orpheus.builtin.soft_clipper
 name: 软削波
-category: "增益与动态"
+category: 增益与动态
+order: 80
+palette_level: common
 description: tanh 软削波（drive 控制输入增益，小信号近似线性，大信号饱和）
 version: 1.0.0
 abi_version: 7

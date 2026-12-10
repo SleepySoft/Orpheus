@@ -1,6 +1,8 @@
 id: orpheus.builtin.rate_sync
 name: "双路缓冲合流"
-category: "驱动与缓冲"
+category: 驱动与缓冲
+order: 70
+palette_level: advanced
 description: >-
   对两路已处于同一采样率的音频作FIFO缓冲，在可用时对齐读取并相加；缓冲长度按块长公倍数推导或显式设置。
   不是采样率转换，也不是跨Task异步桥。显式缓冲长度必须不小于合流块长，否则准备期拒绝。

@@ -1,7 +1,8 @@
 id: orpheus.builtin.buffer_source
 name: "音频缓冲驱动源"
-category: "驱动与缓冲"
-order: 1
+category: 输入与输出
+order: 110
+palette_level: advanced
 version: 1.1.0
 abi_version: 7
 package_type: source

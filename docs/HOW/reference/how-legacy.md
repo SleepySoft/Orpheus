@@ -904,8 +904,8 @@ orpheus_platform_memory_section_bind(...);
   外部参考麦 `x` + 误差麦 `d` 输入，输出反相抵消信号 \(-y\)。
   次级路径模型用简化的 `secondary_gain` + `secondary_delay`，
   对参考信号先滤波得 filtered-x 再更新。
-- **学习文档**：`components/orpheus/builtin/anc_fxlms/README.md`（原理、数学、参数、用法）。
-  历史单体示例：`examples/recycled/anc_fxlms_demo.yaml`；当前教学入口使用 `examples/anc_fxlms_decomposed.yaml`。
+- **学习文档**：`examples/anc_fxlms_teaching/components/anc_fxlms/README.md`（原理、数学、参数、用法）。
+  历史单体示例：`examples/recycled/anc_fxlms_demo/project.yaml`；当前教学入口使用 `examples/anc_fxlms_decomposed.yaml`。
 
 
 ## 32. FxLMS 主动降噪的可分解版（已实现）

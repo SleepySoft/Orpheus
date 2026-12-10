@@ -705,6 +705,36 @@ body.parameter-window {
   margin-bottom: 6px;
 }
 
+button.palette-category-header {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid #dee2e6;
+  border-radius: 0;
+  background: transparent;
+  text-align: left;
+}
+
+.palette-advanced {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 12px;
+  font-size: 12px;
+}
+
+.palette-advanced small {
+  width: 100%;
+  color: #6c757d;
+  padding-left: 21px;
+}
+
+.palette-level {
+  color: #6c757d;
+  font-size: 10px;
+  font-weight: normal;
+}
+
 .palette-category-header.static {
   cursor: default;
 }

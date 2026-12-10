@@ -1,6 +1,8 @@
 id: orpheus.builtin.downrate
 name: "音频组块器"
-category: "驱动与缓冲"
+category: 驱动与缓冲
+order: 100
+palette_level: advanced
 description: >-
   in每次接收一个完整小块并追加到私有存储，不调用下游；
   tick纯触发入口独立读取完整大块并交付1号out。写满不触发读取，

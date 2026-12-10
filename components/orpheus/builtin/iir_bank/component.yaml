@@ -1,6 +1,8 @@
 id: orpheus.builtin.iir_bank
 name: 级联二阶滤波器组
 category: 滤波与均衡
+order: 70
+palette_level: advanced
 description: 可配置级数的DF2T级联，五项系数顺序为[b0,b1,b2,a1,a2]；与直接型多项式iir不同
 version: 1.5.0
 abi_version: 7

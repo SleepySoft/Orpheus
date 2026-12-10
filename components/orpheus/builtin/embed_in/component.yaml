@@ -1,6 +1,8 @@
 id: orpheus.builtin.embed_in
 name: 嵌入式音频输入
 category: 输入与输出
+order: 120
+palette_level: advanced
 description: >-
   嵌入式平台完整块入口；宿主通过out的samples绑定提交交错f32并置ready，
   再推进所属Task。消费一次后清ready并真实交付out；不重复旧块、不补零冒充采集。

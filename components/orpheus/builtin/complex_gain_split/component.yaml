@@ -1,6 +1,8 @@
 id: orpheus.builtin.complex_gain_split
 name: "复数增益与差值分流"
-category: "频域与分析"
+category: 频域处理
+order: 90
+palette_level: advanced
 version: 1.1.0
 abi_version: 7
 package_type: source

@@ -1,10 +1,11 @@
 id: orpheus.builtin.device_out
 name: 声卡音频输出
 category: 输入与输出
+order: 40
+palette_level: common
 description: >-
   in为唯一驱动入口，校验本次真实交付；PC宿主在链返回后读取该输入缓冲交给播放设备。
   不做设备IO、不额外复制或自动续调。支持设备周期尾部短块，错误显式返回。
-order: 2
 platforms: [win]
 version: 1.1.0
 abi_version: 7

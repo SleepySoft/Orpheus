@@ -1,6 +1,8 @@
 id: orpheus.builtin.bulk_relay
 name: 数组控制中继
-category: 数学与控制
+category: 控制与平滑
+order: 90
+palette_level: advanced
 description: 固定容量、块边界原子提交的 float 数组控制源/目标
 version: 1.1.0
 abi_version: 7

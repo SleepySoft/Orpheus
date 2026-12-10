@@ -114,7 +114,9 @@ def test_spectrum_probe_fits_one_bridge_message(registry: Registry) -> None:
     assert 8 + spectrum["count"] * 4 <= OLINK_MSG_MAX
 
 
-def test_psd_probe_fits_one_bridge_message(registry: Registry) -> None:
+def test_archived_psd_probe_fits_one_bridge_message(registry: Registry) -> None:
+    registry = registry.fork()
+    registry.add_manifest(ROOT / "recycled/component-library-2026-12/components/psd/component.yaml")
     project = Project()
     project.graph = Graph(
         nodes={
@@ -167,7 +169,6 @@ def test_sweep_record_probe_fits_one_bridge_message(registry: Registry) -> None:
 def test_builtin_probes_fit_bridge_core_profile(registry: Registry) -> None:
     safe_string_probes = {
         ("orpheus.builtin.adaptive_fir", "detail"),       # <= 512 bytes
-        ("orpheus.builtin.anc_fxlms", "detail"),          # <= 512 bytes
         ("orpheus.builtin.coherence_matrix", "coherence"),  # <= 100 values
         ("orpheus.builtin.coherence_matrix", "history"),   # 64 values
         ("orpheus.builtin.interp_lut", "history"),        # 64 values

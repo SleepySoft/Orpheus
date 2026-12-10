@@ -1,6 +1,8 @@
 id: orpheus.builtin.circular_buffer
 name: "重叠音频分帧"
-category: "频域与分析"
+category: 频域处理
+order: 40
+palette_level: advanced
 description: >-
   in每次接收hop_size*num_frames帧新样本，连同历史展开num_frames个frame_size帧窗口，
   保存末尾历史后显式交付1号out。零初始历史，不以水位或静态调度触发下游。

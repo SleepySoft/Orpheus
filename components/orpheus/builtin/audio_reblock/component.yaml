@@ -1,6 +1,8 @@
 id: orpheus.builtin.audio_reblock
 name: 选拍重分块
 category: 驱动与缓冲
+order: 40
+palette_level: common
 version: 1.0.0
 abi_version: 7
 package_type: composite

@@ -1,6 +1,8 @@
 id: orpheus.builtin.input_select
 name: "固定索引通道选择"
-category: "路由与混音"
+category: 路由与混音
+order: 100
+palette_level: advanced
 description: 1起点通道映射，非正值和越界静音；空或短基础映射保留其余顺序通道，覆盖映射的0沿用基础值。每次实际到达交付，非法CSV明确拒绝。
 version: 1.1.0
 abi_version: 7

@@ -1,6 +1,8 @@
 id: orpheus.builtin.n_way_mux
 name: 多路音频选择
 category: 路由与混音
+order: 60
+palette_level: common
 description: 每次输入到达按当前位置选择当前可见候选，立即交付下游，不等待或合并多入口；零斜坡逐位拷贝，选择请求钳到实际输入路数。
 version: 1.2.0
 abi_version: 7

@@ -47,28 +47,9 @@ target_include_directories(interface_components_smoke PRIVATE
     ${CMAKE_SOURCE_DIR}/orpheus_abi/include ${CMAKE_SOURCE_DIR}/components)
 add_test(NAME interface_components_smoke COMMAND interface_components_smoke)
 
-add_executable(psd_smoke psd_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/psd/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/psd/user/algorithm.c)
-target_include_directories(psd_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/psd/generated
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/psd/user)
-target_compile_definitions(psd_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(UNIX)
-    target_link_libraries(psd_smoke PRIVATE m)
-endif()
-add_test(NAME psd_smoke COMMAND psd_smoke)
 
-add_executable(spectral_reduce_smoke spectral_reduce_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/spectral_reduce/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/spectral_reduce/user/algorithm.c)
-target_include_directories(spectral_reduce_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/spectral_reduce/generated
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/spectral_reduce/user)
-target_compile_definitions(spectral_reduce_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-add_test(NAME spectral_reduce_smoke COMMAND spectral_reduce_smoke)
+
+
 
 add_executable(window_smoke window_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/window/generated/component_shell.c
@@ -482,16 +463,7 @@ target_compile_definitions(adaptive_fir_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT
 orpheus_force_include_printf_hook(adaptive_fir_smoke)
 add_test(NAME adaptive_fir_smoke COMMAND adaptive_fir_smoke)
 
-add_executable(anc_fxlms_smoke anc_fxlms_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/anc_fxlms/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/anc_fxlms/user/algorithm.c)
-target_include_directories(anc_fxlms_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/anc_fxlms/generated)
-target_compile_definitions(anc_fxlms_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT
-    calloc=anc_fxlms_test_calloc free=anc_fxlms_test_free snprintf=anc_fxlms_test_snprintf)
-orpheus_force_include_printf_hook(anc_fxlms_smoke)
-add_test(NAME anc_fxlms_smoke COMMAND anc_fxlms_smoke)
+
 
 add_executable(coherence_matrix_smoke coherence_matrix_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/coherence_matrix/generated/component_shell.c
@@ -645,18 +617,7 @@ endif()
 add_test(NAME sample_gain_smoke COMMAND sample_gain_smoke)
 add_executable(sample_gain_runner sample_gain_runner.cpp)
 target_link_libraries(sample_gain_runner PRIVATE orpheus_runtime_lib)
-add_executable(explicit_fade_smoke explicit_fade_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/fade/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/fade/user/algorithm.c)
-target_include_directories(explicit_fade_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/fade/generated
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/fade/user)
-target_compile_definitions(explicit_fade_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(NOT WIN32)
-    target_link_libraries(explicit_fade_smoke PRIVATE m)
-endif()
-add_test(NAME explicit_fade_smoke COMMAND explicit_fade_smoke)
+
 
 
 
@@ -937,18 +898,7 @@ target_include_directories(fir_smoke PRIVATE
 target_compile_definitions(fir_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
 add_test(NAME fir_smoke COMMAND fir_smoke)
 
-add_executable(indexed_gain_smoke indexed_gain_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_gain/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_gain/user/algorithm.c)
-target_include_directories(indexed_gain_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_gain/generated
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_gain/user)
-target_compile_definitions(indexed_gain_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(NOT WIN32)
-    target_link_libraries(indexed_gain_smoke PRIVATE m)
-endif()
-add_test(NAME indexed_gain_smoke COMMAND indexed_gain_smoke)
+
 
 add_executable(spectral_pipeline_smoke spectral_pipeline_smoke.c)
 foreach(component rfft ifft overlap_add)

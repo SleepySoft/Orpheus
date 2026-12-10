@@ -1,7 +1,8 @@
 id: orpheus.builtin.switch
 name: "通断渐变"
-category: "增益与动态"
-order: 4
+category: 增益与动态
+order: 50
+palette_level: common
 description: >-
   音频开关，enable>=0.5为开，低于0.5为关；按交错样本推进原指数斜坡。
   in到达后计算并显式交付1号out；支持精确原地，拒绝部分重叠。

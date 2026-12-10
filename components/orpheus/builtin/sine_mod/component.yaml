@@ -1,6 +1,8 @@
 id: orpheus.builtin.sine_mod
 name: "正弦与周期表调制"
-category: "增益与动态"
+category: 增益与动态
+order: 110
+palette_level: common
 description: >-
   AM按交错样本推进相位，周期表纯乘法按音频帧推进同通道游标；
   每次in到达计算后显式交付1号out。表模式支持有符号有限float32，

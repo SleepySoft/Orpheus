@@ -64,6 +64,23 @@ def save(package, raw):
     return path
 
 
+@pytest.mark.parametrize("level", ["common", "advanced"])
+def test_palette_level_survives_normalization_without_changing_interfaces(package, raw, level):
+    baseline = normalize_component_definition(raw)
+    raw["palette_level"] = level
+    view = normalize_component_definition(load_component_definition(save(package, raw)))
+    assert view["palette_level"] == level
+    assert view["ports"] == baseline["ports"]
+    assert view["parameters"] == baseline["parameters"]
+
+
+@pytest.mark.parametrize("level", ["basic", True, None, []])
+def test_palette_level_rejects_unknown_values(package, raw, level):
+    raw["palette_level"] = level
+    with pytest.raises(ComponentDefinitionError, match="层级"):
+        load_component_definition(save(package, raw))
+
+
 def snapshot(package):
     return {p.relative_to(package).as_posix(): p.read_bytes() for p in package.rglob("*") if p.is_file()}
 

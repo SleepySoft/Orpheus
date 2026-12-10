@@ -88,7 +88,7 @@ def test_spectral_reduce_four_entries(tmp_path, channels, frames, fft, batches, 
         "channels": parameter(channels, 64), "calls": scalar("int", 0),
         "last": scalar("float", 0.0), "frame": scalar("int", 0),
     }, capture_source)
-    manifest = ROOT / "components" / "orpheus" / "builtin" / "spectral_reduce" / "component.yaml"
+    manifest = ROOT / "recycled/component-library-2026-12/components/spectral_reduce" / "component.yaml"
     manifests = [source, manifest, capture]
     registry = Registry()
     for item in manifests:

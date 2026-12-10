@@ -1,6 +1,8 @@
 id: orpheus.builtin.audio_bulk_snapshot
 name: "音频数据快照"
-category: "数学与控制"
+category: 驱动与缓冲
+order: 80
+palette_level: advanced
 version: 1.1.0
 abi_version: 7
 package_type: source

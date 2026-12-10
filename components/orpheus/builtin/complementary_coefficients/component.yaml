@@ -1,6 +1,8 @@
 id: orpheus.builtin.complementary_coefficients
 name: 互补系数展开
-category: "数学与控制"
+category: 数学与数组
+order: 140
+palette_level: advanced
 version: 1.1.0
 abi_version: 7
 package_type: source

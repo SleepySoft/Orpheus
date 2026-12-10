@@ -1,11 +1,12 @@
 id: orpheus.builtin.wav_out
 name: WAV 文件输出
-category: "输入与输出"
+category: 输入与输出
+order: 20
+palette_level: common
 description: >-
   离线WAV终点，in到达仅缓存音频，不续调；宿主收尾调用destroy时落盘。
   保留16M样本会话容量，超容量明确报错，不静默截断；process不分配或写文件。
   sample_rate=0跟随输入，空路径只收集后释放，不生成文件。
-order: 2
 version: 1.2.0
 abi_version: 7
 package_type: source

@@ -1,6 +1,8 @@
 id: orpheus.builtin.halfcomplex_encode
 name: 半复数频谱打包
-category: "频域与分析"
+category: 频域处理
+order: 70
+palette_level: advanced
 version: 1.1.0
 abi_version: 7
 package_type: source

@@ -1,6 +1,8 @@
 id: orpheus.builtin.noise_detector_ab
 name: 双端噪声与失真估计
-category: 频域与分析
+category: 测量与观测
+order: 100
+palette_level: advanced
 description: ref仅供数据，in驱动显式FFT批次的互功率谱与相干估计；逐窗统计噪声占比，直通后交付，JSON仅非实时生成
 version: 1.0.0
 abi_version: 7

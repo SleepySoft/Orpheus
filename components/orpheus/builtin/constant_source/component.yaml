@@ -1,6 +1,8 @@
 id: orpheus.builtin.constant_source
 name: 常量信号源
 category: 输入与输出
+order: 70
+palette_level: common
 description: 按 Task 节拍交付可调的浮点常量，显式驱动本出口连接的下游。
 version: 1.0.0
 abi_version: 7

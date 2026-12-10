@@ -1,8 +1,9 @@
 id: orpheus.builtin.sweep_record
 name: 扫频响应记录
-category: 频域与分析
+category: 测量与观测
+order: 60
+palette_level: common
 description: 按配置时间线将每次真实交付首通道的RMS分箱，音频直通；不产生激励，不是标准传递函数或WAV录制
-order: 6
 version: 1.1.0
 abi_version: 7
 package_type: source

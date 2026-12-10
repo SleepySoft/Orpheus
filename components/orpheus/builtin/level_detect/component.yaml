@@ -1,7 +1,8 @@
 id: orpheus.builtin.level_detect
 name: "RMS与峰值检测"
-category: "频域与分析"
-order: 5
+category: 测量与观测
+order: 50
+palette_level: common
 description: >-
   execution_mode=0保持原平滑峰值/RMS包络；execution_mode=1无平滑，按通道从首样本起顺序累加均方，
   按通道声明顺序以小于比较归约，输出10log10(最大通道均方+db_epsilon)及20log10(全块峰值+db_epsilon)。

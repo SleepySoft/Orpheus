@@ -1,6 +1,8 @@
 id: orpheus.builtin.adaptive_fir
 name: "FxLMS自适应FIR核心"
-category: "自适应与降噪"
+category: 自适应与降噪
+order: 20
+palette_level: advanced
 description: x每次到达以原始参考计算输出、以deriv更新权重；err为目标麦d，内部计算误差d-secondary_gain*y
 version: 1.0.0
 abi_version: 7

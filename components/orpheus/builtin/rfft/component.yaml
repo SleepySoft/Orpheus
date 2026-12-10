@@ -1,6 +1,8 @@
 id: orpheus.builtin.rfft
 name: 实数FFT
-category: "频域与分析"
+category: 频域处理
+order: 20
+palette_level: common
 description: >-
   显式fft_size和batches的实数FFT；in完整载荷驱动一次，全部结果写完后依次交付out(1)、spectrum(2)。
   spectrum始终为未归一化半复数数据，out按output_mode选择半复数/对称幅度/对称功率。

@@ -1,6 +1,8 @@
 id: orpheus.builtin.gain_ramper
 name: "声道分组增益斜坡"
-category: "增益与动态"
+category: 增益与动态
+order: 120
+palette_level: advanced
 description: >-
   块级dB请求、显式逐样本递推或帧内幂次包络，通道映射与旁路/静音。
   in每次真实到达推进一次；算法先交付out，再交付可选的gain0块末已应用线性增益。

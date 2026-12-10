@@ -1,8 +1,9 @@
 id: orpheus.builtin.probe_spectrum
 name: "FFT频谱观察"
-category: "频域与分析"
+category: 测量与观测
+order: 40
+palette_level: common
 description: "累积第0通道的Hann窗口并读回1023点幅度频谱，观测后显式交付直通音频；仅用于界面观测，不提供频域算法数据端口。"
-order: 4
 version: 1.1.0
 abi_version: 7
 package_type: source

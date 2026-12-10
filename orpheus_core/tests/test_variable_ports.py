@@ -156,6 +156,10 @@ def test_unknown_variable_pin_rejected(compiler):
 
 @pytest.mark.parametrize("component", ["level_detect", "fade", "gain_ramper"])
 def test_optional_ports_preserve_default_graphs(compiler, component):
+    if component == "fade":
+        registry = compiler.registry.fork()
+        registry.add_manifest(ROOT / "recycled/component-library-2026-12/components/fade/component.yaml")
+        compiler = GraphCompiler(registry)
     project = make_project({
         "source": Node(id="source", component="orpheus.builtin.signal_gen", params={"channels": 2}),
         "node": Node(id="node", component="orpheus.builtin."+component, params={"channels": 2}),

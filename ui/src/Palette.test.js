@@ -95,8 +95,9 @@ test('只有子组件时不误报后端无组件', () => {
 
 test('通用组件按功能顺序排列，未知分类仍可显示在末尾', () => {
   const categories = [
-    '输入与输出', '驱动与缓冲', '路由与混音', '增益与动态', '滤波与均衡',
-    '频域与分析', '自适应与降噪', '数学与控制', '平台与通信',
+    '输入与输出', '路由与混音', '增益与动态', '滤波与均衡', '延迟与重采样',
+    '频域处理', '测量与观测', '数学与数组', '控制与平滑', '驱动与缓冲',
+    '自适应与降噪', '工程与平台',
   ];
   const items = [...categories].reverse().map((category, index) => ({
     id: `test.category${index}`, name: category, category,
@@ -108,4 +109,33 @@ test('通用组件按功能顺序排列，未知分类仍可显示在末尾', ()
       .map((child) => child.textContent).join('').trim()
   );
   expect(headers).toEqual([...categories, '外部扩展']);
+});
+
+test('默认显示常用组件，展开高级，搜索仍覆盖全部并沿用分类与order', () => {
+  const items = [
+    { id: 'advanced', name: '测试高级', category: '滤波与均衡', order: 30, palette_level: 'advanced' },
+    { id: 'late', name: '测试甲', category: '路由与混音', order: 20 },
+    { id: 'first', name: '测试乙', category: '路由与混音', order: 10 },
+    { id: 'only-advanced', name: '测试独立高级', category: '工程与平台', order: 10, palette_level: 'advanced' },
+  ];
+  render({ components: items, subsMeta: [] });
+  expect(ids()).toEqual(['first', 'late']);
+  expect(section('工程与平台')).toBeNull();
+  const toggle = container.querySelector('input[type="checkbox"]');
+  act(() => toggle.click());
+  expect(ids()).toEqual(['first', 'late', 'advanced', 'only-advanced']);
+  act(() => toggle.click());
+  const input = container.querySelector('.palette-search');
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '测试');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(ids()).toEqual(['first', 'late', 'advanced', 'only-advanced']);
+  expect(container.querySelectorAll('.palette-level')).toHaveLength(2);
+});
+
+test('工程私有高级组件不受公共库筛选影响', () => {
+  render({ components: [{ id: 'local', name: '本工程', project_local: true, palette_level: 'advanced' }], subsMeta: [] });
+  act(() => section('工程定制组件').click());
+  expect(ids()).toEqual(['local']);
 });

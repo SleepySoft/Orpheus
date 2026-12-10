@@ -11,6 +11,7 @@
 
 ## 教学与功能
 
+- [`anc_fxlms_teaching/`](anc_fxlms_teaching/README.md)：自带私有组件的简化 FxLMS 数值教学，明确次路模型边界。
 - `anc_fxlms_decomposed.yaml`：可展开的 FxLMS 教学图。
 - `video_loudness_voice_decomposed.yaml`：响度控制链分解。
 - `control_link_demo.yaml`：非音频控制连接。

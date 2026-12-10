@@ -1,7 +1,8 @@
 id: orpheus.builtin.task_source
 name: 纯任务驱动源
 category: 驱动与缓冲
-order: 2
+order: 10
+palette_level: common
 version: 1.1.0
 abi_version: 7
 package_type: source

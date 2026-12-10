@@ -1,6 +1,8 @@
 id: orpheus.builtin.delay_line
 name: 独立声道延迟
-category: 驱动与缓冲
+category: 延迟与重采样
+order: 20
+palette_level: common
 description: 每通道独立延迟，支持BULK向量或运行期公共整数样本延迟；切换保留历史
 version: 1.3.0
 abi_version: 7

@@ -1,3 +1,5 @@
+imports:
+  - components/fade/component.yaml
 version: "0.1.0"
 metadata:
   name: smoke_fade

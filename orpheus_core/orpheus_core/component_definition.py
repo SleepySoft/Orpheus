@@ -54,7 +54,7 @@ _PAYLOAD_RATIO = re.compile(
 LIFECYCLE_HOOKS = ("normalize", "validate", "prepare", "reset", "destroy", "set_parameter", "get_parameter", "register_slots", "hook")
 _TOP = {"id", "name", "version", "abi_version", "package_type", "clock_source", "clock_domain",
         "category", "description", "interfaces", "algorithm", "order", "execution", "memory",
-        "platforms", "ui_hidden", "user_owned", "scheduling", "input_alternatives", "deps",
+        "platforms", "ui_hidden", "palette_level", "user_owned", "scheduling", "input_alternatives", "deps",
         "codegen_template", "bridge_config", "dynamic_interface"}
 _PORT = {"name", "direction", "type", "sample_format", "channels", "block_size", "sample_rate",
          "process", "drive_port_no", "drive_divide", "count", "description", "layout", "frame_size",
@@ -158,6 +158,8 @@ def _metadata(raw):
             _fail("必须是布尔值", key)
     if "order" in raw and type(raw["order"]) is not int:
         _fail("排序必须是整数", "order")
+    if "palette_level" in raw and raw["palette_level"] not in ("common", "advanced"):
+        _fail("组件库层级必须是 common 或 advanced", "palette_level")
     if "platforms" in raw:
         if not isinstance(raw["platforms"], list):
             _fail("平台限制必须是字符串数组", "platforms")

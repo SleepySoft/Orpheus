@@ -1,6 +1,8 @@
 id: orpheus.builtin.scalar_to_i32
 name: "浮点转32位整数"
-category: "数学与控制"
+category: 数学与数组
+order: 70
+palette_level: advanced
 version: 1.1.0
 abi_version: 7
 package_type: source

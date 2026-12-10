@@ -126,7 +126,7 @@ def test_anc_fxlms_actual_arrivals_and_cumulative_power(tmp_path, channels, fram
         "calls": scalar("int", 0), "last": scalar("float", 0.0), "frame": scalar("int", 0),
     }, CAPTURE.replace("@EXPECTED@", ",".join(str(bits(v)) for v in expected))
         .replace("@FRAMES@", str(frames)).replace("@COUNT@", str(channels * frames)))
-    anc = ROOT / "components" / "orpheus" / "builtin" / "anc_fxlms" / "component.yaml"
+    anc = ROOT / "recycled/component-library-2026-12/components/anc_fxlms" / "component.yaml"
     manifests = [source, anc, capture]
     registry = Registry()
     for manifest in manifests:

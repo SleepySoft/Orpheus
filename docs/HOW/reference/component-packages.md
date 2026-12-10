@@ -294,7 +294,7 @@ anc_fxlms同样仅由x驱动，d只提供数据；保留原始参考读出负y�
 累计功率按实际交付的总样本数计算，变长调用不再由最后块长反推；
 提交权重/历史/累计指标后显式emit out(1)，下游失败不回滚。
 detail为非实时派生JSON，frames仍表示正帧调用次数；
-参考[整体FxLMS及实现边界](../../../components/orpheus/builtin/anc_fxlms/README.md)。
+参考[整体FxLMS及实现边界](../../../examples/anc_fxlms_teaching/components/anc_fxlms/README.md)。
 
 coherence_matrix以in驱动，显式fft_size载荷独立于Task量子；
 保留原f32基2FFT、前半谱EMA、低能量频点计零与非对角均值历史。

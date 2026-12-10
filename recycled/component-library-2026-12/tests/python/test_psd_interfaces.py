@@ -57,7 +57,7 @@ def test_psd_four_entries(tmp_path, channels, frames, smoothing):
         "channels": parameter(channels, 32), "calls": scalar("int", 0),
         "last": scalar("float", 0.0), "frame": scalar("int", 0),
     }, CAPTURE.replace("@FRAMES@", str(frames)))
-    manifest = ROOT / "components" / "orpheus" / "builtin" / "psd" / "component.yaml"
+    manifest = ROOT / "recycled/component-library-2026-12/components/psd" / "component.yaml"
     manifests = [source, manifest, capture]
     registry = Registry()
     for item in manifests:

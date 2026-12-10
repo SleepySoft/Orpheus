@@ -1,6 +1,8 @@
 id: orpheus.builtin.spatial_enhancer
-name: "M/S立体声展宽"
-category: "路由与混音"
+name: M/S立体声宽度调整
+category: 路由与混音
+order: 90
+palette_level: advanced
 description: >-
   同帧M/S空间增强：侧声展宽、高通清亮和单声混合；三旋钮逐样本平滑，
   保留原高通递推与float32运算顺序。每次in到达计算后显式交付1号out，

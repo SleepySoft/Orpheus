@@ -85,7 +85,7 @@ def test_fade_main_input_is_the_only_driver(tmp_path, external, channels, frames
         "calls": scalar("int", 0), "last": scalar("float", 0.0), "frame": scalar("int", 0),
     }, CAPTURE.replace("limiter_capture", "fade_capture").replace("@FRAMES@", str(frames)).replace(
         "@COUNT@", str(frames * channels)).replace("@EXPECTED@", ",".join(map(str, expected))))
-    manifests = [source, capture, *[ROOT / "components" / "orpheus" / "builtin" / name / "component.yaml"
+    manifests = [source, capture, *[(ROOT / "recycled/component-library-2026-12/components" / name if name == "fade" else ROOT / "components/orpheus/builtin" / name) / "component.yaml"
                                    for name in ("fade", "wav_out")]]
     registry = Registry()
     for manifest in manifests:

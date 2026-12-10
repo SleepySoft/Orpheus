@@ -64,7 +64,7 @@ def test_indexed_gain_each_delivery_advances_ramp_once(tmp_path, channels, frame
         "calls": scalar("int", 0), "last": scalar("float", 0.0), "frame": scalar("int", 0),
     }, CAPTURE.replace("@VALUES@", ",".join(format(value, ".9g") for value in expected))
         .replace("@FRAMES@", str(frames)).replace("@COUNT@", str(channels * frames)))
-    gain = ROOT / "components" / "orpheus" / "builtin" / "indexed_gain" / "component.yaml"
+    gain = ROOT / "recycled/component-library-2026-12/components/indexed_gain" / "component.yaml"
     manifests = [source, gain, capture]
     registry = Registry()
     for manifest in manifests:

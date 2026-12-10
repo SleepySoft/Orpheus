@@ -1,6 +1,8 @@
 id: orpheus.builtin.scalar_math
 name: 标量基础运算
-category: "数学与控制"
+category: 数学与数组
+order: 60
+palette_level: advanced
 version: 1.2.0
 abi_version: 7
 package_type: source

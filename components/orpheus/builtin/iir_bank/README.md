@@ -1,5 +1,9 @@
 # iir_bank — 级联二阶滤波器组
 
+## 用途与典型接线
+
+逐级级联二阶节，适合多级均衡。每节系数顺序为[b0,b1,b2,a1,a2]，不含重复a0；想按频率/Q设计单节时用biquad。
+
 接口声明是唯一事实源；独立CLI生成类型化壳，算法只在每次真实 `in`
 交付时执行，完成所有通道并提交历史后先发出纯触发 `ready(2)`，再交付音频 `out(1)`。
 同一Task拍内多次到达分别处理，不按Task计数去重；下游失败不回滚已处理历史。
@@ -69,3 +73,39 @@ x  = y
 | `pooliirAccelerator.h` / `pooliirAccel` CRL | 软件级联循环，无GLXP硬件加速 |
 | SAS_PeripheralEq / PostEQ / HoligramIir | 按各自级数与通道系数配置 |
 | MixEqpooliirCoeffs / OutputEQpooliirCoeffs | 对应模式的BULK槽 |
+
+<!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
+
+## 完整接口与参数对照
+
+下面按当前组件声明列出接口、默认值与更新边界。`重新准备`意味着停止后重新配置/编译；运行期改值是否可连控制链，还需同时满足bindable/control_source和类型、shape要求。端口交付与块末参数控制链是两条不同的调用路径。
+
+所属分类：滤波与均衡；组件库层级：高级。
+
+### 处理与边界
+
+可配置级数的DF2T级联，五项系数顺序为[b0,b1,b2,a1,a2]；与直接型多项式iir不同
+
+### 端口
+
+| 端口 | 方向与载荷 | 通道与每次数据量 | 触发及使用条件 |
+|---|---|---|---|
+| `in` | input / audio f32 | param:channels通道 × 跟随有效输入/配置项 | 实际到达可触发处理 |
+| `out` | output / audio f32 | param:channels通道 × 跟随有效输入/配置项 | 交付编号1 |
+| `ready` | output / trigger  | 纯触发，不携带PCM | 交付编号2 |
+
+### 参数与观测
+
+| 参数 | 含义与类型 | 默认值 | 范围或形状 | 生效与访问 |
+|---|---|---|---|---|
+| `channels` | 通道数 / int | 2 | 范围 [1, 64] | 重新准备后生效；改变端口签名 |
+| `num_stages` | 级数 / int | 4 | 范围 [1, 16] | 重新准备后生效 |
+| `coefs_mode` | 系数模式 / string | "shared" | 选项 shared, per_channel | 重新准备后生效；改变端口签名 |
+| `coefs` | 初始系数（未提供部分保持单位节） / string | "1,0,0,0,0" | 以声明与算法校验为准 | 重新准备后生效；数组资源 |
+| `initial_coefs_per_channel` | 逐通道系数初值（空值使用coefs） / string。per_channel模式使用紧凑CSV，按num_stages展开到每通道80项固定跨度；只注册当前模式的BULK槽 | "" | shape ['param:channels', 16, 5] | 重新准备后生效；数组资源 |
+| `processing_enabled` | 处理使能（0输出正零并冻结历史） / int | 1 | 范围 [0, 1] | 立即更新；允许控制输入；可作控制源；可读回 |
+| `stages_per_channel` | 每通道实际级数（空值沿用统一级数） / string。非空时严格提供channels项0到num_stages的整数；0级逐位复制，未用级不读取系数或更新历史 | "" | 以声明与算法校验为准 | 重新准备后生效 |
+
+### 与相近组件的选择
+
+先按本页输入输出、shape和更新策略选择，再核对上游数据是否已准备。实际组件源码与声明位于同目录；不要仅凭显示名推定它会等待其它输入、自动补齐数据或更改Task节拍。

@@ -1,6 +1,8 @@
 id: orpheus.builtin.trigger_selector
 name: 分频选拍器
 category: 驱动与缓冲
+order: 20
+palette_level: common
 version: 1.0.0
 abi_version: 7
 package_type: source

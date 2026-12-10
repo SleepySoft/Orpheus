@@ -1,6 +1,8 @@
 id: orpheus.builtin.sport_tdm_in
 name: SPORT/TDM 输入
-category: "平台与通信"
+category: 工程与平台
+order: 40
+palette_level: advanced
 description: >-
   SPORT/TDM DMA slot 到图内交错 f32 的输入边界；物理 slot 映射和格式由工程顶层
   sport_bindings 配置。生成的 SPORT adapter 解码 slot 后经 out 的 samples 绑定

@@ -1,6 +1,8 @@
 id: orpheus.builtin.audio_reblock_fifo
 name: 音频重分块 FIFO
 category: 驱动与缓冲
+order: 50
+palette_level: advanced
 version: 1.0.0
 abi_version: 7
 package_type: source

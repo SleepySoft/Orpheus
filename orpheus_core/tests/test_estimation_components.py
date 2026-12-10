@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import math
+import shutil
 import uuid
 import wave
 from pathlib import Path
@@ -47,13 +48,16 @@ def _write_input(pdir: Path, samples: list[float], ch: int = 1) -> None:
         w.writeframes((np.clip(arr, -1, 1) * 32767).astype("<i2").tobytes())
 
 
-def _run(client, comp_id: str, params: dict, samples: list[float], ch: int = 1) -> list[dict]:
+def _run(client, comp_id: str, params: dict, samples: list[float], ch: int = 1, component_sources=()) -> list[dict]:
     name = f"est_{uuid.uuid4().hex[:8]}"
     _CREATED.append(name)
     assert client.post("/api/projects", json={"name": name}).status_code == 201
     pdir = ROOT / "workspace" / name
     _write_input(pdir, samples, ch)
     doc = client.get(f"/api/projects/{name}").json()
+    for source in component_sources:
+        shutil.copytree(source, pdir / "components" / source.name)
+        doc.setdefault("imports", []).append(f"components/{source.name}/component.yaml")
     doc["sample_rate"] = 48000
     doc["block_size"] = 128
     doc["graph"] = {
@@ -75,24 +79,6 @@ def _run(client, comp_id: str, params: dict, samples: list[float], ch: int = 1) 
     return result["probes"]
 
 
-@pytest.mark.skipif(
-    not (ROOT / "build" / "orpheus_runtime.exe").exists()
-    or not (ROOT / "build" / "components").exists(),
-    reason="runtime and components not built",
-)
-def test_psd_spectrum_peak_bin(client) -> None:
-    """1kHz 正弦 → 1023 点 Nyquist 映射的峰值接近 1kHz。"""
-    n = 4800
-    sine = [0.5 * math.sin(2 * math.pi * 1000.0 * i / 48000.0) for i in range(n)]
-    probes = _run(client, "psd", {"smoothing": 4}, sine)
-    spec = [p for p in probes if p["node"] == "est" and p["param"] == "spectrum"]
-    assert spec
-    bins = spec[-1]["value"]
-    assert isinstance(bins, list) and len(bins) == 1023
-    peak = max(range(len(bins)), key=lambda k: bins[k])
-    assert bins[peak] > 0.2
-    peak_freq = peak * 24000 / (len(bins) - 1)
-    assert 700 <= peak_freq <= 1300
 
 
 @pytest.mark.skipif(

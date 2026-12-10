@@ -7,9 +7,14 @@ COMPONENTS = ROOT / "recycled/baf/components"
 
 def component_manifest(name):
     private = COMPONENTS / name / "component.yaml"
-    return private if private.is_file() else ROOT / "components/orpheus/builtin" / name / "component.yaml"
+    if private.is_file():
+        return private
+    recent = ROOT / "recycled/component-library-2026-12/components" / name / "component.yaml"
+    return recent if recent.is_file() else ROOT / "components/orpheus/builtin" / name / "component.yaml"
 
 
 def load_snapshot(registry):
-    for path in sorted(COMPONENTS.glob("*/component.yaml")):
-        registry.add_manifest(path)
+    roots = [COMPONENTS, ROOT / "recycled/component-library-2026-12/components"]
+    for root in roots:
+        for path in sorted(root.glob("*/component.yaml")):
+            registry.add_manifest(path)

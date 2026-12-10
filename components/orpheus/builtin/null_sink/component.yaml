@@ -1,6 +1,8 @@
 id: orpheus.builtin.null_sink
 name: "音频丢弃端"
-category: "输入与输出"
+category: 输入与输出
+order: 80
+palette_level: common
 description: 接收音频输入并丢弃，用于终止不需要的支路（如侧链电平检测）。
 version: 1.0.0
 abi_version: 7

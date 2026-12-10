@@ -1,6 +1,8 @@
 id: orpheus.builtin.block_split
 name: 音频拆块器
-category: "驱动与缓冲"
+category: 驱动与缓冲
+order: 110
+palette_level: advanced
 description: >-
   同采样率大块转小块。in到达只保存完整大块，不调用下游；
   tick纯触发入口每次消费一小块并交付1号out。水位不改变调用时机，

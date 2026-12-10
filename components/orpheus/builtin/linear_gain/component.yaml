@@ -1,6 +1,8 @@
 id: orpheus.builtin.linear_gain
 name: 线性增益
-category: 基础运算
+category: 增益与动态
+order: 20
+palette_level: common
 description: 逐样本乘以线性增益，计算后在算法当前位置显式交付下游。
 version: 1.0.0
 abi_version: 7

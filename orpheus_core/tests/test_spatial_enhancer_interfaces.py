@@ -8,7 +8,7 @@ from orpheus_core.project import Connection, Graph, Node, PortRef, Project
 from orpheus_core.registry import Registry
 from test_interface_delivery import ROOT, compile_delivery_backends, create_component, scalar
 from test_noise_slew_interfaces import CAPTURE
-from test_spectral_reduce_interfaces import SOURCE, f32
+from audio_test_fixtures import SOURCE, f32
 from test_table_interfaces import check_four_entries, four_entry_harness
 
 

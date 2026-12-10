@@ -1,6 +1,8 @@
 id: orpheus.builtin.fir_bank
 name: 多通道FIR滤波器组
 category: 滤波与均衡
+order: 80
+palette_level: advanced
 description: 共享、逐通道或按索引选择系数集；保留反向累加与异构有效抽头，完成后显式交付下游
 version: 1.1.0
 abi_version: 7

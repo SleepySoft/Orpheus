@@ -1,4 +1,4 @@
-status: proposal
+status: implemented
 date: '2026-12-10'
 source_count: 122
 category_order:
@@ -625,3 +625,13 @@ components:
   reason: access_bridge已有统一入口；此manifest目前已经ui_hidden。
   destination: 兼容读取及迁移层，退出可新建公共组件集合
   gate: 维持旧工程和旧codegen测试可读；确认迁移到顶层bridges完整后才物理移除manifest及旧模板。不能直接移进recycled使旧工程无法加载。
+implementation:
+  global_manifests: 117
+  public_entries: 116
+  common: 56
+  advanced: 60
+  compatibility: 1
+  migrated: 5
+  mergers: 仍保留，等待契约对拍
+  archive: recycled/component-library-2026-12
+  readmes: 117

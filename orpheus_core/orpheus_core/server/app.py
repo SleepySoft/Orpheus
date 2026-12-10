@@ -234,6 +234,7 @@ def _component_to_dict(info: ComponentInfo) -> dict[str, Any]:
         "name": m.get("name", info.id),
         "category": m.get("category", "未分类"),
         "order": m.get("order", 0),
+        "palette_level": m.get("palette_level", "common"),
         "description": m.get("description", ""),
         "clock_source": m.get("clock_source", False),
         "declared_interfaces": "interfaces" in m,

@@ -1,6 +1,8 @@
 id: orpheus.builtin.window
 name: 窗函数
-category: "频域与分析"
+category: 频域处理
+order: 10
+palette_level: common
 description: >-
   每次交付从系数数组开头逐样本加权；single模式超窗长部分乘1，
   repeat模式按window_size周期重复。初始系数允许不足窗长，余项补零；

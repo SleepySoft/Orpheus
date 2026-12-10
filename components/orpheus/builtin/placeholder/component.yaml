@@ -1,6 +1,8 @@
 id: orpheus.builtin.placeholder
 name: "音频占位桩"
-category: "输入与输出"
+category: 工程与平台
+order: 10
+palette_level: common
 description: 可运行的音频骨架桩；没有模型算法。端口签名由 interface JSON 参数逐实例声明（可变签名），编译器展开为真实端口；通过节点 TODO 记录源码索引、下一步和验收条件。
 version: 1.1.0
 abi_version: 7

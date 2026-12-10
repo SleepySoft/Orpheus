@@ -8,6 +8,7 @@ noise_reduction_db = 10*log10(P_d / P_e)，正值表示降噪。
 from __future__ import annotations
 
 import math
+import shutil
 import uuid
 import wave
 from pathlib import Path
@@ -18,7 +19,7 @@ from editor_client import EditorClient as TestClient
 
 from orpheus_core.server.app import create_app
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[4]
 _CREATED: list[str] = []
 
 
@@ -68,6 +69,8 @@ def _run_anc(client, params: dict, x: list[float], d: list[float], ch: int = 1) 
     _write_wav(pdir, "x.wav", x, ch)
     _write_wav(pdir, "d.wav", d, ch)
     doc = client.get(f"/api/projects/{name}").json()
+    shutil.copytree(ROOT / "recycled/component-library-2026-12/components/anc_fxlms", pdir / "components/anc_fxlms")
+    doc["imports"] = ["components/anc_fxlms/component.yaml"]
     doc["sample_rate"] = 48000
     doc["block_size"] = 128
     doc["graph"] = {

@@ -1,6 +1,8 @@
 id: orpheus.builtin.trigger_divider
 name: 触发分频器
 category: 驱动与缓冲
+order: 30
+palette_level: common
 description: >-
   对实际收到的触发逐次计数，仅在计数相位匹配时同步交付out。
   无PCM载荷、不推进时间线、不等待会合；下游错误不回滚已消费的触发。

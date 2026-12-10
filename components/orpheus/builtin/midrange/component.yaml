@@ -1,6 +1,8 @@
 id: orpheus.builtin.midrange
 name: "中频音调控制"
-category: "滤波与均衡"
+category: 滤波与均衡
+order: 30
+palette_level: common
 description: 二阶带通搁架音调控制（Direct Form II Transposed + 增益斜坡），gain_db=0 平直
 version: 1.0.0
 abi_version: 7

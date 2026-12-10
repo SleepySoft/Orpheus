@@ -1,6 +1,8 @@
 id: orpheus.builtin.same_tick_mux
 name: 多路同拍音频切换器
 category: 路由与混音
+order: 70
+palette_level: advanced
 description: 候选音频只存块，提交触发按同一 epoch 和帧位置选路并交付一次。新选路未就绪时维持当前路；已参与输出的路缺块时报错。
 version: 1.0.0
 abi_version: 7

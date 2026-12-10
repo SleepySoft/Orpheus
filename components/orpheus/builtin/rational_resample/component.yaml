@@ -1,6 +1,8 @@
 id: orpheus.builtin.rational_resample
 name: "有理倍采样率转换"
-category: "驱动与缓冲"
+category: 延迟与重采样
+order: 30
+palette_level: common
 description: >-
   L/M多相FIR转换，in每次接收完整input_frames载荷后显式交付1号out；
   输出长度为input_frames×up/down，须为正整数，不截断、不等待会合。

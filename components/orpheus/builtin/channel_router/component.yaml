@@ -1,6 +1,8 @@
 id: orpheus.builtin.channel_router
 name: 通道索引路由
-category: "路由与混音"
+category: 路由与混音
+order: 10
+palette_level: common
 description: 按0起点索引映射输入通道，负值或越界置正零；空CSV为顺序映射，非空必须恰好为输出通道数个int32。每次输入交付立即处理，不支持输入输出重叠。
 version: 1.2.0
 abi_version: 7

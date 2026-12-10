@@ -1,6 +1,8 @@
 id: orpheus.builtin.sample_product
 name: 逐样本乘法
-category: "数学与控制"
+category: 数学与数组
+order: 30
+palette_level: common
 version: 1.1.0
 abi_version: 7
 package_type: source

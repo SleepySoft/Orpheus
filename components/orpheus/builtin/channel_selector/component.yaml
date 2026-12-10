@@ -1,6 +1,8 @@
 id: orpheus.builtin.channel_selector
 name: "双源通道选择"
-category: "路由与混音"
+category: 路由与混音
+order: 80
+palette_level: advanced
 description: 按运行期整数索引从A后接B的逻辑通道空间选路，可选逐通道线性增益。每个入口逐次处理当前可见输入，不等待；无效或未接输入输出正零，不执行乘法。禁止输出与输入重叠。
 version: 1.2.0
 abi_version: 7

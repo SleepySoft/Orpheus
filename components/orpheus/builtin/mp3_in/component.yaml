@@ -1,8 +1,9 @@
 id: orpheus.builtin.mp3_in
 name: MP3 文件输入
 category: 输入与输出
+order: 90
+palette_level: advanced
 description: 准备期解码并转换为图采样率/通道数，随后按真实调用输出与尾部补零；不在process读文件或解码
-order: 3
 version: 1.1.0
 abi_version: 7
 package_type: source

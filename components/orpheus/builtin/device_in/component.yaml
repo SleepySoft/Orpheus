@@ -1,11 +1,12 @@
 id: orpheus.builtin.device_in
 name: 声卡音频输入
 category: 输入与输出
+order: 30
+palette_level: common
 description: >-
   PC宿主在推进前将真实采集块填入out缓冲；组件不做设备IO，校验后真实交付out(1)。
   使用宿主本次帧数，允许设备周期尾部短块；交付时间按实际采集帧累计。
   设备选择/环回和硬件时钟由宿主负责，不伪造采集、不自动补齐或等待。
-order: 1
 platforms: [win]
 version: 1.1.0
 abi_version: 7

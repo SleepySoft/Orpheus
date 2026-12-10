@@ -4,8 +4,9 @@ import { fuzzyMatch } from './fuzzy';
 
 // 通用组件按功能排列，工程分组始终置顶；未知分类仍可显示。
 const TOP_ORDER = [
-  '输入与输出', '驱动与缓冲', '路由与混音', '增益与动态', '滤波与均衡',
-  '频域与分析', '自适应与降噪', '数学与控制', '平台与通信',
+  '输入与输出', '路由与混音', '增益与动态', '滤波与均衡', '延迟与重采样',
+  '频域处理', '测量与观测', '数学与数组', '控制与平滑', '驱动与缓冲',
+  '自适应与降噪', '工程与平台',
 ];
 
 function topSort(a, b) {
@@ -44,16 +45,22 @@ function countItems(node) {
   return n;
 }
 
-function flattenItems(node) {
-  let out = [...node.items];
-  for (const ch of node.children.values()) out = out.concat(flattenItems(ch));
-  return out;
+function catalogSort(a, b) {
+  const pa = (a.category || '未分类').split('/');
+  const pb = (b.category || '未分类').split('/');
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const compared = i === 0 ? topSort(pa[i] || '', pb[i] || '')
+      : (pa[i] || '').localeCompare(pb[i] || '', 'zh');
+    if (compared) return compared;
+  }
+  return leafSort(a, b);
 }
 
 /** Left-hand palette: project subcomponents + category tree of global components. */
 export default function Palette({ components, subsMeta, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowReadme, onCreateSource, readOnly = false }) {
   const [collapsed, setCollapsed] = useState({ '@project-subs': true, '@project-custom': true });
   const [query, setQuery] = useState('');
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const projectSubs = useMemo(
     () => subsMeta.map((sub) => ({ item: subCatalogEntry(sub), deletable: !sub.read_only })),
@@ -67,9 +74,14 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
     () => visibleComponents.filter((component) => component.project_local || component.user_owned).sort(leafSort),
     [visibleComponents]
   );
-  const tree = useMemo(
-    () => buildTree(visibleComponents.filter((component) => !component.project_local && !component.user_owned)),
+  const publicComponents = useMemo(
+    () => visibleComponents.filter((component) => !component.project_local && !component.user_owned).sort(catalogSort),
     [visibleComponents]
+  );
+  const advancedCount = publicComponents.filter((component) => component.palette_level === 'advanced').length;
+  const tree = useMemo(
+    () => buildTree(publicComponents.filter((component) => showAdvanced || component.palette_level !== 'advanced')),
+    [publicComponents, showAdvanced]
   );
 
   const onDragStart = (event, componentId) => {
@@ -84,9 +96,9 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
     () => [
       ...projectSubs,
       ...projectCustom.map((item) => ({ item, deletable: false })),
-      ...flattenItems(tree).map((c) => ({ item: c, deletable: false })),
+      ...publicComponents.map((item) => ({ item, deletable: false })),
     ],
-    [projectSubs, projectCustom, tree]
+    [projectSubs, projectCustom, publicComponents]
   );
   const searching = query.trim().length > 0;
   const results = searching
@@ -105,6 +117,9 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
     >
       <div className="palette-item-name">
         <span>{c.name || c.id.split('.').pop()}</span>
+        {c.palette_level === 'advanced' && !c.project_local && !c.user_owned && (
+          <small className="palette-level">高级</small>
+        )}
         <span className="palette-item-actions">
           {!c.sub && onShowReadme && (
             <button
@@ -193,15 +208,18 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
           const count = countItems(ch);
           return (
             <div key={cp} className="palette-category">
-              <div
+              <button
+                type="button"
                 className={`palette-category-header${depth > 0 ? ' sub' : ''}`}
+                aria-label={ch.name}
+                aria-expanded={!collapsed[cp]}
                 style={depth > 0 ? { marginLeft: depth * 10 } : undefined}
                 onClick={() => toggle(cp)}
               >
                 <span className="palette-caret">{collapsed[cp] ? '▶' : '▼'}</span>
                 {ch.name}
                 <span className="palette-count">{count}</span>
-              </div>
+              </button>
               {!collapsed[cp] && renderNode(ch, cp, depth + 1)}
             </div>
           );
@@ -224,6 +242,13 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      {advancedCount > 0 && (
+        <label className="palette-advanced">
+          <input type="checkbox" checked={showAdvanced} onChange={(e) => setShowAdvanced(e.target.checked)} />
+          显示高级组件（{advancedCount}）
+          <small>搜索包含全部组件</small>
+        </label>
+      )}
       {searching ? (
         <div className="palette-category">
           <div className="palette-category-header static">搜索结果（{results.length}）</div>

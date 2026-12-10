@@ -38,7 +38,7 @@ _RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (re.compile(r"speedbounds", re.I), "orpheus.builtin.interp_lut", "substitute"),
     (re.compile(r"reverb", re.I), None, "missing"),
     (re.compile(r"switch", re.I), "orpheus.builtin.switch", "builtin"),
-    (re.compile(r"spatialfader", re.I), "orpheus.builtin.fade", "substitute"),
+    (re.compile(r"spatialfader", re.I), None, "missing"),
     (re.compile(r"(?:output|input)_select|inputselect|router", re.I), "orpheus.builtin.output_router", "builtin"),
     (re.compile(r"selector", re.I), "orpheus.builtin.input_select", "substitute"),
     # 环绕离散选择器（多路并行 select）-> 变量选择器；须在 atmos 之前匹配
@@ -57,12 +57,12 @@ _RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (re.compile(r"delay", re.I), "orpheus.builtin.delay", "builtin"),
     (re.compile(r"gain", re.I), "orpheus.builtin.gain", "builtin"),
     (re.compile(r"mute", re.I), "orpheus.builtin.mute", "builtin"),
-    (re.compile(r"fade", re.I), "orpheus.builtin.fade", "builtin"),
+    (re.compile(r"fade", re.I), None, "missing"),
     (re.compile(r"bass", re.I), "orpheus.builtin.bass", "builtin"),
     (re.compile(r"midrange", re.I), "orpheus.builtin.midrange", "builtin"),
     (re.compile(r"treble", re.I), "orpheus.builtin.treble", "builtin"),
     (re.compile(r"mixer", re.I), "orpheus.builtin.mixer", "builtin"),
-    (re.compile(r"psd", re.I), "orpheus.builtin.psd", "builtin"),
+    (re.compile(r"psd", re.I), None, "missing"),
     (re.compile(r"bufferin|bufferout|块缓冲", re.I), None, "na"),
     (re.compile(r"正弦调制", re.I), "orpheus.builtin.sine_mod", "builtin"),
 ]

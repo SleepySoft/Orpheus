@@ -1,6 +1,8 @@
 id: orpheus.builtin.interp_lut
 name: "参数查表插值"
-category: "数学与控制"
+category: 控制与平滑
+order: 10
+palette_level: common
 description: "参数x在组件持有的x_axis/y_axis表中作一维线性插值，结果y可读回并显示历史；音频仅直通。需要通过数据端口传入查找表时使用bulk_lookup。"
 version: 1.0.0
 abi_version: 7
