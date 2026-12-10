@@ -8,6 +8,7 @@ package_type: source
 algorithm: {lifecycle: [validate, prepare, reset]}
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:cols", process: true}
+  targets: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: "param:rows*param:cols", timing: latest}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:rows", drive_port_no: 1}
   rows: {name: 输出行数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
   cols: {name: 输入列数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
@@ -18,7 +19,7 @@ interfaces:
   interp_method: {name: 插值方法（0线性，1对数线性）, type: int, default: 0, range: [0, 1], update_policy: restart_required}
   ramp_coeff: {name: IIR斜坡系数, type: float, default: 0.0, range: [0.0, 1.0], update_policy: restart_required}
   freeze: {name: 冻结, type: int, default: 0, range: [0, 1], update_policy: immediate, bindable: true, readback: true, persistent: true}
-  execution_mode: {name: 执行模式（0插值请求，1序列接收目标）, type: int, default: 0, range: [0, 1], update_policy: restart_required}
+  execution_mode: {name: 执行模式（0表插值，1序列接收，2数据口接收）, type: int, default: 0, range: [0, 2], update_policy: restart_required}
   requested_gains:
     name: 待接收目标矩阵
     type: string

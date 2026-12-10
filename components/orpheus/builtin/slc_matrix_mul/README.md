@@ -30,6 +30,7 @@ surround_index(0-255, 用户控制)
 
 - `execution_mode=0`：由`tables/interp_x/interp_index`生成目标，`freeze`控制平滑。
 - `execution_mode=1`：从`requested_gains`接收外部目标；奇数`sequence`冻结，变化的偶数序列锁存目标。
+- `execution_mode=2`：每次音频触发读取 `targets` 上最新的完整行主序矩阵；该数据口不驱动。首次直接采用目标，之后逐样本渐变，`freeze` 控制平滑。不使用外部写入序列。
 - `requested_gains`、`accepted_targets`、`active_gains`分别表示待接收、已接收和实际当前矩阵，可通过BULK接口访问。
 - `sequence`为块边界更新；`last_sequence/initialized`为状态探针。
 
@@ -38,6 +39,7 @@ surround_index(0-255, 用户控制)
 | 端口 | 方向 | 类型 | 通道 |
 |------|------|------|------|
 | `in` | 输入 | audio f32 | param:cols |
+| `targets` | 数据输入（仅模式 2 使用） | bulk f32 | 1，块长 `rows × cols` |
 | `out` | 输出 | audio f32 | param:rows |
 
 输入输出通道数可独立配置（rows != cols 时实现上混/下混）。

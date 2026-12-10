@@ -25,6 +25,7 @@ static int parse(const char* text, float* output, unsigned capacity, bool single
 
 int orpheus_builtin_slc_matrix_mul_validate(const orpheus_builtin_slc_matrix_mul_Parameters* p) {
     unsigned parsed=0,count=(unsigned)p->rows*p->cols;
+    if (p->execution_mode==2) return ORPHEUS_OK;
     if (p->execution_mode==1) {
         int rc=parse(p->requested_gains,NULL,count,true,&parsed);
         return rc ? rc : parsed && parsed!=count ? ORPHEUS_ERR_INVALID_ARG : ORPHEUS_OK;
@@ -72,6 +73,7 @@ int orpheus_builtin_slc_matrix_mul_prepare(orpheus_builtin_slc_matrix_mul_State*
     (void)config;
     memset(&s->algorithm,0,sizeof(s->algorithm));
     s->last_sequence=0;s->initialized=false;
+    if (s->execution_mode==2) return ORPHEUS_OK;
     unsigned count=(unsigned)s->rows*s->cols,parsed=0;
     if (s->execution_mode==1)
         return parse(s->requested_gains,s->algorithm.requested_gains,count,true,&parsed);
@@ -90,7 +92,7 @@ int orpheus_builtin_slc_matrix_mul_prepare(orpheus_builtin_slc_matrix_mul_State*
 }
 
 int orpheus_builtin_slc_matrix_mul_reset(orpheus_builtin_slc_matrix_mul_State* s) {
-    if (s->execution_mode==1) {
+    if (s->execution_mode!=0) {
         s->initialized=false;s->last_sequence=0;
     } else {
         compute_target(s);
@@ -133,6 +135,16 @@ int orpheus_builtin_slc_matrix_mul_algorithm(orpheus_builtin_slc_matrix_mul_Stat
                 s->accepted_targets[k]=s->algorithm.requested_gains[k];
             }
             s->last_sequence=s->sequence;
+        }
+    } else if (s->execution_mode==2) {
+        if (!io->targets.samples || io->targets.buffer->frame_count!=count)
+            return ORPHEUS_ERR_INVALID_ARG;
+        for (unsigned k=0;k<count;++k)
+            if (!isfinite(io->targets.samples[k])) return ORPHEUS_ERR_INVALID_ARG;
+        memcpy(s->accepted_targets,io->targets.samples,count*sizeof(float));
+        if (!s->initialized) {
+            memcpy(s->active_gains,s->accepted_targets,count*sizeof(float));
+            s->initialized=true;
         }
     } else if (s->algorithm.last_index!=s->interp_index) {
         compute_target(s);

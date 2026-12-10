@@ -20,6 +20,11 @@ interfaces:
     sample_format: f32
     channels: param:channels
     drive_port_no: 1
+  ready:
+    name: 滤波完成触发
+    direction: output
+    type: trigger
+    drive_port_no: 2
   channels:
     name: 通道数
     type: int

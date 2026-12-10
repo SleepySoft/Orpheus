@@ -1,7 +1,7 @@
 # iir_bank — 级联二阶滤波器组
 
 接口声明是唯一事实源；独立CLI生成类型化壳，算法只在每次真实 `in`
-交付时执行，完成所有通道并提交历史后显式 `emit out(1)`。
+交付时执行，完成所有通道并提交历史后先发出纯触发 `ready(2)`，再交付音频 `out(1)`。
 同一Task拍内多次到达分别处理，不按Task计数去重；下游失败不回滚已处理历史。
 `out` 保留实际输入交付的时间锚点、epoch和质量标志。
 
@@ -15,6 +15,7 @@ python scripts\generate_component.py components\orpheus\builtin\iir_bank\compone
 |---|---|
 | `in` | audio f32，`channels`通道，`process: true` |
 | `out` | 同规格音频，`drive_port_no: 1` |
+| `ready` | 滤波完成的纯触发，不携带 PCM；在 `out` 之前执行，`drive_port_no: 2` |
 | `channels` | 1～64，默认2，重启更新 |
 | `num_stages` | 1～16，默认4，重启更新 |
 | `stages_per_channel` | 空值沿用统一级数；否则严格提供每通道0～num_stages项数 |

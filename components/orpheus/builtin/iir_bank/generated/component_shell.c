@@ -9,6 +9,7 @@ _Static_assert(_Generic(&(((orpheus_builtin_iir_bank_State*)0)->algorithm.per_ch
 static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="ready", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -23,7 +24,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.iir_bank", .version="1.5.0", .abi_version=7,
-    .ports=ports, .port_count=2,
+    .ports=ports, .port_count=3,
     .params=params, .param_count=7,
     .state_size=sizeof(orpheus_builtin_iir_bank_State), .alignment=_Alignof(orpheus_builtin_iir_bank_State),
     .scratch_size=0, .latency_samples=0,
@@ -334,6 +335,12 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     }
     io.out.delivery=(OrpheusDelivery){.buffer=io.out.buffer, .frame_index=ctx->frame_index,
         .epoch=ctx->epoch, .timeline_flags=ctx->timeline_flags};
+    io.ready.active=true;
+    io.ready.drive_port_no=2u;
+    if (ctx->outputs && ctx->output_count>(1) && ctx->outputs[1])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.ready.delivery=(OrpheusDelivery){.buffer=NULL,.frame_index=ctx->frame_index,
+        .epoch=ctx->epoch,.timeline_flags=ctx->timeline_flags};
     return orpheus_builtin_iir_bank_algorithm(s, &io, ctx);
 }
 static const OrpheusComponentInterface interface = {

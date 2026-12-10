@@ -125,5 +125,6 @@ int orpheus_builtin_iir_bank_algorithm(orpheus_builtin_iir_bank_State* s,
         }
     }
     io->out.buffer->frame_count=ctx->frame_count;
-    return orpheus_builtin_iir_bank_emit_out(ctx,&io->out);
+    int rc=orpheus_builtin_iir_bank_emit_ready(ctx,&io->ready);
+    return rc ? rc : orpheus_builtin_iir_bank_emit_out(ctx,&io->out);
 }
