@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function ParameterWorkspace({ open, onOpenChange, children, readOnly = false }) {
+export default function ParameterWorkspace({ open, onOpenChange, children, navigation, readOnly = false }) {
   const [popup, setPopup] = useState(null);
   const [error, setError] = useState('');
 
@@ -61,7 +61,7 @@ export default function ParameterWorkspace({ open, onOpenChange, children, readO
   const panel = (
     <section className="rightbar" aria-label="参数配置">
       <div className="side-panel-header">
-        <span>参数 / 子组件</span>
+        <span>属性检查</span>
         <div className="parameter-panel-actions">
           <button className="side-collapse" onClick={popup ? restore : detach}>
             {popup ? '收回侧栏' : '独立窗口'}
@@ -72,6 +72,7 @@ export default function ParameterWorkspace({ open, onOpenChange, children, readO
       </div>
       {error && <p className="parameter-window-error" role="alert">{error}</p>}
       {readOnly && <p className="muted">当前页面只读；未保存内容仍保留，可复制后再接管。</p>}
+      {navigation}
       <fieldset className="edit-controls" disabled={readOnly}>{children}</fieldset>
     </section>
   );

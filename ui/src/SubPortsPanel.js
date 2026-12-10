@@ -8,7 +8,7 @@ import { canEditDesignParameter, isInitializationParameter } from './interfaceMo
  */
 export default function SubPortsPanel({
   sub, viewNodes, onAddPort, onRemovePort, onAddParameter, onRemoveParameter,
-  highlightedExport,
+  highlightedExport, visible = true,
 }) {
   const [direction, setDirection] = useState('input');
   const [mapsTo, setMapsTo] = useState('');
@@ -17,9 +17,9 @@ export default function SubPortsPanel({
   const highlightedRef = useRef(null);
 
   useEffect(() => {
-    if (!highlightedExport || !highlightedRef.current) return;
+    if (!visible || !highlightedExport || !highlightedRef.current) return;
     highlightedRef.current.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }, [highlightedExport]);
+  }, [highlightedExport, visible]);
 
   const options = [];
   for (const n of viewNodes) {
@@ -43,7 +43,7 @@ export default function SubPortsPanel({
 
   return (
     <div className="subports">
-      <h4>接口端口（{sub.name}）</h4>
+      <h4>模块对外端口</h4>
       {sub.ports.length === 0 && <p className="muted">尚无端口。添加端口后上层才能连线。</p>}
       {sub.ports.map((p) => (
         <div
@@ -78,7 +78,7 @@ export default function SubPortsPanel({
           添加
         </button>
       </div>
-      <h4>公开参数</h4>
+      <h4>模块公开参数</h4>
       {(sub.public_parameters || []).length === 0 && <p className="muted">尚无公开参数。</p>}
       {(sub.public_parameters || []).map((p) => (
         <div

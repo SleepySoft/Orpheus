@@ -29,8 +29,8 @@ export default function ParamPanel({
   if (!node) {
     return (
       <div className="sidebar">
-        <h3>参数面板</h3>
-        <p className="muted">选择一个节点编辑参数；从左侧拖入组件添加节点。</p>
+        <h3>组件属性</h3>
+        <p className="muted">在画布中选择组件，查看和编辑该实例的参数；从左侧拖入组件可添加实例。</p>
       </div>
     );
   }
@@ -95,7 +95,7 @@ export default function ParamPanel({
 
   return (
     <div className="sidebar">
-      <h3>参数面板</h3>
+      <h3>组件属性</h3>
       <div className="node-ref">
         {referenceField('节点 ID', node.id)}
         <div className="node-ref-name">

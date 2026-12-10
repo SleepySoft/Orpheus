@@ -54,7 +54,7 @@ import DriveEdge from './DriveEdge';
 import { ADD_DRIVE_STEP } from './DriveSequence';
 import SignalLegend from './SignalLegend';
 import ParamPanel from './ParamPanel';
-import ParameterWorkspace from './ParameterWorkspace';
+import InspectorWorkspace from './InspectorWorkspace';
 import SignalLabelPanel from './SignalLabelPanel';
 import ParamBrowser from './ParamBrowser';
 import Palette from './Palette';
@@ -1211,6 +1211,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   );
 
   const activateView = useCallback((viewKey, path) => {
+    setHighlightedExport(null);
     if (path) setViewPaths((previous) => ({ ...previous, [viewKey]: path }));
     setOpenTabs((tabs) => tabs.includes(viewKey) ? tabs : [...tabs, viewKey]);
     setActiveView(viewKey);
@@ -2670,8 +2671,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             onConnectStart={onConnectStart}
             onConnectEnd={onConnectEnd}
             onEdgeUpdate={(edge, params) => onConnect(params, edge)}
-            onNodeClick={(_, node) => { setEdgeInspection(null); setSelectedId(node.id); }}
+            onNodeClick={(_, node) => { setHighlightedExport(null); setEdgeInspection(null); setSelectedId(node.id); }}
             onEdgeClick={(_, edge) => {
+              setHighlightedExport(null);
               if (edge.type === 'audio'
                 || (edge.type === 'control' && edge.data?.mismatch)) {
                 inspectEdge(edge.id);
@@ -2680,7 +2682,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               }
             }}
             onNodeDoubleClick={onNodeDoubleClick}
-            onPaneClick={() => { setEdgeInspection(null); setSelectedId(null); }}
+            onPaneClick={() => { setHighlightedExport(null); setEdgeInspection(null); setSelectedId(null); }}
             onSelectionChange={({ nodes: sn }) => {
               const ids = (sn || []).map((n) => n.id);
               setSelectedIds(ids);
@@ -2707,7 +2709,24 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           <AlterGroupOverlay nodes={displayNodes} />
           </NodeActionsContext.Provider>
         </div>
-        <ParameterWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}>
+        <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
+          contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
+          module={activeSub} node={selectedNode} edge={inspectedEdge}
+          focusModuleKey={highlightedExport?.subId === activeSub?.id ? highlightedExport?.nonce : null}
+          modulePanel={activeSub && ((visible) => (
+              <SubPortsPanel
+                visible={visible}
+                key={activeSub.id}
+                sub={activeSub}
+                viewNodes={displayNodes}
+                onAddPort={addSubPort}
+                onRemovePort={removeSubPort}
+                onAddParameter={addSubParameter}
+                onRemoveParameter={removeSubParameter}
+                highlightedExport={highlightedExport?.subId === activeSub.id ? highlightedExport : null}
+              />
+          ))}
+          selectionPanel={<>
             {inspectedEdge?.type === 'audio' && (
               <SignalLabelPanel key={JSON.stringify([current, activeView, inspectedEdge.id])}
                 edge={inspectedEdge} editable={canEdit && !activeSub?.read_only}
@@ -2721,18 +2740,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{edgeError}</p>
               </section>
             )}
-            {activeSub && (
-              <SubPortsPanel
-                sub={activeSub}
-                viewNodes={displayNodes}
-                onAddPort={addSubPort}
-                onRemovePort={removeSubPort}
-                onAddParameter={addSubParameter}
-                onRemoveParameter={removeSubParameter}
-                highlightedExport={highlightedExport?.subId === activeSub.id ? highlightedExport : null}
-              />
-            )}
-            <ParamPanel
+            {!inspectedEdge && <ParamPanel
               node={selectedNode}
               viewKey={activeView}
               onParamChange={onParamChange}
@@ -2747,8 +2755,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               flowMode={flowMode}
               ctx={paramCtx}
               onInterfaceChange={onInterfaceChange}
-            />
-        </ParameterWorkspace>
+            />}
+          </>}
+        />
         <button
           className="side-toggle side-toggle-right"
           onClick={() => setRightOpen((v) => !v)}

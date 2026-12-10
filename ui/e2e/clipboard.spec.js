@@ -52,7 +52,7 @@ test('字段文字复制不被节点快捷键截获，整节点复制粘贴仍�
     window.getSelection().addRange(range);
   });
   await page.keyboard.press('Control+c');
-  await expect.poll(() => page.evaluate(() => window.copiedTexts)).toEqual(['参数面板']);
+  await expect.poll(() => page.evaluate(() => window.copiedTexts)).toEqual(['组件属性']);
   for (const [name, value] of [
     ['节点 ID', 'copy_node'], ['显示名', '可复制显示名'], ['组件类型', component.id],
   ]) {
