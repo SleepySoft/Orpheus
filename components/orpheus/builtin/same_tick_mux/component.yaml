@@ -1,0 +1,20 @@
+id: orpheus.builtin.same_tick_mux
+name: 多路同拍音频切换器
+category: 路由与混音
+description: 候选音频只存块，提交触发按同一 epoch 和帧位置选路并交付一次。新选路未就绪时维持当前路；已参与输出的路缺块时报错。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, prepare, reset, destroy]}
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:frames", count: "param:inputs", process: true}
+  tick: {direction: input, type: trigger, process: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:frames", drive_port_no: 1}
+  inputs: {name: 候选路数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  channels: {name: 每路通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  frames: {name: 每拍帧数, type: int, default: 32, range: [1, 65536], update_policy: restart_required, affects_signature: true}
+  base: {name: 启动基准路（从 1 起）, type: int, default: 1, range: [1, 32], update_policy: restart_required}
+  select: {name: 请求路（从 1 起）, type: int, default: 1, range: [1, 32], update_policy: block_boundary, persistent: true, readback: true}
+  ramp_ms: {name: 交叉淡化时长（0 为硬切）, type: float, default: 20, range: [0, 1000], unit: ms, update_policy: restart_required}
+memory: {alignment: 8}
+execution: {realtime_safe: true, supports_inplace: false}

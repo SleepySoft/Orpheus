@@ -1037,6 +1037,8 @@ class GraphCompiler:
         for node in project.graph.nodes.values():
             if node.component in ("orpheus.builtin.task_source", "orpheus.builtin.buffer_source") and project.flow_mode != "task_sequence":
                 raise CompileError("驱动源需要显式启用 flow_mode: task_sequence")
+            if node.component == "orpheus.builtin.same_tick_mux" and project.flow_mode != "task_sequence":
+                raise CompileError("多路同拍音频切换器需要显式启用 flow_mode: task_sequence")
             comp = self.registry.get(node.component)
             if comp is None or comp.package_type != "placeholder":
                 continue

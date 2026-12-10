@@ -1,0 +1,22 @@
+version: 0.1.0
+metadata:
+  name: 多路同拍音频切换 · 原声 / 衰减
+  description: 宿主每拍提交双声道节目；先交付两路候选，再触发切换器。运行时修改 select 可在原声与衰减间淡化。
+sample_rate: 48000
+block_size: 32
+flow_mode: task_sequence
+drive_connections:
+  - {from: "clock:out", to: "source:tick"}
+  - {from: "clock:out", to: "select:tick"}
+graph:
+  nodes:
+    - {id: clock, component: orpheus.builtin.task_source, params: {frequency_hz: 1500}, position: {x: 0, y: 0}}
+    - {id: source, label: 宿主双声道输入, component: orpheus.builtin.host_audio, params: {channels: 2}, position: {x: 320, y: 0}}
+    - {id: attenuate, label: 衰减候选, component: orpheus.builtin.gain, params: {channels: 2, gain: 0.25}, position: {x: 630, y: 220}}
+    - {id: select, component: orpheus.builtin.same_tick_mux, params: {inputs: 2, channels: 2, frames: 32, base: 1, select: 1, ramp_ms: 20}, position: {x: 940, y: 0}}
+    - {id: output, label: 宿主双声道输出, component: orpheus.builtin.host_audio, params: {channels: 2, mode: 1}, position: {x: 1280, y: 0}}
+  connections:
+    - {from: "source:out", to: "select:in0"}
+    - {from: "source:out", to: "attenuate:in"}
+    - {from: "attenuate:out", to: "select:in1"}
+    - {from: "select:out", to: "output:in"}
