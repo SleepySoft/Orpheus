@@ -43,6 +43,7 @@ from orpheus_core.interfaces import preview_interfaces
 from orpheus_core.project import ProjectLoader
 from orpheus_core.registry import ComponentInfo, Registry
 from orpheus_core.server.manager import ProjectError, ProjectManager, ProjectRecord
+from orpheus_core.server.component_resources import resource_files, read_resource
 from orpheus_core.server.edit_lease import install_edit_lease
 from orpheus_core.server.bridge_process_session import ProcessBridgeSession
 from orpheus_core.server.session_manager import RuntimeSessionManager
@@ -544,6 +545,30 @@ def create_app(project_root: Path, *,
              "project_local": global_manifests.get(info.id) != info.manifest_path.resolve()}
             for info in project_registry.list_components()
         ]
+
+    def component_resources(component_id: str, file: str | None, project=None):
+        info = (project.registry or registry).get(component_id) if project else registry.get(component_id)
+        if info is None:
+            raise HTTPException(404, f"组件不存在：{component_id}")
+        if file is not None:
+            return read_resource(info, file)
+        global_info = registry.get(component_id)
+        local = global_info is None or global_info.manifest_path.resolve() != info.manifest_path.resolve()
+        return {"id": info.id, "name": info.manifest.get("name", info.id),
+                "description": info.manifest.get("description", ""), "package_type": info.package_type,
+                "origin": "工程组件" if local else "组件库", "files": resource_files(info)}
+
+    @app.get("/api/components/{component_id}/resources")
+    def get_component_resources(component_id: str, file: str | None = None):
+        return component_resources(component_id, file)
+
+    @app.get("/api/projects/{name:project_name}/components/{component_id}/resources")
+    def get_project_component_resources(name: str, component_id: str, file: str | None = None):
+        try:
+            project = manager.get(name).project
+        except ProjectError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        return component_resources(component_id, file, project)
 
     @app.get("/api/components/{component_id}/readme")
     def get_component_readme(component_id: str) -> FileResponse:

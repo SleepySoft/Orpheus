@@ -65,8 +65,7 @@ import SubPortsPanel from './SubPortsPanel';
 import ProjectSettings from './ProjectSettings';
 import LessonPanel from './LessonPanel';
 import { NodeActionsContext } from './NodeActionsContext';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import ComponentResources from './ComponentResources';
 import NotesPanel from './NotesPanel';
 import AlterGroupOverlay from './AlterGroupOverlay';
 import TodoPanel from './TodoPanel';
@@ -178,9 +177,7 @@ function Editor() {
   const [showLesson, setShowLesson] = useState(false);
   const [lessonResult, setLessonResult] = useState(null);
   const [lessonChecking, setLessonChecking] = useState(false);
-  const [readmeComponentId, setReadmeComponentId] = useState(null);
-  const [readmeContent, setReadmeContent] = useState('');
-  const [readmeError, setReadmeError] = useState(null);
+  const [resourceRequest, setResourceRequest] = useState(null);
   const [nodeNotes, setNodeNotes] = useState({});
   const [nodeNotesDirty, setNodeNotesDirty] = useState(false);
   const [documentVersion, setDocumentVersion] = useState(0);
@@ -1138,32 +1135,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     [views, current, updateView, catalogById, canEditRef]
   );
 
-  /** 打开组件 README 弹窗；若组件没有 README 则回退显示 description。 */
-  const handleShowReadme = useCallback(
-    async (componentId) => {
-      const comp = catalogById[componentId];
-      const fallback = comp?.description
-        ? `${comp.description}\n\n> 该组件暂无 README。`
-        : '该组件暂无 README。';
-      try {
-        const md = await api.getComponentReadme(componentId, current);
-        setReadmeComponentId(componentId);
-        setReadmeContent(md || fallback);
-        setReadmeError(null);
-      } catch (e) {
-        if (e?.response?.status === 404) {
-          setReadmeComponentId(componentId);
-          setReadmeContent(fallback);
-          setReadmeError(null);
-        } else {
-          setReadmeComponentId(componentId);
-          setReadmeContent(fallback);
-          setReadmeError(`读取 README 失败: ${api.errorDetail(e)}`);
-        }
-      }
-    },
-    [catalogById, current]
-  );
+  /** 组件库与节点共用只读资源浏览器，实例附带当前参数。 */
+  const handleShowResources = useCallback((componentId, instance = null) => {
+    const id = componentId.replace(/^sub:/, '');
+    const snapshot = doc ? viewsToDoc(views, subsMeta, doc) : null;
+    const inlineDeclaration = snapshot?.subcomponents?.find((sub) => sub.id === id);
+    setResourceRequest({ componentId, project: current,
+      component: catalogById[componentId] || catalogById[id], inlineDeclaration, instance });
+  }, [catalogById, current, doc, views, subsMeta]);
 
   /** 更新某个节点的实例笔记（保存在 node-notes.json，不写入 project.yaml）。 */
   const handleNodeNoteChange = useCallback(
@@ -2636,7 +2615,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 onDeleteSub={deleteSub}
                 onDeleteComponent={onDeleteComponent}
                 onPromoteComponent={onPromoteComponent}
-                onShowReadme={handleShowReadme}
+                onShowResources={handleShowResources}
               />
             )}
             {leftTab === 'tree' && (
@@ -2679,7 +2658,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         />}
         <div className={`canvas ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={onDrop} onDragOver={onDragOver}>
           <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} driveDisplay={driveDisplay} />
-          <NodeActionsContext.Provider value={{ showReadme: handleShowReadme, showControlLinks, revealSubExport,
+          <NodeActionsContext.Provider value={{ showResources: handleShowResources, showControlLinks, revealSubExport,
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
@@ -2820,22 +2799,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           onClose={() => setShowParams(false)}
         />
       )}
-      {readmeComponentId && (
-        <div className="modal-backdrop" onClick={() => setReadmeComponentId(null)}>
-          <div className="modal readme-modal" onClick={(e) => e.stopPropagation()}>
-            <div className="readme-modal-header">
-              <h4>{catalogById[readmeComponentId]?.name || readmeComponentId}</h4>
-              <button onClick={() => setReadmeComponentId(null)} title="关闭">
-                ×
-              </button>
-            </div>
-            <div className="readme-content">
-              {readmeError && <div className="readme-error">{readmeError}</div>}
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{readmeContent}</ReactMarkdown>
-            </div>
-          </div>
-        </div>
-      )}
+      {resourceRequest && <ComponentResources {...resourceRequest} onClose={() => setResourceRequest(null)} />}
       {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div

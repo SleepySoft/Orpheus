@@ -125,7 +125,7 @@ function noiseStatusClass(data) {
 }
 
 const BodyWidget = NODE_WIDGETS[data.component];
-  const { showReadme, showControlLinks, revealSubExport, driveEditable } = React.useContext(NodeActionsContext);
+  const { showResources, showControlLinks, revealSubExport, driveEditable } = React.useContext(NodeActionsContext);
   const updateNodeInternals = useUpdateNodeInternals();
   const executionHandles = driveHandles(data, data.flowMode);
   const handleSignature = [
@@ -331,16 +331,16 @@ const BodyWidget = NODE_WIDGETS[data.component];
           </div>
         ) : null}
         <div className="node-actions">
-          {!data.missing && !isSub && (
+          {!data.missing && (
             <button
               className="node-info-btn"
-              title="查看组件说明"
+              title="浏览组件资源（源码 / YAML / 说明）"
               onClick={(e) => {
                 e.stopPropagation();
-                showReadme(data.component);
+                showResources(data.component, { id, component: data.component, params: data.params || {} });
               }}
             >
-              ℹ
+              ‹/›
             </button>
           )}
           {BodyWidget && (

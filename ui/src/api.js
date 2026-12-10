@@ -72,6 +72,10 @@ export const getComponentReadme = (id, project = null) =>
       { responseType: 'text' }
     )
     .then((r) => r.data);
+export const getComponentResources = (id, project = null, file = null, config = {}) =>
+  unwrap(api.get(`${project ? `${projectPath(project)}/components` : '/components'}/${encodeURIComponent(id)}/resources`, {
+    ...config, params: file === null ? {} : { file },
+  }));
 export const deleteComponent = (id) => unwrap(api.delete(`/components/${id}`));
 export const promoteComponent = (id) => unwrap(api.post(`/components/${id}/promote`));
 export const listProjects = (config) => unwrap(api.get('/projects', config));

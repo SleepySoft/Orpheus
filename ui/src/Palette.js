@@ -57,7 +57,7 @@ function catalogSort(a, b) {
 }
 
 /** Left-hand palette: project subcomponents + category tree of global components. */
-export default function Palette({ components, subsMeta, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowReadme, onCreateSource, readOnly = false }) {
+export default function Palette({ components, subsMeta, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowResources, onCreateSource, readOnly = false }) {
   const [collapsed, setCollapsed] = useState({ '@project-subs': true, '@project-custom': true });
   const [query, setQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -121,19 +121,19 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
           <small className="palette-level">高级</small>
         )}
         <span className="palette-item-actions">
-          {!c.sub && onShowReadme && (
+          {onShowResources && (
             <button
               className="palette-item-info"
-              title="查看组件说明"
+              title="浏览组件资源（源码 / YAML / 说明）"
               draggable={false}
               onMouseDown={(e) => e.stopPropagation()}
               onDragStart={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation();
-                onShowReadme(c.id);
+                onShowResources(c.id);
               }}
             >
-              ℹ
+              ‹/›
             </button>
           )}
           {deletable && !readOnly && (

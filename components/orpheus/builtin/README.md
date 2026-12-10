@@ -161,3 +161,7 @@
 [uart_link](uart_link/README.md)仅支持旧工程兼容；新工程使用access_bridge。五个迁出实现完整保存在[recycled](../../../recycled/component-library-2026-12/README.md)，被引用的版本归所属工程私有依赖。
 
 在仓库根运行 `python scripts/check_component_library.py` 检查README与正式工程组件引用。
+
+## 阅读组件实现
+
+在组件库条目或画布实例点击 `‹/›`，可在同一[组件资源浏览器](../../../docs/HOW/reference/component-resources.md)中查看手写源码、原始 YAML、README、生成代码和构建文件。实例入口还提供当前参数快照。
