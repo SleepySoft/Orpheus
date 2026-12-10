@@ -1,7 +1,7 @@
 """外部分频的成对包络：只由高频计数驱动，四入口状态逐位核对。"""
 import math
 
-from test_phased_tone import f32
+from test_table_interfaces import f32
 from test_sample_gain import verify_sample_gains
 
 

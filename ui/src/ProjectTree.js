@@ -8,7 +8,7 @@ const BLOCK_RULES = [
   // 具体块名优先于通用关键词（LevelDetect 含 pooliir、相干含窗/Saturation 等）
   { re: /leveldetect/i, name: 'LevelDetect', status: 'builtin', detail: 'level_detect（峰值/RMS 探针）' },
   { re: /coherence|相干/i, name: '相干计算', status: 'missing', detail: '无内置，需自定义' },
-  { re: /sleepingbeauty/i, name: 'SleepingBeauty', status: 'builtin', detail: 'sleeping_beauty（响度补偿）' },
+  { re: /sleepingbeauty/i, name: 'SleepingBeauty', status: 'missing', detail: '项目专用组件，需从所属工程显式导入' },
   { re: /pooliir/i, name: 'pooliir IIR 加速器', status: 'builtin', detail: 'iir_bank（N 级 IIR，pooliir 近似）' },
   { re: /biquad/i, name: 'Biquad', status: 'builtin', detail: 'biquad / biquad_bank' },
   { re: /fir/i, name: 'FIR', status: 'builtin', detail: 'fir（kind: bulk 系数）' },
@@ -27,7 +27,7 @@ const BLOCK_RULES = [
   { re: /spatialfader/i, name: 'SpatialFader', status: 'substitute', detail: '→ fade' },
   { re: /(?:output|input)_select|inputselect|router/i, name: '路由/选择', status: 'builtin', detail: 'input_select / output_router' },
   { re: /selector/i, name: 'Selector', status: 'substitute', detail: '→ input_select / output_router' },
-  { re: /inputmixer3d|downmix/i, name: 'InputMixer3D/Downmix', status: 'builtin', detail: 'input_mixer_3d（加权矩阵混音）' },
+  { re: /inputmixer3d|downmix/i, name: 'InputMixer3D/Downmix', status: 'missing', detail: '项目专用组件；通用混音可使用 matrix_mul' },
   { re: /sumofelements|sum|求和/i, name: 'Sum', status: 'substitute', detail: '→ mixer' },
   { re: /lpf|lowpass|low.?pass/i, name: 'LPF', status: 'builtin', detail: 'biquad type=lowpass' },
   { re: /volume/i, name: 'Volume', status: 'substitute', detail: '→ gain' },

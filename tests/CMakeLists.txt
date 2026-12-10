@@ -189,19 +189,7 @@ if(UNIX)
 endif()
 add_test(NAME mixer_smoke COMMAND mixer_smoke)
 
-set(sequence_state_dir ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/sequence_envelope_state)
-add_executable(sequence_envelope_state_smoke sequence_envelope_state_smoke.c
-    ${sequence_state_dir}/generated/component_shell.c ${sequence_state_dir}/user/algorithm.c)
-target_include_directories(sequence_envelope_state_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include ${sequence_state_dir}/generated ${sequence_state_dir}/user)
-target_compile_definitions(sequence_envelope_state_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(MSVC)
-    target_compile_options(sequence_envelope_state_smoke PRIVATE /utf-8)
-endif()
-if(UNIX)
-    target_link_libraries(sequence_envelope_state_smoke PRIVATE m)
-endif()
-add_test(NAME sequence_envelope_state_smoke COMMAND sequence_envelope_state_smoke)
+
 
 add_executable(audio_adapters_smoke audio_adapters_smoke.c)
 foreach(adapter block_split circular_buffer)
@@ -559,13 +547,7 @@ target_compile_definitions(mp3_in_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT
     malloc=mp3_test_malloc realloc=mp3_test_realloc free=mp3_test_free)
 add_test(NAME mp3_in_smoke COMMAND mp3_in_smoke)
 
-add_executable(rnc_mimo_smoke rnc_mimo_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/rnc_mimo_nlms/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/rnc_mimo_nlms/user/algorithm.c)
-target_include_directories(rnc_mimo_smoke PRIVATE ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/rnc_mimo_nlms/generated)
-target_compile_definitions(rnc_mimo_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-add_test(NAME rnc_mimo_smoke COMMAND rnc_mimo_smoke)
+
 
 add_executable(sweep_record_smoke sweep_record_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/sweep_record/generated/component_shell.c
@@ -632,18 +614,7 @@ target_link_libraries(channel_gain_runner PRIVATE orpheus_runtime_lib)
 add_executable(matrix_bulk_runner matrix_bulk_runner.cpp)
 target_link_libraries(matrix_bulk_runner PRIVATE orpheus_runtime_lib)
 
-add_executable(phased_tone_smoke phased_tone_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_tone/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_tone/user/algorithm.c)
-target_include_directories(phased_tone_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_tone/generated
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/indexed_tone/user)
-target_compile_definitions(phased_tone_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(NOT WIN32)
-    target_link_libraries(phased_tone_smoke PRIVATE m)
-endif()
-add_test(NAME phased_tone_smoke COMMAND phased_tone_smoke)
+
 add_executable(phased_tone_runner phased_tone_runner.cpp)
 target_link_libraries(phased_tone_runner PRIVATE orpheus_runtime_lib)
 add_executable(feedback_limiter_smoke feedback_limiter_smoke.c
@@ -686,39 +657,9 @@ if(NOT WIN32)
     target_link_libraries(explicit_fade_smoke PRIVATE m)
 endif()
 add_test(NAME explicit_fade_smoke COMMAND explicit_fade_smoke)
-add_executable(sequence_matrix_smoke sequence_matrix_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/slc_matrix_mul/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/slc_matrix_mul/user/algorithm.c)
-target_include_directories(sequence_matrix_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/slc_matrix_mul/generated)
-target_compile_definitions(sequence_matrix_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(NOT WIN32)
-    target_link_libraries(sequence_matrix_smoke PRIVATE m)
-endif()
-add_test(NAME sequence_matrix_smoke COMMAND sequence_matrix_smoke)
-add_executable(sleeping_beauty_smoke sleeping_beauty_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/sleeping_beauty/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/sleeping_beauty/user/algorithm.c)
-target_include_directories(sleeping_beauty_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/sleeping_beauty/generated)
-target_compile_definitions(sleeping_beauty_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(NOT WIN32)
-    target_link_libraries(sleeping_beauty_smoke PRIVATE m)
-endif()
-add_test(NAME sleeping_beauty_smoke COMMAND sleeping_beauty_smoke)
-add_executable(input_mixer_smoke input_mixer_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/input_mixer_3d/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/input_mixer_3d/user/algorithm.c)
-target_include_directories(input_mixer_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/input_mixer_3d/generated)
-target_compile_definitions(input_mixer_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(NOT WIN32)
-    target_link_libraries(input_mixer_smoke PRIVATE m)
-endif()
-add_test(NAME input_mixer_smoke COMMAND input_mixer_smoke)
+
+
+
 add_executable(sequence_matrix_runner sequence_matrix_runner.cpp)
 target_link_libraries(sequence_matrix_runner PRIVATE orpheus_runtime_lib)
 add_executable(block_stats_smoke block_stats_smoke.c
@@ -735,18 +676,7 @@ endif()
 add_test(NAME block_stats_smoke COMMAND block_stats_smoke)
 add_executable(block_stats_runner block_stats_runner.cpp)
 target_link_libraries(block_stats_runner PRIVATE orpheus_runtime_lib)
-add_executable(level_tracker_smoke level_tracker_smoke.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/level_tracker/generated/component_shell.c
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/level_tracker/user/algorithm.c)
-target_include_directories(level_tracker_smoke PRIVATE
-    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/level_tracker/generated
-    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/level_tracker/user)
-target_compile_definitions(level_tracker_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-if(NOT WIN32)
-    target_link_libraries(level_tracker_smoke PRIVATE m)
-endif()
-add_test(NAME level_tracker_smoke COMMAND level_tracker_smoke)
+
 add_executable(gain_observer_smoke gain_observer_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/generated/component_shell.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/user/algorithm.c)
@@ -1098,30 +1028,9 @@ add_test(NAME timeline_runtime_smoke
 	COMMAND timeline_runtime_smoke $<TARGET_FILE_DIR:timeline_probe_component>
 )
 
-add_executable(rnc_mimo_nlms_smoke
-	rnc_mimo_nlms_smoke.c
-	${CMAKE_SOURCE_DIR}/components/orpheus/builtin/rnc_mimo_nlms/generated/component_shell.c
-	${CMAKE_SOURCE_DIR}/components/orpheus/builtin/rnc_mimo_nlms/user/algorithm.c
-)
-target_include_directories(rnc_mimo_nlms_smoke PRIVATE
-	${CMAKE_SOURCE_DIR}/orpheus_abi/include
-	${CMAKE_SOURCE_DIR}/components/orpheus/builtin/rnc_mimo_nlms/generated
-)
-target_compile_definitions(rnc_mimo_nlms_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-add_test(NAME rnc_mimo_nlms_smoke COMMAND rnc_mimo_nlms_smoke)
 
-add_executable(piecewise_soft_clipper_smoke
-	piecewise_soft_clipper_smoke.c
-	${CMAKE_SOURCE_DIR}/components/orpheus/builtin/piecewise_soft_clipper/generated/component_shell.c
-	${CMAKE_SOURCE_DIR}/components/orpheus/builtin/piecewise_soft_clipper/user/algorithm.c
-)
-target_include_directories(piecewise_soft_clipper_smoke PRIVATE
-	${CMAKE_SOURCE_DIR}/orpheus_abi/include
-	${CMAKE_SOURCE_DIR}/components/orpheus/builtin/piecewise_soft_clipper/generated
-	${CMAKE_SOURCE_DIR}/components/orpheus/builtin/piecewise_soft_clipper/user
-)
-target_compile_definitions(piecewise_soft_clipper_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
-add_test(NAME piecewise_soft_clipper_smoke COMMAND piecewise_soft_clipper_smoke)
+
+
 
 add_executable(loudness_normalizer_smoke
 	loudness_normalizer_smoke.c

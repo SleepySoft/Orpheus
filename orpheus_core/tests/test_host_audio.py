@@ -180,6 +180,10 @@ def test_generated_host_buffer_macros_keep_case_sensitive_instance_names(tmp_pat
 
 
 def execute_host_graph(tmp_path, registry, plan, inputs, outputs, *, blocks=24):
+    # 历史 ID 可以保留 builtin 前缀；以源码实际归属区分已安装组件与项目依赖。
+    def installed(component):
+        return registry.get(component).root_dir.resolve().is_relative_to((ROOT / "components").resolve())
+
     generated = tmp_path / "generated"
     generator = CodeGenerator(registry, ROOT); generator.generate(plan, generated)
     symbol = generator._sanitized_node_id(plan.tasks[0]["id"])
@@ -193,7 +197,7 @@ def execute_host_graph(tmp_path, registry, plan, inputs, outputs, *, blocks=24):
             "target_compile_definitions(host_audio_test PRIVATE ORPHEUS_TEST_GENERATED "
             f"ORPHEUS_TEST_TASK_FUNCTION=orpheus_generated_process_task_{symbol})\n"
             "target_link_libraries(host_audio_test PRIVATE orpheus_graph)\n")
-        for component in sorted({c["component"] for c in plan.node_configs.values() if not c["component"].startswith("orpheus.builtin.")}):
+        for component in sorted({c["component"] for c in plan.node_configs.values() if not installed(c["component"])}):
             info = registry.get(component); assert info and info.package_type == "source"
             target = component.replace(".", "_") + "_dynamic"
             sources = " ".join('"' + (info.root_dir / name).as_posix() + '"' for name in info.manifest["sources"])
@@ -205,9 +209,10 @@ def execute_host_graph(tmp_path, registry, plan, inputs, outputs, *, blocks=24):
                 f'target_include_directories({target} PRIVATE {includes})\n'
                 f"target_compile_definitions({target} PRIVATE ORPHEUS_BUILDING_COMPONENT)\n"
                 f'set_target_properties({target} PROPERTIES PREFIX "lib" OUTPUT_NAME "{component.replace(".", "_")}" '
+                'ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/dynamic_imports" '
                 'WINDOWS_EXPORT_ALL_SYMBOLS ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components" '
                 'LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components")\n')
-    components = sorted({c["component"] for c in plan.node_configs.values() if c["component"].startswith("orpheus.builtin.")})
+    components = sorted({c["component"] for c in plan.node_configs.values() if installed(c["component"])})
     result = subprocess.run(["cmake", "--build", str(ROOT / "build"), "--target", "host_audio_runner",
         *[c.replace(".", "_") for c in components]], capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 0, result.stdout + result.stderr

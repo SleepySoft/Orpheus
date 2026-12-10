@@ -6,13 +6,13 @@
 |---|---|---|
 | `anc_fxlms_demo.yaml` | 单体组件演示，教学信息较少 | `../anc_fxlms_decomposed.yaml` |
 | `delay_test.yaml` | 单组件试听测试 | 组件 README / 自建链路 |
-| `mp3_play.yaml` | 格式接入测试，不构成完整工作流 | `../headphone_music_player.yaml` |
+| `mp3_play.yaml` | 格式接入测试，不构成完整工作流 | `../headphone_music_player/` |
 | `smoke_big6.yaml` | BIG6 QA smoke | 自动化组件测试 |
 | `smoke_fade.yaml` | Fade QA smoke | 自动化组件测试 |
 | `smoke_routing.yaml` | Router QA smoke | `../wav_channel_map.yaml` |
 | `test_gain_chain.yaml` | 编译器 fixture | 自动化编译测试 |
-| `test_slc_matrix_mul.yaml` | SLC 组件 fixture | 自动化数值测试 |
+| `../../recycled/baf/examples/test_slc_matrix_mul.yaml` | SLC 组件 fixture | 自动化数值测试 |
 | `wav_gain_chain.yaml` | 被更完整文件效果链覆盖 | `../wav_gain_biquad.yaml` |
-| `external_model_structural_reference/` | 双 Runtime 全量 Algorithm IR、进度台账与证据，不是算法等价示例 | 先读目录内 `algorithm-index.yaml` 与 README |
+| `../../recycled/baf/examples/external_model_structural_reference/` | 双 Runtime 全量 Algorithm IR、进度台账与证据，不是算法等价示例 | 先读目录内 `algorithm-index.yaml` 与 README |
 
 回收工程继续通过 `orpheus_core.cli validate examples/recycled` 校验，但不会被 `GET /api/examples` 列出。

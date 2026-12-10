@@ -918,7 +918,7 @@ orpheus_platform_memory_section_bind(...);
 ---
 
 ## 33. 电脑耳机音乐播放器工程（已实现）
-- 工程：`examples/headphone_music_player.yaml`。用法：在第一个“框架执行”大卡的“库/工程导入”勾选导入该 YAML，然后“▶ 运行”即可直接听到系统声音经本链路的效果。
+- 工程：`examples/headphone_music_player/project.yaml`。用法：在第一个“框架执行”大卡的“库/工程导入”勾选导入该 YAML，然后“▶ 运行”即可直接听到系统声音经本链路的效果。
 - 实例链路：`device_in(loopback 2ch) → eq_shelf(biquad) → bass → midrange → treble → saturation → channel_router → delay(7ms/22%) → sleeping_beauty(响度补偿) → soft_clipper → limiter(净空保护) → device_out(phones)`；前后各接 `probe_rms` / `probe_peak` 观测。
 - 说明：该工程是《电脑耳机音乐播放》的参考级链路，可作为“元组件组合”的参考模板；只改参数、不改结构即可适应不同耳机偏好。
 

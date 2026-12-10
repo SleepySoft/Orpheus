@@ -12,14 +12,14 @@ from orpheus_core.compiler import GraphCompiler
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project, Task
 from orpheus_core.registry import Registry
-from test_phased_tone import f32
+from test_table_interfaces import f32
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures/data_ports"
 
 
 def verify_block_stats(tmp_path, cases, reference=None, trackers=None, tracker_reference=None,
-                       volume_gains=None, gain_reference=None):
+                       volume_gains=None, gain_reference=None, component_manifests=()):
     from test_generated_double_bank import _build
     frames, width = 192, max(cases.values())
     samples = [[((n*113+c*911) % 50001)-25000 for c in range(width)] for n in range(frames)]
@@ -62,6 +62,8 @@ def verify_block_stats(tmp_path, cases, reference=None, trackers=None, tracker_r
     project = Project(metadata={"name": "块级双dB非音频统计"}, tasks={"default": Task(id="default", sample_rate=48000, block_size=32)})
     project.graph = Graph(nodes=nodes, connections=edges)
     registry = Registry(); registry.add_search_path(ROOT / "components"); registry.scan()
+    for manifest in component_manifests:
+        registry.add_manifest(manifest)
     registry.add_manifest(FIXTURE / "component.yaml")
     plan = GraphCompiler(registry).compile(project)
     assert not plan.warnings

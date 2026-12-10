@@ -41,3 +41,5 @@ HOW 记录“怎么做”：架构、实现、验证和历史。
 - [[reference/pc-generated-app|PC 配置好即完整程序]]
 - [[reference/pc-generated-app-audit|PC 生成程序 Bridge 交接审计]]
 - [[implementation-log|实现日志]]
+
+- [[reference/builtin-component-ownership|内置组件归属审计与模型专用实现归档]]

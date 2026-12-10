@@ -1,0 +1,8 @@
+orpheus.builtin.indexed_tone: components/indexed_tone/component.yaml
+orpheus.builtin.level_tracker: components/level_tracker/component.yaml
+orpheus.builtin.slc_matrix_mul: components/slc_matrix_mul/component.yaml
+orpheus.builtin.sequence_envelope_state: components/sequence_envelope_state/component.yaml
+orpheus.builtin.piecewise_soft_clipper: components/piecewise_soft_clipper/component.yaml
+orpheus.builtin.sleeping_beauty: components/sleeping_beauty/component.yaml
+orpheus.builtin.input_mixer_3d: components/input_mixer_3d/component.yaml
+orpheus.builtin.rnc_mimo_nlms: components/rnc_mimo_nlms/component.yaml

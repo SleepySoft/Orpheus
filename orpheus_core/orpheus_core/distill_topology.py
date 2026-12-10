@@ -18,7 +18,7 @@ _RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     # 具体块名优先于通用关键词（LevelDetect 含 pooliir、相干含窗/Saturation 等）
     (re.compile(r"leveldetect", re.I), "orpheus.builtin.level_detect", "builtin"),
     (re.compile(r"coherence|相干", re.I), "orpheus.builtin.coherence_matrix", "builtin"),
-    (re.compile(r"sleepingbeauty", re.I), "orpheus.builtin.sleeping_beauty", "builtin"),
+    (re.compile(r"sleepingbeauty", re.I), None, "missing"),
     (re.compile(r"pooliir", re.I), "orpheus.builtin.iir_bank", "builtin"),
     (re.compile(r"biquad", re.I), "orpheus.builtin.biquad", "builtin"),
     (re.compile(r"fir", re.I), "orpheus.builtin.fir", "builtin"),
@@ -29,8 +29,8 @@ _RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (re.compile(r"softclipper|clipper", re.I), "orpheus.builtin.soft_clipper", "builtin"),
     (re.compile(r"saturation", re.I), "orpheus.builtin.saturation", "builtin"),
     (re.compile(r"matrixmultiply|矩阵乘", re.I), "orpheus.builtin.matrix_mul", "builtin"),
-    # 斜坡渐变混音矩阵（N表插值 + 一阶IIR斜坡）-> slc_matrix_mul
-    (re.compile(r"slcmatrixmul", re.I), "orpheus.builtin.slc_matrix_mul", "builtin"),
+    # 模型序列矩阵已移入项目，不能按名称当作全局内置组件
+    (re.compile(r"slcmatrixmul", re.I), None, "missing"),
     # FDP 频域系数施加（频域 bin × 系数矩阵 -> 多路频域输出）-> 矩阵乘
     (re.compile(r"applycoeff", re.I), "orpheus.builtin.matrix_mul", "substitute"),
     (re.compile(r"magnitude|平方|mag2|power", re.I), "orpheus.builtin.square", "builtin"),
@@ -49,7 +49,7 @@ _RULES: list[tuple[re.Pattern[str], str | None, str]] = [
     (re.compile(r"send\d*out", re.I), "orpheus.builtin.output_router", "substitute"),
     # 输出路由端点（PreqOut/AudioOut）-> 输出路由
     (re.compile(r"preqout|audioout", re.I), "orpheus.builtin.output_router", "substitute"),
-    (re.compile(r"inputmixer3d|downmix", re.I), "orpheus.builtin.input_mixer_3d", "builtin"),
+    (re.compile(r"inputmixer3d|downmix", re.I), None, "missing"),
     (re.compile(r"sumofelements|sum|求和", re.I), "orpheus.builtin.mixer", "substitute"),
     (re.compile(r"lpf|lowpass|low.?pass", re.I), "orpheus.builtin.biquad", "builtin"),
     (re.compile(r"volume", re.I), "orpheus.builtin.gain", "substitute"),

@@ -334,7 +334,7 @@ weights/step_sizes的BULK数量由shape决定、物理容量12000/8；
 初始权值CSV允许前缀补零但拒绝垃圾/非有限/超额，完整表可显式使用262144字节字符串容量。
 该上限只扩展字符串，不改变65536个BULK元素的上限。
 状态提交后emit out(1)，错误不回滚；reset恢复初始基线、清历史/游标，保留运行期步长。
-参考[多参考多输出NLMS的调用、资源与基线](../../../components/orpheus/builtin/rnc_mimo_nlms/README.md)。
+参考[多参考多输出NLMS的调用、资源与基线](../../../recycled/baf/components/rnc_mimo_nlms/README.md)。
 
 embed_in/out使用公开host_binding连接平台音频，不再让宿主依赖State布局或注入src/dst。
 输入由宿主提交完整块、置ready，再推进Task；每次消费一次，emit out(1)，缺块报错并计underruns。
@@ -392,25 +392,25 @@ slc_matrix_mul由in真实交付驱动，保留内部多表插值和外部奇偶�
 每样本先平滑矩阵再混音，完成后显式emit out(1)，下游失败不回滚。
 序列模式不使用插值模式的近零系数瞬切；三个矩阵BULK槽保持实际rows×cols形状和双缓冲。
 插值位置按实际值变化检测，调用前控制链及槽直写均生效；
-参考[插值与序列平滑矩阵](../../../components/orpheus/builtin/slc_matrix_mul/README.md)。
+参考[插值与序列平滑矩阵](../../../recycled/baf/components/slc_matrix_mul/README.md)。
 
 sleeping_beauty仅由in真实交付驱动；每样本先推进四组共享指数斜坡，再应用到全部映射通道，
 调用末递减次数/吸附目标后显式emit out(1)，下游失败不回滚。
 同值控制SET仍建立请求，零帧不消耗请求；完整原地允许，部分重叠拒绝。
 保留冷启动、冻结、中央/单声道策略和reset选择；
-参考[声道分组平衡渐变](../../../components/orpheus/builtin/sleeping_beauty/README.md)。
+参考[声道分组平衡渐变](../../../recycled/baf/components/sleeping_beauty/README.md)。
 
 input_mixer_3d由in真实交付驱动；按原f32点积后乘共享增益，再显式emit out(1)。
 保留固定32项行步长和完整1024项双缓冲权重槽，紧凑配置CSV仅在prepare展开；
 运行期BULK不能按实际通道数改用紧凑索引。增益按每次实际参数值计算，
 reset保留系数，零帧不交付；
-参考[固定步长矩阵与输出增益](../../../components/orpheus/builtin/input_mixer_3d/README.md)。
+参考[固定步长矩阵与输出增益](../../../recycled/baf/components/input_mixer_3d/README.md)。
 
 sequence_envelope_state以targets为驱动入口，序列、系数和latest反馈仅提供数据。
 先写完所有出口，再显式交付accepted(2)、alpha(3)、freeze(4)、start(1)；
 编号不决定顺序。所有下游成功返回后才提交反馈，不增加块末延迟；
 失败不提交反馈，也不撤销已接受的序列状态。
-参考[序列状态契约](../../../components/orpheus/builtin/sequence_envelope_state/README.md)。
+参考[序列状态契约](../../../recycled/baf/components/sequence_envelope_state/README.md)。
 
 rfft/ifft显式声明fft_size（4～1024的2次幂）和batches（1～64），
 载荷为二者乘积，不从Task量子自动推断点数。

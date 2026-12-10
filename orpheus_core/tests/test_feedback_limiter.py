@@ -10,7 +10,7 @@ from orpheus_core.compiler import GraphCompiler
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project, Task
 from orpheus_core.registry import Registry
-from test_phased_tone import f32
+from test_table_interfaces import f32
 
 ROOT = Path(__file__).resolve().parents[2]
 BLOCKS = [2, 1, 1, 2, 1, 1]
