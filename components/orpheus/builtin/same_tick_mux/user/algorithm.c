@@ -40,6 +40,15 @@ static bool ready(const OrpheusMuxCandidate* candidate, const OrpheusDelivery* d
     return candidate->pending && candidate->epoch == delivery->epoch && candidate->frame == delivery->frame_index;
 }
 
+static uint32_t stream_flags(const orpheus_builtin_same_tick_mux_AlgorithmState* a,
+    uint32_t index, bool new_epoch) {
+    uint32_t flags = a->candidates[index].flags;
+    // 新候选的启动标记不代表已有输出时间线不连续。
+    if (!new_epoch && index != a->current && (!a->remaining || index != a->target))
+        flags &= ~ORPHEUS_TIMELINE_DISCONTINUITY;
+    return flags;
+}
+
 int orpheus_builtin_same_tick_mux_algorithm(orpheus_builtin_same_tick_mux_State* s,
     orpheus_builtin_same_tick_mux_IO* io, const OrpheusProcessContext* ctx) {
     orpheus_builtin_same_tick_mux_AlgorithmState* a = &s->algorithm;
@@ -84,8 +93,8 @@ int orpheus_builtin_same_tick_mux_algorithm(orpheus_builtin_same_tick_mux_State*
 
     const float* left = a->samples + current * samples;
     const float* right = a->samples + target * samples;
-    uint32_t flags = delivery->timeline_flags | from->flags;
-    if (remaining) flags |= to->flags;
+    uint32_t flags = delivery->timeline_flags | stream_flags(a, current, new_epoch);
+    if (remaining) flags |= stream_flags(a, target, new_epoch);
     size_t offset = 0;
     while (remaining && offset < samples) {
         --remaining;

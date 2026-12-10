@@ -22,11 +22,13 @@ int orpheus_test_mux_source_algorithm(orpheus_test_mux_source_State* s,
     if ((!block && s->mode == 4) || (block && !(s->mode == 1 && block == 2))) {
         if (!block) io->wet.delivery.epoch = 0;
         if (s->mode == 5 && block == 1) io->wet.delivery.frame_index = 0;
+        if (block == 1) io->wet.delivery.timeline_flags |= ORPHEUS_TIMELINE_DISCONTINUITY;
         int rc = orpheus_test_mux_source_emit_wet(ctx, &io->wet);
         if (rc) return rc;
         // 借用块在返回后可被上游重写；提交必须使用已保存的数据。
         io->wet.samples[0] = 99.0f;
     }
+    if (block == 5) io->base.delivery.timeline_flags |= ORPHEUS_TIMELINE_DISCONTINUITY;
     int rc = orpheus_test_mux_source_emit_base(ctx, &io->base);
     if (rc) return rc;
     if (s->mode == 6) return orpheus_test_mux_source_emit_base(ctx, &io->base);
@@ -45,7 +47,9 @@ int orpheus_test_mux_capture_algorithm(orpheus_test_mux_capture_State* s,
         {0,0,0,0}, {1,2,3,4}, {5,6,7,8}, {7,6,5,4}, {3,2,1,0}, {0,0,0,0}
     };
     if (s->calls >= 6 || ctx->frame_index != (uint64_t)s->calls * 4
-        || ctx->epoch != 1 || ctx->valid_frames != 4) return ORPHEUS_ERR_INVALID_ARG;
+        || ctx->epoch != 1 || ctx->valid_frames != 4
+        || !!(ctx->timeline_flags & ORPHEUS_TIMELINE_DISCONTINUITY) != (s->calls == 0 || s->calls == 5))
+        return ORPHEUS_ERR_INVALID_ARG;
     for (unsigned i = 0; i < 4; ++i) {
         float want = s->hard ? (s->calls == 1 ? 8.0f : 0.0f) : expected[s->calls][i];
         if (io->in.samples[2*i] != want || io->in.samples[2*i+1] != -want
