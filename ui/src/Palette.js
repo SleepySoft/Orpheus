@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { subCatalogEntry, subViewKey } from './graphUtils';
 import { fuzzyMatch } from './fuzzy';
+import { componentTone, componentOriginLabel } from './componentAppearance';
 
 // 通用组件按功能排列，工程分组始终置顶；未知分类仍可显示。
 const TOP_ORDER = [
@@ -58,6 +59,7 @@ function catalogSort(a, b) {
 
 /** Left-hand palette: project subcomponents + category tree of global components. */
 export default function Palette({ components, subsMeta, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowResources, onCreateSource, readOnly = false }) {
+  const catalogById = useMemo(() => Object.fromEntries(components.map((component) => [component.id, component])), [components]);
   const [collapsed, setCollapsed] = useState({ '@project-subs': true, '@project-custom': true });
   const [query, setQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -110,10 +112,10 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
   const renderItem = (c, deletable = false) => (
     <div
       key={c.id}
-      className={`palette-item ${c.sub ? 'sub' : ''}`}
+      className={`palette-item component-${componentTone(c, catalogById)} ${c.sub ? 'sub' : ''}`}
       draggable={!readOnly}
       onDragStart={(e) => onDragStart(e, c.id)}
-      title={`组件名称（name）：${c.name || c.id}\n组件 ID：${c.id}${c.description ? `\n功能说明：${c.description}` : ''}`}
+      title={`组件名称（name）：${c.name || c.id}\n组件 ID：${c.id}\n归属：${componentOriginLabel(componentTone(c, catalogById))}${c.description ? `\n功能说明：${c.description}` : ''}`}
     >
       <div className="palette-item-name">
         <span><small className="identity-library-key">组件</small>{c.name || c.id.split('.').pop()}</span>

@@ -51,6 +51,15 @@ for (const width of [1600, 1024, 768]) {
       }));
     });
     const baseline = await positions();
+    const alignment = await page.locator('.editor-statusbar').evaluate((bar) => {
+      const rect = bar.getBoundingClientRect();
+      const center = rect.y + bar.clientHeight / 2;
+      return [...bar.querySelectorAll(':scope > span')].map((span) => {
+        const box = span.getBoundingClientRect();
+        return Math.abs(box.y + box.height / 2 - center);
+      });
+    });
+    for (const offset of alignment) expect(offset).toBeLessThan(0.6);
     const stable = async () => {
       const actual = await positions();
       for (const selector of Object.keys(baseline)) {

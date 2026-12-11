@@ -147,13 +147,13 @@ test('隐藏时仍可连接旧式驱动和 PCM，切换显示不改两种独立�
   expect(errors).toEqual([]);
 });
 
-test('顺序调用在两端显示同号接点，重新编号并保存', async ({ page }) => {
+test('顺序调用在两端显示同号接点，重新编号并保存', async ({ page }, testInfo) => {
   const name = 'drive-sequence-preview';
   const catalog = [...components,
     { id: 'orpheus.builtin.trigger_divider', name: '触发分频器', declared_interfaces: true,
       ports: [triggerIn, triggerOut], parameters: [{ id: 'factor', default: 2, type: 'int' }] },
-    { id: 'test.step', name: '处理', declared_interfaces: true, ports: [triggerIn], parameters: [] },
-    { id: 'test.pulse', name: '触发', declared_interfaces: true, ports: [triggerOut], parameters: [] }];
+    { id: 'test.step', name: '处理', project_local: true, declared_interfaces: true, ports: [triggerIn], parameters: [] },
+    { id: 'test.pulse', name: '触发', user_owned: true, declared_interfaces: true, ports: [triggerOut], parameters: [] }];
   const call = (node) => ({ from: 'sequence:out', to: `${node}:in` });
   const pulse = { from: 'pulse:out', to: 'echo:in' };
   let persisted = { ...document, metadata: { name },
@@ -248,4 +248,29 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   await expect(source.first()).toHaveAttribute('aria-label', 'Step 01：delta · in');
   await expect(target).toHaveText(['Step 01', 'Step 02']);
   expect(Math.abs(await targetPosition('Step 01') - await inputPosition('delta'))).toBeLessThan(2);
+  const common = page.locator('[data-id="sequence"] .orpheus-node');
+  const custom = page.locator('[data-id="alpha"] .orpheus-node');
+  await expect(common).toHaveClass(/component-common/);
+  await expect(custom).toHaveClass(/component-project/);
+  for (const style of ['compact', 'classic']) {
+    await page.getByRole('combobox', { name: '画布图形风格' }).selectOption(style);
+    await expect(common.locator('.node-header')).toHaveCSS('background-color', 'rgb(234, 241, 247)');
+    await expect(custom.locator('.node-header')).toHaveCSS('background-color', 'rgb(240, 234, 250)');
+  }
+  await page.getByPlaceholder('搜索组件（中/英文模糊）').fill('test.step');
+  await expect(page.locator('.palette-item.component-project')).toHaveCSS('background-color', 'rgb(246, 242, 252)');
+  await page.getByPlaceholder('搜索组件（中/英文模糊）').clear();
+  // 配置区普通文字可拖动节点；Step 原生排序和控件操作已在上文验证。
+  for (const area of [panel.locator('.drive-sequence-heading'), panel.locator('.drive-sequence-destination').first()]) {
+    const before = await panel.boundingBox();
+    const handle = await area.boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handle.x + handle.width / 2 + 30, handle.y + handle.height / 2 + 20, { steps: 8 });
+    await page.mouse.up();
+    await expect.poll(async () => (await panel.boundingBox()).x - before.x).toBeCloseTo(30, 0);
+    expect((await panel.boundingBox()).y - before.y).toBeCloseTo(20, 0);
+    await expect(source).toHaveText(['Step 01', 'Step 02']);
+  }
+  await page.screenshot({ path: testInfo.outputPath('component-origin-and-drive-drag.png') });
 });

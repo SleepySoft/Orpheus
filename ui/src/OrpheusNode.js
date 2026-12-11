@@ -9,6 +9,7 @@ import { PLACEHOLDER_ID } from './placeholder';
 import { nodeIdentity } from './identityUtils';
 import { IdentityLines } from './NodeIdentity';
 import { CanvasStyleContext } from './canvasStyles';
+import { componentOriginLabel } from './componentAppearance';
 import { interfaceState, portSignature, portOrigin, bindingStatus, accessText, canEditDesignParameter, isInitializationParameter } from './interfaceModel';
 
 /** Custom React Flow node: ports come from the component manifest (resolved). */
@@ -16,6 +17,8 @@ export default function OrpheusNode({ id, data, selected }) {
   const [enlarged, setEnlarged] = React.useState(false);
   const canvasStyle = React.useContext(CanvasStyleContext);
   const identity = nodeIdentity({ id, data });
+  const originClass = `component-${data.componentOrigin || 'unknown'}`;
+  identity.tooltip += `\n归属：${componentOriginLabel(data.componentOrigin)}`;
   const interfaces = data.interfaces || interfaceState({ id, data });
   const ports = (data.ports || []).filter((port) => interfaces.exposedPorts.includes(port.id)
     || data.stepCandidatePorts?.includes(port.id));
@@ -260,7 +263,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
       : executionHandles.includes(DRIVE_OUT) ? '从紫色驱动出口连接目标驱动入口'
         : '从 out 触发口连接目标驱动入口';
     return (
-      <div className={`drive-source-marker ${selected ? 'selected' : ''}`}
+      <div className={`drive-source-marker ${originClass} ${selected ? 'selected' : ''}`}
         aria-label={`纯驱动源：${data.label}`}
         title={`${identity.tooltip}\n纯触发标记，不传输PCM；${connectionHint}`}>
         {driveRouting}
@@ -297,7 +300,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           color="#4cc9f0"
         />
       )}
-      <div className={`orpheus-node audio-node ${audioSource ? 'audio-drive-source' : ''} ${showControlLinks ? 'control-mode' : ''} ${selected ? 'selected' : ''} ${isSub ? 'sub' : ''} ${isBridge ? 'bridge-config-node' : ''} ${data.missing ? 'missing' : ''} ${platformTone ? `platform-${platformTone}` : ''} ${noiseStatusClass(data)}`}>
+      <div className={`orpheus-node audio-node ${originClass} ${audioSource ? 'audio-drive-source' : ''} ${showControlLinks ? 'control-mode' : ''} ${selected ? 'selected' : ''} ${isSub ? 'sub' : ''} ${isBridge ? 'bridge-config-node' : ''} ${data.missing ? 'missing' : ''} ${platformTone ? `platform-${platformTone}` : ''} ${noiseStatusClass(data)}`}>
       {driveRouting}
       <div className="node-header">
         <div className="node-title" title={identity.tooltip}>

@@ -14,6 +14,8 @@ import 'reactflow/dist/style.css';
 
 import './App.css';
 import './CanvasStyles.css';
+import './ComponentAppearance.css';
+import { componentTone } from './componentAppearance';
 import { CanvasStyleContext, CanvasStylePicker, CANVAS_STYLE_KEY, readCanvasStyle, resolveCanvasStyle } from './canvasStyles';
 import * as api from './api';
 import usePortInterfaces, { resolvedNodeInterfaces } from './usePortInterfaces';
@@ -2207,6 +2209,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           ...node.data,
           editorReadOnly: !canEdit,
           componentName: catalogById[node.data.component]?.name,
+          componentOrigin: componentTone(catalogById[node.data.component], catalogById),
           componentDescription: catalogById[node.data.component]?.description,
           ...resolvedNodeInterfaces(node.data, portInterfaces, node.id),
           flowMode,

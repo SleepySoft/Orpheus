@@ -42,11 +42,11 @@
 .header-endpoint { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #b8c7dc; white-space: nowrap; }
 .editor-header .rt-target { width: 155px; min-width: 0; height: 30px; padding: 0 8px; font-size: 12px; border: 1px solid #50617b; border-radius: 5px; color: #e5ecf7; background: #24344e; text-overflow: ellipsis; }
 .editor-statusbar.statusbar {
-  display: grid; grid-template-columns: 80px minmax(0, 1fr) 128px 130px 100px; gap: 10px;
+  display: grid; grid-template-columns: 80px minmax(0, 1fr) 128px 130px 100px; gap: 10px; align-items: center;
   height: 30px; min-height: 30px; max-height: 30px; padding: 0 18px; box-sizing: border-box;
   background: #152034; border-bottom: 1px solid #34435a; font-size: 11px;
 }
-.editor-statusbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor-statusbar > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; }
 .editor-statusbar .status { font-size: 11px; color: #b9d2e7; margin: 0; }
 .header-save-state { color: #a1b2c8; }
 .header-save-state.dirty { color: #ffd28c; }

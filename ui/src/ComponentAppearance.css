@@ -1,0 +1,6 @@
+/* 用轻微底色表示归属，保留选中边框、平台色条和错误状态。 */
+.orpheus-node.component-common:where(:not(.bridge-config-node, .node-alert-warn, .node-alert-danger)) > .node-header { background: #eaf1f7; }
+.orpheus-node.component-project:where(:not(.bridge-config-node, .node-alert-warn, .node-alert-danger)) > .node-header { background: #f0eafa; }
+.drive-source-marker.component-common { background: #1c293b; }
+.palette-item.component-common { background: #f5f9fc; box-shadow: inset 2px 0 #8faac1; }
+.palette-item.component-project { background: #f6f2fc; box-shadow: inset 2px 0 #aa94c8; }

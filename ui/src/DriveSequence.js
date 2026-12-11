@@ -9,7 +9,7 @@ export default function DriveSequence({ sequence, readOnly }) {
   const [target, setTarget] = useState('');
   const [dragged, setDragged] = useState(null);
   return (
-    <section className="drive-sequence nodrag nopan nowheel" aria-label="顺序调用">
+    <section className="drive-sequence nowheel" aria-label="顺序调用">
       <div className="drive-sequence-heading">
         <strong>顺序调用 · {steps.length} 步</strong>
       </div>
@@ -40,9 +40,9 @@ export default function DriveSequence({ sequence, readOnly }) {
               move(dragged, step.id);
               setDragged(null);
             }}>
-            {!readOnly && <button type="button" aria-label={`移除 ${step.label}`}
+            {!readOnly && <button type="button" className="nodrag nopan" aria-label={`移除 ${step.label}`}
               onClick={() => remove(step.id)}>×</button>}
-            <span className="drive-step-tag" aria-label={`${driveStepLabel(index + 1)}：${step.label}`}
+            <span className="drive-step-tag nodrag nopan" aria-label={`${driveStepLabel(index + 1)}：${step.label}`}
               draggable={!readOnly}
               onDragStart={(event) => {
                 event.dataTransfer.setData('text/plain', step.id);
@@ -60,12 +60,12 @@ export default function DriveSequence({ sequence, readOnly }) {
         ))}
       </ol>}
       {!readOnly && <div className="drive-sequence-add">
-        <select aria-label="调用目标" value={targets.some((item) => item.endpoint === target) ? target : ''}
+        <select className="nodrag nopan" aria-label="调用目标" value={targets.some((item) => item.endpoint === target) ? target : ''}
           onChange={(event) => setTarget(event.target.value)}>
           <option value="">{targets.length ? '选择处理入口' : '没有可添加的处理入口'}</option>
           {targets.map((item) => <option key={item.endpoint} value={item.endpoint}>{item.label}</option>)}
         </select>
-        <button type="button" disabled={!targets.some((item) => item.endpoint === target)}
+        <button type="button" className="nodrag nopan" disabled={!targets.some((item) => item.endpoint === target)}
           onClick={() => { add(target); setTarget(''); }}>添加</button>
         <Handle type="source" position={Position.Right} id={ADD_DRIVE_STEP}
           className="drive-step-handle" title="拖到处理入口以新增 Step" />
