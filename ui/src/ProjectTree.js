@@ -1,6 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { isSubRef, subIdOf, subViewKey } from './graphUtils';
 import { fuzzyMatch } from './fuzzy';
+import { nodeIdentity } from './identityUtils';
+import { IdentityLines } from './NodeIdentity';
+
+const instancePathKey = (path = []) => JSON.stringify(path.map(({ viewKey, nodeId }) => [viewKey, nodeId || null]));
 
 /* 蒸馏分析里的块 → Orpheus 组件映射规则（顺序即优先级，先匹配先生效）。
  * status: builtin=已有组件 / substitute=可用现有组件替代 / missing=无内置需自定义 / na=结构件无需组件 */
@@ -237,7 +241,7 @@ function DistillContent({ doc }) {
   );
 }
 
-function ProjectOutline({ doc, views, subsMeta, activeView, onLocate, onOpenView }) {
+function ProjectOutline({ doc, views, subsMeta, catalogById = {}, activeView, activePath = [], onLocate, onOpenView }) {
   const [query, setQuery] = useState('');
   const [showDistill, setShowDistill] = useState(false);
   const [expanded, setExpanded] = useState(() => {
@@ -273,16 +277,17 @@ function ProjectOutline({ doc, views, subsMeta, activeView, onLocate, onOpenView
 
   const matches = (n) => {
     const label = n.data.label || n.id;
-    return fuzzyMatch(query, label, n.id, n.data.component || '');
+    return fuzzyMatch(query, label, n.id, n.data.component || '', catalogById[n.data.component]?.name || '');
   };
 
   const renderItem = (item, depth) => {
     const isSub = item.kind === 'sub';
     // 搜索时强制展开，避免命中项被折叠隐藏
-    const open = query ? true : expanded[isSub ? subViewKey(item.subId) : item.id] !== false;
+    const instanceKey = instancePathKey(item.path);
+    const open = query ? true : expanded[isSub ? instanceKey : item.id] !== false;
     const node = item.node;
-    const shortComp = isSub ? 'sub' : (node.data.component || '').split('.').pop();
-    const active = isSub ? activeView === subViewKey(item.subId) : false;
+    const identity = nodeIdentity(node, catalogById[node.data.component]);
+    const active = isSub && activeView === subViewKey(item.subId) && instanceKey === instancePathKey(activePath);
 
     if (query && !isSub && !matches(node)) return null;
     if (query && isSub && !matches(node)) {
@@ -297,21 +302,16 @@ function ProjectOutline({ doc, views, subsMeta, activeView, onLocate, onOpenView
           className={`tree-item-row ${active ? 'active' : ''}`}
           onClick={() => {
             if (isSub) {
-              toggleSub(item.subId);
+              toggleSub(instanceKey);
               onOpenView(subViewKey(item.subId), item.path);
             } else {
               onLocate(item.viewKey, node.id, item.path);
             }
           }}
-          title={
-            isSub
-              ? `${item.name}（子组件，点击打开）`
-              : `${node.data.label || node.id} · ${node.data.component || ''}`
-          }
+          title={`${identity.tooltip}${isSub ? '\n共享组件定义，点击打开' : ''}`}
         >
           <span className="tree-caret">{isSub && item.children.length ? (open ? '▼' : '▶') : ''}</span>
-          <span className="tree-item-label">{node.data.label || node.id}</span>
-          <span className="tree-kind">{shortComp}</span>
+          <IdentityLines className="tree-identity" node={node} component={catalogById[node.data.component]} />
           {node.data.missing && <span className="tree-missing-badge">组件缺失</span>}
           {isSub && <span className="palette-count">{item.children.length}</span>}
         </div>
@@ -320,8 +320,8 @@ function ProjectOutline({ doc, views, subsMeta, activeView, onLocate, onOpenView
     );
   };
 
-  const toggleSub = (subId) =>
-    setExpanded((prev) => ({ ...prev, [subViewKey(subId)]: prev[subViewKey(subId)] !== false }));
+  const toggleSub = (instanceKey) =>
+    setExpanded((prev) => ({ ...prev, [instanceKey]: prev[instanceKey] === false }));
 
   const mainOpen = query ? true : expanded.main !== false;
 
@@ -384,7 +384,9 @@ export default function ProjectTree(props) {
       doc={props.doc}
       views={props.views}
       subsMeta={props.subsMeta}
+      catalogById={props.catalogById}
       activeView={props.activeView}
+      activePath={props.activePath}
       onLocate={props.onLocate}
       onOpenView={props.onOpenView}
     />

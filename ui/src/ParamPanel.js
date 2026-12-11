@@ -20,7 +20,6 @@ export default function ParamPanel({
   onRead,
   nodeNotes,
   onDeleteNode,
-  onRenameNode,
   tasks,
   onTaskChange,
   flowMode,
@@ -36,7 +35,7 @@ export default function ParamPanel({
     );
   }
 
-  const { component, params, parameters } = node.data;
+  const { params, parameters } = node.data;
   const noteKey = viewKey === 'main' ? node.id : `${viewKey}/${node.id}`;
   const nodeNote = nodeNotes?.[noteKey] || '';
 
@@ -53,14 +52,6 @@ export default function ParamPanel({
         checked={(interfaces[field] || []).includes(id)} disabled={locked}
         onChange={(event) => onInterfaceChange?.(field, id, event.target.checked)} />
       图上显露{locked ? field === 'exposedParameters' ? '（已连接）' : '（已连接/已导出）' : ''}
-    </label>
-  );
-
-  const referenceField = (name, value) => (
-    <label className="node-ref-field">
-      <span className="muted">{name}</span>
-      <input className="node-ref-value" type="text" aria-label={name}
-        value={value} title={value} readOnly onFocus={(event) => event.currentTarget.select()} />
     </label>
   );
 
@@ -97,16 +88,6 @@ export default function ParamPanel({
   return (
     <div className="sidebar">
       <h3>组件属性</h3>
-      <div className="node-ref">
-        {referenceField('节点 ID', node.id)}
-        <div className="node-ref-name">
-          {referenceField('显示名', node.data.label || node.id)}
-          <button className="rename-btn" onClick={() => onRenameNode(node.id)} title="重命名节点（显示名）">
-            重命名
-          </button>
-        </div>
-        {referenceField('组件类型', component)}
-      </div>
       {!node.data.bridgeConfig && flowMode !== 'task_sequence' && (
         <div className="param-field">
           <label>所属 Task</label>

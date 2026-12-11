@@ -117,15 +117,6 @@
   border-color: #ffc9c9;
 }
 
-.rename-btn {
-  margin-left: 6px;
-  font-size: 11px;
-  padding: 1px 8px;
-  border: 1px solid #ced4da;
-  border-radius: 4px;
-  background: white;
-  cursor: pointer;
-}
 
 /* ---------------------------------------------------------- layout */
 
@@ -932,46 +923,6 @@ button.palette-category-header {
 .muted {
   color: #868e96;
   font-size: 12px;
-}
-
-.node-ref {
-  font-size: 13px;
-}
-
-.node-ref-field {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  min-width: 0;
-  gap: 3px;
-  margin-bottom: 8px;
-}
-
-.node-ref-value {
-  width: 100%;
-  box-sizing: border-box;
-  font: inherit;
-  padding: 4px 6px;
-  border: 1px solid #ced4da;
-  border-radius: 4px;
-  background: #f8f9fa;
-  color: #343a40;
-  cursor: text;
-  user-select: text;
-}
-
-.node-ref-name {
-  display: flex;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.node-ref-name .node-ref-value {
-  font-weight: 600;
-}
-
-.node-ref-name .rename-btn {
-  margin: 0 0 8px;
 }
 
 /* ---------------------------------------------------------- params */

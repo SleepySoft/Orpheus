@@ -71,6 +71,7 @@ import AlterGroupOverlay from './AlterGroupOverlay';
 import TodoPanel from './TodoPanel';
 import NodeReader from './NodeReader';
 import EditorHeader from './EditorHeader';
+import { nodeIdentity, viewEntry } from './identityUtils';
 import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
 import { interfaceState, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
@@ -1572,22 +1573,23 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     [views, closeTab]
   );
 
-  /** 重命名画布节点（仅显示名；节点 id/协议地址不变）。 */
+  /** 编辑工程用途（label）；实例 ID 和组件定义保持不变。 */
   const onRenameNode = useCallback(
-    (nodeId) => {
+    (nodeId, ownerWindow = window) => {
+      if (!canEditRef.current || activeSub?.read_only) return;
       const nd = view.nodes.find((n) => n.id === nodeId);
       if (!nd) return;
-      const name = window.prompt('节点名称（用于画布/参数面板定位；不影响节点 id 与协议地址）:', nd.data.label || nd.id);
-      if (name === null || !name.trim()) return;
+      const name = ownerWindow.prompt('工程用途（label）：说明这个实例在工程中负责什么，如“参考信号时间对齐”。留空恢复显示实例 ID。', nd.data.label === nd.id ? '' : nd.data.label || '');
+      if (name === null) return;
       updateView(activeView, (v) => ({
         ...v,
         nodes: v.nodes.map((n) =>
-          n.id === nodeId ? { ...n, data: { ...n.data, label: name.trim() } } : n
+          n.id === nodeId ? { ...n, data: { ...n.data, label: name.trim() || nodeId } } : n
         ),
       }));
       setDirty(true);
     },
-    [activeView, view, updateView]
+    [activeView, view, updateView, canEditRef, activeSub]
   );
 
   /** 自定义组件管理：删除（确认） / 提升为公共库（之后不可直接删除）。 */
@@ -2194,6 +2196,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         data: {
           ...node.data,
           editorReadOnly: !canEdit,
+          componentName: catalogById[node.data.component]?.name,
+          componentDescription: catalogById[node.data.component]?.description,
           ...resolvedNodeInterfaces(node.data, portInterfaces, node.id),
           flowMode,
           driveMemberships: driveDisplay === 'hidden' ? [] : memberships[node.id],
@@ -2208,7 +2212,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;
     });
-  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay]);
+  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById]);
 
   const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
     ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
@@ -2356,13 +2360,22 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
       <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
       <div className="tabbar">
-        {openTabs.map((key) => (
+        {openTabs.map((key) => {
+          const path = resolveViewPath(views, key, viewPaths[key]);
+          const entry = viewEntry(views, path);
+          const componentName = catalogById[key]?.name || subsMeta.find((sub) => subViewKey(sub.id) === key)?.name || key;
+          const identity = entry ? nodeIdentity(entry, catalogById[key]) : null;
+          return (
           <div
             key={key}
-            className={`tab ${activeView === key ? 'active' : ''}`}
+            className={`tab ${key === 'main' ? 'identity-main-tab' : 'identity-tab'} ${activeView === key ? 'active' : ''}`}
             onClick={() => activateView(key)}
+            title={identity ? `${identity.tooltip}\n当前页编辑共享组件定义` : key === 'main' ? '工程主图' : `组件名称：${componentName}\n组件 ID：${key.replace(/^sub:/, '')}\n未从工程实例进入的共享定义`}
           >
-            {key === 'main' ? '主图' : `📦 ${subsMeta.find((s) => subViewKey(s.id) === key)?.name || key}`}
+            {key === 'main' ? '主图' : <span className="identity-tab-text">
+              <span className="identity-tab-purpose">工程用途：{identity?.purpose || '未从实例进入'}</span>
+              <span className="identity-tab-component">组件名称：{componentName} · 定义</span>
+            </span>}
             {key !== 'main' && (
               <span
                 className="tab-close"
@@ -2375,7 +2388,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               </span>
             )}
           </div>
-        ))}
+        ); })}
       </div>
       {current && (
         <nav className="view-hierarchy" aria-label="画布层级">
@@ -2383,9 +2396,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             {viewPath.map(({ viewKey, nodeId }, index) => {
               const node = views[viewPath[index - 1]?.viewKey]?.nodes.find((item) => item.id === nodeId);
               const label = viewKey === 'main' ? '主图'
-                : node?.data.label || nodeId || subsMeta.find((sub) => subViewKey(sub.id) === viewKey)?.name || viewKey;
+                : `工程用途：${node?.data.label || nodeId || '未从实例进入'}`;
               return (
-                <li key={index}>
+                <li key={index} title={node ? nodeIdentity(node, catalogById[node.data.component]).tooltip : viewKey}>
                   {index > 0 && <span className="view-hierarchy-separator" aria-hidden="true">›</span>}
                   {index === viewPath.length - 1
                     ? <span aria-current="location">{label}</span>
@@ -2459,7 +2472,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 doc={doc}
                 views={views}
                 subsMeta={subsMeta}
+                catalogById={catalogById}
                 activeView={activeView}
+                activePath={viewPath}
                 onLocate={onLocateNode}
                 onOpenView={activateView}
               />
@@ -2549,6 +2564,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
           contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
           module={activeSub} node={selectedNode} edge={inspectedEdge}
+          project={current} viewKey={activeView} viewPath={viewPath} moduleInstance={viewEntry(views, viewPath)}
+          onRenameNode={onRenameNode}
           focusModuleKey={highlightedExport?.subId === activeSub?.id ? highlightedExport?.nonce : null}
           modulePanel={activeSub && ((visible) => (
               <SubPortsPanel
@@ -2588,7 +2605,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               nodeNotes={nodeNotes}
               onRead={openNodeReading}
               onDeleteNode={onDeleteNode}
-              onRenameNode={onRenameNode}
               tasks={doc?.tasks || []}
               onTaskChange={onTaskChange}
               flowMode={flowMode}
@@ -2650,7 +2666,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       {resourceRequest && <ComponentResources {...resourceRequest} readOnly={!canEdit} onComponentGenerated={onComponentGenerated} onClose={() => setResourceRequest(null)} />}
       {nodeReading && readingNode && <NodeReader
         key={JSON.stringify([nodeReading.project, nodeReading.viewKey, nodeReading.nodeId, nodeReading.tab, nodeReading.todoId])}
-        node={readingNode} viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
+        node={{ ...readingNode, data: { ...readingNode.data, componentName: catalogById[readingNode.data.component]?.name } }}
+        viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
         initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
         onClose={() => setNodeReading(null)} />}
       {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running) && (

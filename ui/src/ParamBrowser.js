@@ -516,9 +516,9 @@ export default function ParamBrowser({
                     <div key={e.flatId} className="pb-entry">
                       <div className="pb-entry-head">
                         <span className="pb-breadcrumb" title={e.flatId}>
-                          {e.path.map((x) => x.label).join(' › ')}
+                          工程用途：{e.path.map((x) => x.label).join(' › ')}
                         </span>
-                        <span className="pb-comp">{e.componentName}</span>
+                        <span className="pb-comp" title={`组件 ID：${e.component}`}>组件名称：{e.componentName}</span>
                         <button className="pb-locate" onClick={() => onLocate(e.viewKey, e.nodeId)}>
                           定位
                         </button>

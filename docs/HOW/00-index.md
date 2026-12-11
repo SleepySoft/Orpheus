@@ -49,3 +49,4 @@ HOW 记录“怎么做”：架构、实现、验证和历史。
 - [[reference/component-lifecycle|组件生成、构建与内容哈希]]
 - [[reference/property-inspector|侧栏组件与模块属性范围]]
 - [[reference/editor-header|顶部菜单、快捷操作与稳定状态栏]]
+- [[reference/node-identity|工程用途、组件名称与实例标识]]

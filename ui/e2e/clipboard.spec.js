@@ -53,8 +53,9 @@ test('字段文字复制不被节点快捷键截获，整节点复制粘贴仍�
   });
   await page.keyboard.press('Control+c');
   await expect.poll(() => page.evaluate(() => window.copiedTexts)).toEqual(['组件属性']);
+  await page.locator('.selection-context .identity-details summary').click();
   for (const [name, value] of [
-    ['节点 ID', 'copy_node'], ['显示名', '可复制显示名'], ['组件类型', component.id],
+    ['实例 ID', 'copy_node'], ['工程用途（label）', '可复制显示名'], ['组件 ID', component.id],
   ]) {
     const field = page.getByRole('textbox', { name, exact: true });
     await expect(field).toHaveAttribute('readonly', '');

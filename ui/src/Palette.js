@@ -113,10 +113,10 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
       className={`palette-item ${c.sub ? 'sub' : ''}`}
       draggable={!readOnly}
       onDragStart={(e) => onDragStart(e, c.id)}
-      title={c.description || c.id}
+      title={`组件名称（name）：${c.name || c.id}\n组件 ID：${c.id}${c.description ? `\n功能说明：${c.description}` : ''}`}
     >
       <div className="palette-item-name">
-        <span>{c.name || c.id.split('.').pop()}</span>
+        <span><small className="identity-library-key">组件</small>{c.name || c.id.split('.').pop()}</span>
         {c.palette_level === 'advanced' && !c.project_local && !c.user_owned && (
           <small className="palette-level">高级</small>
         )}

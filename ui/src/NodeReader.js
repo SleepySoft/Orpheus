@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm';
 import { collectViewTodos } from './placeholder';
 import { TODO_STATUS, TODO_FIELDS } from './TodoPanel';
 import './NodeReader.css';
+import { nodeIdentity } from './identityUtils';
 
 function Markdown({ children }) {
   return <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ a: ({ href, children: text }) =>
@@ -24,6 +25,7 @@ export default function NodeReader({ node, viewKey, note, initialTab = 'notes', 
   const titleId = useId();
   const panelId = useId();
   const todos = collectViewTodos({ [viewKey]: { nodes: [node] } }, true);
+  const identity = nodeIdentity(node);
   const remaining = todos.filter((item) => item.status !== 'done').length;
 
   useEffect(() => {
@@ -67,8 +69,8 @@ export default function NodeReader({ node, viewKey, note, initialTab = 'notes', 
     <section className="node-reader" role="dialog" aria-modal="true" aria-labelledby={titleId}
       ref={dialog} tabIndex={-1} onKeyDown={(event) => event.stopPropagation()}>
       <header className="node-reader-header">
-        <div><small>节点阅读</small><h2 id={titleId}>{node.data.label || node.id}</h2>
-          <code>{viewKey} / {node.id}</code></div>
+        <div><small>节点阅读 · 工程用途</small><h2 id={titleId} title={identity.purpose}>{identity.purpose}</h2>
+          <code title={identity.tooltip}>组件名称：{identity.componentName} · 实例：{viewKey} / {node.id}</code></div>
         <button type="button" onClick={onClose} aria-label="关闭节点阅读">关闭 ×</button>
       </header>
       <div className="node-reader-toolbar">

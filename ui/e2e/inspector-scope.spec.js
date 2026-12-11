@@ -39,7 +39,8 @@ test('模块与实例范围分开，选中切换、公开定位和独立窗口�
   await expect(componentTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.selection-context')).toContainText('节目增益');
   await expect(page.getByRole('heading', { name: '模块对外端口' })).not.toBeVisible();
-  await expect(page.getByRole('textbox', { name: '节点 ID', exact: true })).toHaveValue('gain_a');
+  await page.locator('.selection-context .identity-details summary').click();
+  await expect(page.getByRole('textbox', { name: '实例 ID', exact: true })).toHaveValue('gain_a');
   const gainField = page.locator('.sidebar [data-interface="parameter:gain_db"] input[type="number"]');
   await gainField.fill('-9');
   await gainField.blur();
@@ -54,7 +55,8 @@ test('模块与实例范围分开，选中切换、公开定位和独立窗口�
   await moduleTab.click();
   await gainB.locator('.node-title').click();
   await expect(componentTab).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('textbox', { name: '节点 ID', exact: true })).toHaveValue('gain_b');
+  await page.locator('.selection-context .identity-details summary').click();
+  await expect(page.getByRole('textbox', { name: '实例 ID', exact: true })).toHaveValue('gain_b');
   await gainA.getByTitle('导出输出 output：点击定位接口定义', { exact: true }).click();
   await expect(moduleTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.subport-row.export-highlight')).toContainText('output');

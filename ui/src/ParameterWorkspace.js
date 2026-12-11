@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 
-export default function ParameterWorkspace({ open, onOpenChange, children, navigation, readOnly = false }) {
+export default function ParameterWorkspace({ open, onOpenChange, children, navigation, identityPanel, readOnly = false }) {
   const [popup, setPopup] = useState(null);
   const [error, setError] = useState('');
 
@@ -73,6 +73,7 @@ export default function ParameterWorkspace({ open, onOpenChange, children, navig
       {error && <p className="parameter-window-error" role="alert">{error}</p>}
       {readOnly && <p className="muted">当前页面只读；未保存内容仍保留，可复制后再接管。</p>}
       {navigation}
+      {identityPanel}
       <fieldset className="edit-controls" disabled={readOnly}>{children}</fieldset>
     </section>
   );

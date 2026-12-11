@@ -12,6 +12,7 @@ import 'prismjs/components/prism-markdown';
 import * as api from './api';
 import './ComponentResources.css';
 import ComponentLifecycle from './ComponentLifecycle';
+import { nodeIdentity } from './identityUtils';
 
 const GROUPS = ['源码', '声明', '说明', '生成代码', '构建', '实例'];
 
@@ -135,6 +136,9 @@ export default function ComponentResources({ componentId, project, component, in
     catch (_) { setCopied('复制失败，请选择文本复制'); }
   };
 
+  const resourceName = catalog?.name || component?.name || componentId;
+  const resourceTitle = instance ? `工程用途：${nodeIdentity({ id: instance.id, data: instance }).purpose}` : `组件名称：${resourceName}`;
+  const resourceDetails = `${instance ? `组件名称：${resourceName} · 实例 ID：${instance.id} · ` : ''}组件 ID：${componentId.replace(/^sub:/, '')}`;
   return <div className="modal-backdrop resources-backdrop" onMouseDown={(event) => {
     if (event.target === event.currentTarget) onClose();
   }}>
@@ -142,8 +146,8 @@ export default function ComponentResources({ componentId, project, component, in
       aria-label="组件资源浏览器" tabIndex={-1} onKeyDown={(event) => event.stopPropagation()}>
       <header className="resources-heading">
         <div><span className="resources-eyebrow">{readOnly ? '组件资源 · 只读查看' : '组件资源 · 浏览与构建'}</span>
-          <h2>{catalog?.name || component?.name || componentId}</h2>
-          <p>{componentId}{instance && ` · 实例 ${instance.id}`}</p></div>
+          <h2 title={resourceTitle}>{resourceTitle}</h2>
+          <p title={resourceDetails}>{resourceDetails}</p></div>
         <span className="resources-origin">{catalog?.origin || '正在读取'}</span>
         <button onClick={onClose} aria-label="关闭资源浏览器" className="resources-close">×</button>
       </header>

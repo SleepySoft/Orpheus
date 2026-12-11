@@ -1,9 +1,10 @@
 .resources-backdrop { z-index: 2400; padding: 24px; }
 .component-resources { width: min(1400px, 96vw); height: min(900px, 92vh); display: flex; flex-direction: column; overflow: hidden; background: #f8fafc; color: #263449; border: 1px solid #ced8e4; border-radius: 14px; box-shadow: 0 28px 90px #14283e66; outline: none; }
 .resources-heading { display: flex; align-items: center; gap: 20px; padding: 20px 24px 16px; background: #152b43; color: #f4f8fd; }
+.resources-heading > div { min-width: 0; flex: 1; }
 .resources-eyebrow { color: #8eaccb; font-size: 11px; letter-spacing: .1em; }
-.resources-heading h2 { font-size: 21px; margin: 5px 0; font-weight: 600; }
-.resources-heading p { font: 12px Consolas, monospace; margin: 0; color: #b8cce0; overflow-wrap: anywhere; }
+.resources-heading h2 { font-size: 21px; line-height: 28px; height: 28px; margin: 5px 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.resources-heading p { font: 12px/18px Consolas, monospace; height: 18px; margin: 0; color: #b8cce0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .resources-origin { margin-left: auto; border: 1px solid #4b657f; color: #c7dcef; padding: 5px 10px; border-radius: 20px; font-size: 12px; white-space: nowrap; }
 .resources-close { background: transparent; border: 0; color: #dbe8f6; font-size: 28px; cursor: pointer; }
 .resources-tabs { display: flex; gap: 20px; padding: 0 24px; background: #fff; border-bottom: 1px solid #dce3ed; min-height: 44px; }

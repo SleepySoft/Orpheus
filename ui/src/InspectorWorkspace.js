@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useState } from 'react';
 import ParameterWorkspace from './ParameterWorkspace';
+import NodeIdentity from './NodeIdentity';
 import './InspectorWorkspace.css';
 
 /** 模块定义与选中实例各自保留表单状态，切换检查范围不改变画布选择。 */
 export default function InspectorWorkspace({ contextKey, selectionKey, module, node, edge,
-  focusModuleKey, modulePanel, selectionPanel, ...workspaceProps }) {
+  focusModuleKey, modulePanel, selectionPanel, project, viewKey = 'main', viewPath = [], moduleInstance,
+  onRenameNode, ...workspaceProps }) {
   const [scope, setScope] = useState(selectionKey ? 'selection' : 'module');
   const id = useId();
   useEffect(() => {
@@ -28,28 +30,33 @@ export default function InspectorWorkspace({ contextKey, selectionKey, module, n
       }}><span>{title}</span><small>{key === 'selection' ? edge ? '当前连线' : '选中节点' : '对外定义'}</small></button>)}
   </div>;
 
-  return <ParameterWorkspace {...workspaceProps} navigation={navigation}>
+  const identityPanel = active === 'selection' ? (node || edge) && <div className="inspector-context selection-context">
+    <span className="inspector-scope-label">{edge ? '选中的连线' : '选中的工程实例'}</span>
+    {edge ? <><strong>{edge.source} → {edge.target}</strong><code>{edge.id}</code></>
+      : <NodeIdentity node={node} project={project} viewKey={viewKey} path={viewPath}
+          onRename={onRenameNode} readOnly={workspaceProps.readOnly || !!module?.read_only} />}
+    <p>{module ? `位于组件定义「${module.name || module.id}」内。` : '位于主图。'}
+      {edge ? '以下设置属于此连线。' : module
+        ? '内部节点修改由使用此定义的实例共享。' : '以下参数属于当前工程实例。'}</p>
+  </div> : module && <div className="inspector-context module-context">
+    <span className="inspector-scope-label">当前组件定义{module.read_only ? ' · 只读' : ''}</span>
+    {moduleInstance ? <NodeIdentity node={{ ...moduleInstance, data: { ...moduleInstance.data, componentName: module.name || module.id } }}
+      project={project} viewKey={viewPath[viewPath.length - 2]?.viewKey || 'main'} path={viewPath.slice(0, -1)}
+      scope="当前组件定义；工程用途属于进入实例，修改此定义影响所有使用者" />
+      : <><div className="identity-purpose"><span className="identity-key">工程用途</span><strong>未从实例进入</strong></div>
+          <div className="identity-component"><span className="identity-key">组件名称</span><span>{module.name || module.id}</span></div>
+          <details className="identity-details"><summary>组件标识</summary><code>组件 ID：{module.id}</code></details></>}
+    <p>管理共享定义的对外端口、公开参数和内部映射。</p>
+  </div>;
+
+  return <ParameterWorkspace {...workspaceProps} navigation={navigation} identityPanel={identityPanel}>
     <section className="inspector-pane" role={module ? 'tabpanel' : undefined}
       id={`${id}-pane-selection`} aria-labelledby={module ? `${id}-tab-selection` : undefined}
       hidden={active !== 'selection'}>
-      {(node || edge) && <div className="inspector-context selection-context">
-        <span className="inspector-scope-label">{edge ? '选中的连线' : '选中的组件实例'}</span>
-        <strong>{edge ? `${edge.source} → ${edge.target}` : node.data.label || node.data.name || node.id}</strong>
-        <code>{edge ? edge.id : node.id}</code>
-        <p>{module ? `位于模块「${module.name || module.id}」内。` : '位于主图。'}
-          {edge ? '以下设置属于此连线。' : module
-            ? '此处编辑内部节点参数，使用同一定义的模块实例会共享这些设置。'
-            : '以下参数属于当前节点实例。'}</p>
-      </div>}
       {selectionPanel}
     </section>
     {module && <section className="inspector-pane" role="tabpanel" id={`${id}-pane-module`}
       aria-labelledby={`${id}-tab-module`} hidden={active !== 'module'}>
-      <div className="inspector-context module-context">
-        <span className="inspector-scope-label">当前模块定义{module.read_only ? ' · 只读' : ''}</span>
-        <strong>{module.name || module.id}</strong><code>{module.id}</code>
-        <p>管理模块对外的端口、公开参数和内部映射；定义由使用此模块的实例共享。</p>
-      </div>
       <fieldset className="inspector-module-fields" disabled={!!module.read_only}>
         {typeof modulePanel === 'function' ? modulePanel(active === 'module') : modulePanel}
       </fieldset>

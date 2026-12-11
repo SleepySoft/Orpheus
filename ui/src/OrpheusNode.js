@@ -6,11 +6,14 @@ import { NODE_WIDGETS } from './nodeWidgets';
 import { NodeActionsContext } from './NodeActionsContext';
 import DriveSequence from './DriveSequence';
 import { PLACEHOLDER_ID } from './placeholder';
+import { nodeIdentity } from './identityUtils';
+import { IdentityLines } from './NodeIdentity';
 import { interfaceState, portSignature, portOrigin, bindingStatus, accessText, canEditDesignParameter, isInitializationParameter } from './interfaceModel';
 
 /** Custom React Flow node: ports come from the component manifest (resolved). */
 export default function OrpheusNode({ id, data, selected }) {
   const [enlarged, setEnlarged] = React.useState(false);
+  const identity = nodeIdentity({ id, data });
   const interfaces = data.interfaces || interfaceState({ id, data });
   const ports = (data.ports || []).filter((port) => interfaces.exposedPorts.includes(port.id)
     || data.stepCandidatePorts?.includes(port.id));
@@ -36,13 +39,7 @@ export default function OrpheusNode({ id, data, selected }) {
     if (platforms[0] === 'dsp') return 'dsp';
     return 'other';
   })();
-  const shortName = data.missing
-    ? '未映射组件'
-    : isBridge
-      ? 'Bridge 配置'
-      : isSub
-      ? '📦 子组件（双击打开）'
-      : (data.component || '').split('.').pop();
+  const shortName = identity.componentName;
 
   // Each handle is anchored to its own port row (position: relative in CSS),
   // so pins never overlap and each wire lands on a labeled, distinct pin.
@@ -250,11 +247,12 @@ const BodyWidget = NODE_WIDGETS[data.component];
     return (
       <div className={`drive-source-marker ${selected ? 'selected' : ''}`}
         aria-label={`纯驱动源：${data.label}`}
-        title={`纯触发标记，不传输PCM；${connectionHint}`}>
+        title={`${identity.tooltip}\n纯触发标记，不传输PCM；${connectionHint}`}>
         {driveRouting}
         <span className="drive-source-symbol">↗</span>
-        <div>
-          <strong>{data.label}{driveDots}</strong>
+        <div className="drive-source-identity">
+          <IdentityLines node={{ id, data }} />
+          {driveDots}
           <div className="drive-source-caption">纯触发 · {data.params?.frequency_hz ?? 100} Hz</div>
           <div className="drive-source-caption">{connectionHint}</div>
         </div>
@@ -279,16 +277,21 @@ const BodyWidget = NODE_WIDGETS[data.component];
       {selected && (
         <NodeResizer
           isVisible={selected && !data.editorReadOnly}
-          minWidth={160}
-          minHeight={80}
+          minWidth={260}
+          minHeight={120}
           color="#4cc9f0"
         />
       )}
       <div className={`orpheus-node audio-node ${audioSource ? 'audio-drive-source' : ''} ${showControlLinks ? 'control-mode' : ''} ${selected ? 'selected' : ''} ${isSub ? 'sub' : ''} ${isBridge ? 'bridge-config-node' : ''} ${data.missing ? 'missing' : ''} ${platformTone ? `platform-${platformTone}` : ''} ${noiseStatusClass(data)}`}>
       {driveRouting}
       <div className="node-header">
-        <div className="node-title">
-          {data.label}
+        <div className="node-title" title={identity.tooltip}>
+          <span className="identity-key">工程用途</span><span className="identity-value">{identity.purpose}</span>
+        </div>
+        <div className="node-subtitle" title={identity.tooltip}>
+          <span className="identity-key">组件名称</span><span className="identity-value">{shortName}</span>
+        </div>
+        <div className="node-indicators"><div className="node-status-items">
           {driveDots}
           {data.missing && (
             <span className="missing-badge" title="该组件已被删除：请删除此节点或重新创建组件">
@@ -319,7 +322,6 @@ const BodyWidget = NODE_WIDGETS[data.component];
             </span>
           )}
         </div>
-        <div className="node-subtitle">{shortName}</div>
         {hasReadingActions && <div className="node-reading-shortcuts">
           {data.hasNote && <button type="button" className="note-badge node-reading-badge nodrag nopan"
             title="弹窗阅读节点笔记" aria-label="阅读节点笔记"
@@ -330,6 +332,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
             onClick={(event) => { event.stopPropagation(); showNodeReading(id, 'todos', event.currentTarget.ownerDocument); }}
             onDoubleClick={(event) => event.stopPropagation()}>TODO</button>}
         </div>}
+        </div>
         {noiseStatusClass(data) && (
           <span className="node-alert-dot" title="??????" />
         )}
@@ -345,7 +348,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
               title="浏览组件资源（源码 / YAML / 说明）"
               onClick={(e) => {
                 e.stopPropagation();
-                showResources(data.component, { id, component: data.component, params: data.params || {} });
+                showResources(data.component, { id, label: data.label, component: data.component, params: data.params || {} });
               }}
             >
               ‹/›
@@ -408,7 +411,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
               <div className="monitor-panel" onClick={(e) => e.stopPropagation()}>
                 <div className="monitor-title">
                   <span>
-                    {data.label} <span className="muted">({shortName})</span>
+                    工程用途：{identity.purpose} <span className="muted"> · 组件名称：{shortName}</span>
                   </span>
                   <button className="danger" onClick={() => setEnlarged(false)}>
                     × 关闭

@@ -26,8 +26,8 @@ test('子模块空白处默认模块定义，选中组件后只显示实例属�
   render({ node, selectionKey: node.id });
   expect(tab('selection').getAttribute('aria-selected')).toBe('true');
   expect(pane('module').hidden).toBe(true);
-  expect(pane('selection').textContent).toContain('输入增益');
-  expect(pane('selection').textContent).toContain('混音模块');
+  expect(container.querySelector('.selection-context').textContent).toContain('输入增益');
+  expect(container.querySelector('.selection-context').textContent).toContain('混音模块');
 });
 
 test('手动切换不清空选择或表单草稿，探针刷新不夺走模块页', () => {
@@ -41,7 +41,7 @@ test('手动切换不清空选择或表单草稿，探针刷新不夺走模块�
   expect(container.querySelector('[aria-label="模块端口草稿"]').value).toBe('new_output');
   render({ node: { id: 'gain_b', data: {} }, selectionKey: 'gain_b' });
   expect(pane('selection').hidden).toBe(false);
-  expect(pane('selection').textContent).toContain('gain_b');
+  expect(container.querySelector('.selection-context').textContent).toContain('gain_b');
 });
 
 test('定位公开接口强制打开模块页，下一次选中组件恢复实例页', () => {

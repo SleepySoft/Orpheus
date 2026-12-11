@@ -6,6 +6,7 @@ import OrpheusNode from './OrpheusNode';
 import DriveEdge from './DriveEdge';
 import SignalLegend from './SignalLegend';
 import ParamPanel from './ParamPanel';
+import NodeIdentity from './NodeIdentity';
 import { NodeActionsContext } from './NodeActionsContext';
 
 jest.mock('./nodeWidgets', () => ({ NODE_WIDGETS: {} }));
@@ -245,14 +246,14 @@ test('显式驱动参数面板不再要求所属Task，纯驱动频率仍可编�
   expect(container.querySelector('input[type="number"]').value).toBe('100');
 });
 
-test('节点ID、显示名和组件类型可选择复制，但仍为只读字段', () => {
+test('实例用途与组件标识可选择复制，工程用途的编辑入口单独提供', () => {
   const onParamChange = jest.fn();
   const onRenameNode = jest.fn();
-  act(() => root.render(<ParamPanel viewKey="main" node={{ id: 'test_node', data: {
+  act(() => root.render(<NodeIdentity viewKey="main" node={{ id: 'test_node', data: {
     component: 'test.component', label: '测试节点', params: {}, parameters: [],
-  } }} onParamChange={onParamChange} onRenameNode={onRenameNode} />));
+  } }} onRename={onRenameNode} />));
   for (const [name, value] of [
-    ['节点 ID', 'test_node'], ['显示名', '测试节点'], ['组件类型', 'test.component'],
+    ['实例 ID', 'test_node'], ['工程用途（label）', '测试节点'], ['组件 ID', 'test.component'],
   ]) {
     const input = container.querySelector(`input[aria-label="${name}"]`);
     expect(input.readOnly).toBe(true);
@@ -262,8 +263,8 @@ test('节点ID、显示名和组件类型可选择复制，但仍为只读字段
     expect(input.selectionEnd).toBe(value.length);
   }
   expect(onParamChange).not.toHaveBeenCalled();
-  act(() => container.querySelector('.rename-btn').click());
-  expect(onRenameNode).toHaveBeenCalledWith('test_node');
+  act(() => container.querySelector('.identity-actions button').click());
+  expect(onRenameNode).toHaveBeenCalledWith('test_node', window);
 });
 
 test('SourceTask 提示随编排模式切换显示，兼容 Task 模板仍保留', () => {
