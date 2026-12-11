@@ -1,5 +1,11 @@
 const root = { viewKey: 'main' };
 
+/** 只收起标签，不改定义、图内容或已记住的实例路径。 */
+export function retainChainTabs(openTabs, path) {
+  const chain = new Set(['main', ...path.map(({ viewKey }) => viewKey)]);
+  return openTabs.filter((key) => chain.has(key));
+}
+
 export function resolveViewPath(views, target, remembered) {
   if (target === 'main') return [root];
   if (remembered?.[remembered.length - 1]?.viewKey === target && remembered.every(({ viewKey, nodeId }, index) =>

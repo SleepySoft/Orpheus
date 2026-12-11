@@ -231,7 +231,7 @@ test('配置 Task、区分链路并定位导出引脚', async ({ page, request }
   const chainInstance = page.locator('.react-flow__node').filter({ hasText: 'chain1' });
   await expect(chainInstance.locator('.export-pin, .export-control-pin')).toHaveCount(0);
   await chainInstance.dblclick();
-  await expect(page.locator('.tab.active').filter({ hasText: 'Gain Chain' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'chain1', exact: true, selected: true })).toBeVisible();
   await page.getByRole('button', { name: 'fit view', exact: true }).click();
   await page.getByRole('button', { name: 'zoom out', exact: true }).click();
   await page.getByRole('button', { name: 'zoom out', exact: true }).click();

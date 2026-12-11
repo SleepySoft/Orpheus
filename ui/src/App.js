@@ -62,7 +62,8 @@ import ParamBrowser from './ParamBrowser';
 import Palette from './Palette';
 import SourceComponentDialog from './SourceComponentDialog';
 import ProjectTree from './ProjectTree';
-import { resolveViewPath } from './viewHierarchy';
+import { resolveViewPath, retainChainTabs } from './viewHierarchy';
+import ViewNavigation from './ViewNavigation';
 import SubPortsPanel from './SubPortsPanel';
 import ProjectSettings from './ProjectSettings';
 import LessonPanel from './LessonPanel';
@@ -73,7 +74,7 @@ import AlterGroupOverlay from './AlterGroupOverlay';
 import TodoPanel from './TodoPanel';
 import NodeReader from './NodeReader';
 import EditorHeader from './EditorHeader';
-import { nodeIdentity, viewEntry } from './identityUtils';
+import { viewEntry } from './identityUtils';
 import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
 import { interfaceState, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
@@ -2368,58 +2369,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         }} />
       {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
       <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
-      <div className="tabbar">
-        {openTabs.map((key) => {
-          const path = resolveViewPath(views, key, viewPaths[key]);
-          const entry = viewEntry(views, path);
-          const componentName = catalogById[key]?.name || subsMeta.find((sub) => subViewKey(sub.id) === key)?.name || key;
-          const identity = entry ? nodeIdentity(entry, catalogById[key]) : null;
-          return (
-          <div
-            key={key}
-            className={`tab ${key === 'main' ? 'identity-main-tab' : 'identity-tab'} ${activeView === key ? 'active' : ''}`}
-            onClick={() => activateView(key)}
-            title={identity ? `${identity.tooltip}\n当前页编辑共享组件定义` : key === 'main' ? '工程主图' : `组件名称：${componentName}\n组件 ID：${key.replace(/^sub:/, '')}\n未从工程实例进入的共享定义`}
-          >
-            {key === 'main' ? '主图' : <span className="identity-tab-text">
-              <span className="identity-tab-purpose">工程用途：{identity?.purpose || '未从实例进入'}</span>
-              <span className="identity-tab-component">组件名称：{componentName} · 定义</span>
-            </span>}
-            {key !== 'main' && (
-              <span
-                className="tab-close"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeTab(key);
-                }}
-              >
-                ×
-              </span>
-            )}
-          </div>
-        ); })}
-      </div>
-      {current && (
-        <nav className="view-hierarchy" aria-label="画布层级">
-          <ol>
-            {viewPath.map(({ viewKey, nodeId }, index) => {
-              const node = views[viewPath[index - 1]?.viewKey]?.nodes.find((item) => item.id === nodeId);
-              const label = viewKey === 'main' ? '主图'
-                : `工程用途：${node?.data.label || nodeId || '未从实例进入'}`;
-              return (
-                <li key={index} title={node ? nodeIdentity(node, catalogById[node.data.component]).tooltip : viewKey}>
-                  {index > 0 && <span className="view-hierarchy-separator" aria-hidden="true">›</span>}
-                  {index === viewPath.length - 1
-                    ? <span aria-current="location">{label}</span>
-                    : <button type="button" onClick={() => activateView(viewKey, viewPath.slice(0, index + 1))}>
-                        {label}
-                      </button>}
-                </li>
-              );
-            })}
-          </ol>
-        </nav>
-      )}
+      <ViewNavigation current={current} views={views} openTabs={openTabs} activeView={activeView}
+        viewPaths={viewPaths} viewPath={viewPath} catalogById={catalogById} subsMeta={subsMeta}
+        onActivate={activateView} onClose={closeTab}
+        onRetainChain={() => setOpenTabs((tabs) => retainChainTabs(tabs, viewPath))} />
       <div className="main">
         <button
           className="side-toggle side-toggle-left"

@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import { isSubRef, subIdOf, subViewKey } from './graphUtils';
 import { fuzzyMatch } from './fuzzy';
 import { nodeIdentity } from './identityUtils';
-import { IdentityLines } from './NodeIdentity';
 
 const instancePathKey = (path = []) => JSON.stringify(path.map(({ viewKey, nodeId }) => [viewKey, nodeId || null]));
 
@@ -311,7 +310,7 @@ function ProjectOutline({ doc, views, subsMeta, catalogById = {}, activeView, ac
           title={`${identity.tooltip}${isSub ? '\n共享组件定义，点击打开' : ''}`}
         >
           <span className="tree-caret">{isSub && item.children.length ? (open ? '▼' : '▶') : ''}</span>
-          <IdentityLines className="tree-identity" node={node} component={catalogById[node.data.component]} />
+          <span className="tree-identity">{identity.purpose}</span>
           {node.data.missing && <span className="tree-missing-badge">组件缺失</span>}
           {isSub && <span className="palette-count">{item.children.length}</span>}
         </div>

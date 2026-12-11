@@ -36,11 +36,4 @@
 .tree-identity .identity-key { flex-basis: 44px; font-size: 9px; }
 .tree-identity .identity-purpose strong { font-size: 12px; font-weight: 500; }
 .tree-identity .identity-component > span:last-child { font-size: 10px; }
-.tab.identity-tab { width: 220px; height: 48px; box-sizing: border-box; padding: 5px 10px; display: flex; align-items: center; gap: 6px; }
-.identity-tab-text { min-width: 0; flex: 1; }
-.identity-tab-purpose, .identity-tab-component { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 18px; }
-.identity-tab-purpose { font-size: 12px; }
-.identity-tab-component { font-size: 10px; color: #768299; font-weight: 400; }
-.identity-tab .tab-close { flex-shrink: 0; margin-left: 0; }
-.tab.identity-main-tab { height: 48px; display: flex; align-items: center; box-sizing: border-box; }
 .palette-item-name .identity-library-key { font-size: 9px; font-weight: 400; color: #7d8da1; margin-right: 5px; }

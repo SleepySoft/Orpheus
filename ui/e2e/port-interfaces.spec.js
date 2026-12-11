@@ -227,11 +227,11 @@ test('真实 API 递归解析实例端口，编辑快照不落盘且定义视图
     await page.locator('.react-flow__node[data-id="child"]').dblclick();
     await expect(hierarchy.getByRole('listitem')).toHaveText(['主图', '›b', '›child']);
     const requestCount = interfaceRequests.length;
-    await page.locator('.tab').filter({ hasText: '外层' }).click();
+    await page.getByRole('tab', { name: 'b', exact: true }).click();
     await expect(page.locator('.react-flow__node[data-id="child"]')).toContainText('f32 · 5ch · 48帧');
     await page.locator('.tab').filter({ hasText: '主图' }).click();
     await expect(a).toContainText('f32 · 9ch · 48帧');
-    await page.locator('.tab').filter({ hasText: '内层' }).click();
+    await page.getByRole('tab', { name: 'child', exact: true }).click();
     await expect(page.locator('.react-flow__node[data-id="body"]')).toContainText('f32 · 2ch · 48帧');
     await expect(hierarchy.getByRole('listitem')).toHaveText(['主图', '›b', '›child']);
     expect(interfaceRequests.length).toBe(requestCount);

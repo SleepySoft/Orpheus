@@ -37,10 +37,9 @@ test('工程用途在组件名称之前，页签、工程树与侧栏关联实�
   await expect(left.locator('.node-subtitle')).toHaveText('组件名称参考信号处理模块');
   await expect(right.locator('.node-subtitle')).toHaveText('组件名称参考信号处理模块');
   await page.getByRole('button', { name: '工程树', exact: true }).click();
-  await expect(page.locator('.tree-identity').filter({ hasText: '左侧参考信号预处理' })).toContainText('组件名称参考信号处理模块');
+  await expect(page.locator('.tree-identity').filter({ hasText: '左侧参考信号预处理' })).toHaveText('左侧参考信号预处理');
   await left.locator('.node-title').dblclick();
-  await expect(page.locator('.tab.active')).toContainText('工程用途：左侧参考信号预处理');
-  await expect(page.locator('.tab.active')).toContainText('组件名称：参考信号处理模块 · 定义');
+  await expect(page.locator('.tabstrip').getByRole('tab', { selected: true })).toHaveText('左侧参考信号预处理');
   await expect(page.locator('.tree-item-row.active')).toHaveCount(1);
   await expect(page.locator('.tree-item-row.active')).toContainText('左侧参考信号预处理');
   const leftRow = page.locator('.tree-item-row').filter({ hasText: '左侧参考信号预处理' });
@@ -72,7 +71,7 @@ test('工程用途在组件名称之前，页签、工程树与侧栏关联实�
   await page.screenshot({ path: testInfo.outputPath('purpose-and-function.png') });
   await page.locator('.identity-main-tab').click();
   await right.locator('.node-title').dblclick();
-  await expect(page.locator('.tab.active')).toContainText('工程用途：右侧参考信号预处理');
+  await expect(page.locator('.tabstrip').getByRole('tab', { selected: true })).toHaveText('右侧参考信号预处理');
   await expect(page.locator('.tree-item-row.active')).toHaveCount(1);
   await expect(page.locator('.tree-item-row.active')).toContainText('右侧参考信号预处理');
   await delay.locator('.node-title').click();
