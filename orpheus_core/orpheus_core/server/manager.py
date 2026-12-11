@@ -74,21 +74,27 @@ class ProjectRecord:
     dirty: bool = False
     last_saved: float = field(default_factory=time.time)
     loaded_mtime_ns: int = 0
-    dependency_versions: dict[Path, tuple[int, int]] = field(default_factory=dict)
+    dependency_versions: dict[Path, tuple[int, int, str]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.dependency_versions = self.current_dependency_versions()
 
-    def current_dependency_versions(self) -> dict[Path, tuple[int, int]]:
+    def current_dependency_versions(self) -> dict[Path, tuple[int, int, str]]:
         versions = {}
         paths = {self.path, *self.project.component_manifests, *self.project.layout_files,
                  *self.project.component_export_files}
+        if self.project.registry:
+            for graph in [self.project.graph, *(sub.graph for sub in self.project.subcomponents)]:
+                for node in graph.nodes.values():
+                    info = self.project.registry.get(node.component.removeprefix("sub:"))
+                    if info:
+                        paths.add(info.manifest_path)
         for path in paths:
             if path.is_file():
                 stat = path.stat()
-                versions[path] = (stat.st_mtime_ns, stat.st_size)
+                versions[path] = (stat.st_mtime_ns, stat.st_size, hashlib.sha256(path.read_bytes()).hexdigest())
             else:
-                versions[path] = (0, 0)
+                versions[path] = (0, 0, "")
         return versions
 
     @property
@@ -292,6 +298,21 @@ class ProjectManager:
             if rec is not None:
                 current_mtime_ns = rec.path.stat().st_mtime_ns if rec.path.is_file() else 0
                 if not rec.dirty and rec.current_dependency_versions() != rec.dependency_versions:
+                    # 公共声明也可能由外部编辑器修改；仅刷新本工程已经引用的公共组件。
+                    installed = self._loader._registry
+                    if installed:
+                        current = rec.current_dependency_versions()
+                        for info in installed.list_components():
+                            path = info.manifest_path
+                            if path in rec.dependency_versions and current.get(path) != rec.dependency_versions[path]:
+                                try:
+                                    from orpheus_core.registry import Registry
+                                    fresh = Registry().add_manifest(path)
+                                    if fresh.id != info.id:
+                                        raise ValueError("组件 ID 已变化，请重新扫描组件库")
+                                    installed.add_manifest(path, replace=True)
+                                except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+                                    raise ProjectValidationError(f"组件声明载入失败：{exc}") from exc
                     rec = ProjectRecord(
                         name=name,
                         project=self._load_project(rec.path),

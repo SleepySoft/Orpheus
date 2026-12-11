@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import uuid
+import time
 from pathlib import Path
 
 from .component_definition import (
@@ -1091,15 +1092,27 @@ def assert_component_generated_current(path: Path) -> None:
     if _read_configuration(path) != original:
         _error("配置在检查期间发生变化，请重试", "configuration_changed")
     if manifest is None or manifest.get("configuration_sha256") != _hash(original):
-        _error("组件配置已变化或尚未生成，请重新执行 generate_component", "stale_generated")
+        _error("组件配置已变化或尚未生成，请在组件资源浏览器点击「生成组件代码」（或执行 generate_component）", "stale_generated")
     generated, _ = _render(definition)
     if manifest["files"] != {name: _hash(content.encode("utf-8")) for name, content in generated.items()}:
-        _error("生成器输出已变化，请重新生成组件", "stale_generated")
+        _error("生成器输出已变化，请在组件资源浏览器点击「生成组件代码」", "stale_generated")
 
 
 def check_generated(path: Path) -> None:
     """构建接入的简短公共名称；失败诊断与 assert_component_generated_current 相同。"""
     assert_component_generated_current(path)
+
+
+def _rename_generated_directory(source: Path, destination: Path) -> None:
+    """Windows 的目录替换可能短暂被读取器／杀毒软件占用；保持原子替换与回滚。"""
+    for attempt in range(10):
+        try:
+            source.rename(destination)
+            return
+        except PermissionError:
+            if attempt == 9:
+                raise
+            time.sleep(min(0.025 * (2 ** attempt), 0.25))
 
 
 def generate_component(path: Path) -> list[Path]:
@@ -1150,13 +1163,13 @@ def generate_component(path: Path) -> list[Path]:
             _error("配置在生成期间发生变化，请重试", "configuration_changed")
         _owned_manifest(destination)
         if destination.exists():
-            destination.rename(backup)
+            _rename_generated_directory(destination, backup)
         try:
-            stage.rename(destination)
+            _rename_generated_directory(stage, destination)
             swapped = True
         except BaseException:
             if backup.exists():
-                backup.rename(destination)
+                _rename_generated_directory(backup, destination)
             raise
         result = [destination / name for name in generated] + created
     except BaseException:

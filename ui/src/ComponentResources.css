@@ -50,3 +50,15 @@
 .resource-status { display: flex; justify-content: space-between; gap: 16px; border-top: 1px solid #e3eaf3; padding: 8px 18px; font-size: 11px; color: #8292a7; background: #f7fafc; }
 .component-resources button:focus-visible, .component-resources input:focus-visible, .resource-code:focus-visible { outline: 2px solid #3a96c4; outline-offset: 1px; }
 @media (max-width: 800px) { .resources-backdrop { padding: 6px; } .component-resources { width: 98vw; height: 96vh; } .resources-sidebar { width: 175px; } .resources-heading { padding: 14px; gap: 10px; } .resources-heading h2 { font-size: 17px; } .resources-origin { display: none; } .resource-toolbar { flex-wrap: wrap; padding: 8px; gap: 8px; } .resource-status span:last-child { display: none; } }
+
+.resource-lifecycle { padding: 9px 24px; background: #eff5fa; border-bottom: 1px solid #dce5ef; font-size: 12px; }
+.lifecycle-states, .lifecycle-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+.lifecycle-states { margin-bottom: 7px; }
+.lifecycle-states span { border-radius: 12px; padding: 3px 9px; background: #e4ebf2; }
+.lifecycle-states .current { color: #287553; background: #e0f1e8; }
+.lifecycle-states .outdated { color: #92702c; background: #fff0cf; }
+.lifecycle-states code { color: #8a99aa; font-size: 10px; margin-left: auto; }
+.lifecycle-actions button { border: 1px solid #ccdbea; border-radius: 5px; background: white; padding: 5px 9px; color: #35617e; cursor: pointer; }
+.lifecycle-actions button:disabled { opacity: .4; cursor: default; }
+.resource-lifecycle p, .resource-lifecycle pre { margin: 6px 0 0; white-space: pre-wrap; overflow: auto; max-height: 110px; color: #815830; font: 11px/1.6 Consolas, 'Microsoft YaHei', monospace; }
+.resource-lifecycle small { display: block; margin-top: 5px; color: #8190a2; }

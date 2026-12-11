@@ -4419,3 +4419,23 @@ int main(void) {
 }
 '''.replace("COUNT", str(count)), encoding="utf-8", newline="\n")
     (_compile_cpp_component_algorithm_harness if cpp else _compile_component_harness)(package)
+
+
+def test_transient_directory_lock_retries_without_overwriting_algorithm(package, raw, monkeypatch):
+    path = save(package, raw)
+    generate_component(path)
+    algorithm = (package / "user/algorithm.c").read_bytes()
+    original = Path.rename
+    attempts = []
+    def transient(source, target):
+        if source.name.startswith(".component_codegen_stage_"):
+            attempts.append(True)
+            if len(attempts) < 3:
+                raise PermissionError("模拟短暂占用")
+        return original(source, target)
+    monkeypatch.setattr(Path, "rename", transient)
+    monkeypatch.setattr("orpheus_core.component_codegen.time.sleep", lambda _: None)
+    generate_component(path)
+    assert len(attempts) == 3
+    assert (package / "user/algorithm.c").read_bytes() == algorithm
+    check_generated(path)

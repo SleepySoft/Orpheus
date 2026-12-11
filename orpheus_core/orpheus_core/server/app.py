@@ -44,6 +44,8 @@ from orpheus_core.project import ProjectLoader
 from orpheus_core.registry import ComponentInfo, Registry
 from orpheus_core.server.manager import ProjectError, ProjectManager, ProjectRecord
 from orpheus_core.server.component_resources import resource_files, read_resource
+from orpheus_core.build_state import build_lock, BuildStateError
+from orpheus_core.component_lifecycle import component_status, validate_component, regenerate_component
 from orpheus_core.server.edit_lease import install_edit_lease
 from orpheus_core.server.bridge_process_session import ProcessBridgeSession
 from orpheus_core.server.session_manager import RuntimeSessionManager
@@ -54,6 +56,10 @@ RUN_TIMEOUT_SECONDS = 60
 DEVICES_CACHE_SECONDS = 30
 DEVICE_COMPONENTS = {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
 COMPONENT_SCRIPTS = Path(__file__).resolve().parents[3] / "scripts"
+
+
+class ComponentActionRequest(BaseModel):
+    expected_hash: str
 
 
 class SourceComponentRequest(BaseModel):
@@ -274,7 +280,7 @@ def create_app(project_root: Path, *,
     builder = ComponentBuilder(root, root / "build", registry)
     rt_sessions = RuntimeSessionManager()
     hlos_adapters = transport_adapters or default_hlos_adapters()
-    state: dict[str, Any] = {"cmake_configured": (root / "build" / "CMakeCache.txt").exists()}
+    state: dict[str, Any] = {}
 
     @app.on_event("shutdown")
     def shutdown_sessions() -> None:
@@ -318,6 +324,7 @@ def create_app(project_root: Path, *,
             log_path=_session_log_path(rec, log_name),
             auto_stop_after=auto_stop_after,
         )
+        session.uses_local_component_build = Path(argv[0]).resolve().is_relative_to((root / "build").resolve())
         try:
             rt_sessions.adopt(name, session)
         except Exception:
@@ -343,53 +350,56 @@ def create_app(project_root: Path, *,
         CodeGenerator(rec.project.registry or registry, root).generate(plan, gen_dir)
         return plan, gen_dir
 
-    def ensure_cmake_configured() -> None:
-        if state["cmake_configured"]:
-            return
-        try:
-            builder.configure()
-        except BuildError as exc:
-            raise HTTPException(status_code=500, detail=f"cmake configure error: {exc}") from exc
-        state["cmake_configured"] = True
+    def require_build_idle():
+        names = rt_sessions.running_names()
+        if names:
+            raise HTTPException(409, "请先停止持有动态库的运行会话，再构建组件：" + "、".join(names))
 
     def ensure_components_built(rec: ProjectRecord, plan: ExecutionPlan) -> list[str]:
-        """Only build source targets selected for this run."""
-        built: list[str] = []
-        project_registry = rec.project.registry or registry
-        project_builder = ComponentBuilder(root, root / "build", project_registry)
-        component_ids = [cid for cid, implementation in plan.implementations.items()
-                         if implementation["kind"] == "source"]
-        missing = [cid for cid in component_ids if project_builder.find_library(cid) is None]
-        if missing:
-            try:
-                project_builder.configure_imported_components()
-            except BuildError as exc:
-                raise HTTPException(status_code=500, detail=f"configure error: {exc}") from exc
-        for cid in sorted(component_ids):
-            if project_builder.find_library(cid) is not None:
-                continue
-            try:
-                project_builder.build_component(cid)
-            except BuildError as exc:
-                raise HTTPException(status_code=500, detail=f"build error for {cid}: {exc}") from exc
-            built.append(cid)
+        """按内容哈希检查所有实际选中源码，已有 DLL 不等于最新。"""
+        built = []
+        project_builder = ComponentBuilder(root, root / "build", rec.project.registry or registry)
+        try:
+            with build_lock(root / "build"):
+                relevant = set(rec.dependency_versions) - set(rec.project.layout_files)
+                def declarations_unchanged():
+                    current = rec.current_dependency_versions()
+                    return all(current.get(path, (0, 0, ""))[2] == rec.dependency_versions[path][2] for path in relevant)
+                if not declarations_unchanged():
+                    raise BuildError("工程或组件声明在编译计划后发生变化，请重新检查后构建")
+                component_ids = sorted(cid for cid, implementation in plan.implementations.items()
+                                       if implementation["kind"] == "source")
+                for cid in component_ids:
+                    info = project_builder.registry.get(cid)
+                    fresh = validate_component(info)
+                    if fresh.manifest != info.manifest:
+                        project_builder.registry.add_manifest(info.manifest_path, replace=True)
+                        installed = registry.get(cid)
+                        if installed and installed.manifest_path.resolve() == info.manifest_path.resolve():
+                            registry.add_manifest(info.manifest_path, replace=True)
+                        manager.invalidate_cached_projects()
+                        raise BuildError(f"组件 {cid} 的声明缓存与磁盘不一致，请刷新工程后重新检查")
+                dirty = [cid for cid in component_ids
+                         if not component_status(project_builder.registry.get(cid), project_builder)["build"]["current"]]
+                if dirty:
+                    require_build_idle()
+                for cid in dirty:
+                    project_builder.build_component(cid)
+                    built.append(cid)
+                if not declarations_unchanged() or any(
+                    not component_status(project_builder.registry.get(cid), project_builder)["build"]["current"]
+                    for cid in component_ids
+                ):
+                    raise BuildError("工程组件在构建期间发生变化，未启动运行；请刷新后重试")
+        except (BuildError, BuildStateError, OSError, ValueError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+            raise HTTPException(400, f"组件构建失败：{exc}") from exc
         return built
 
     def ensure_target_built(target: str, exe_name: str) -> Path:
-        exe = root / "build" / exe_name
-        if exe.exists():
-            return exe
-        ensure_cmake_configured()
-        result = run_cmake_with_msvc_env(
-            ["cmake", "--build", str(root / "build"), "--target", target],
-            cwd=root, build_dir=root / "build",
-        )
-        if result.returncode != 0 or not exe.exists():
-            raise HTTPException(
-                status_code=500,
-                detail=f"failed to build {target}:\n{result.stderr}\n{result.stdout}",
-            )
-        return exe
+        try:
+            return builder.build_runtime_target(target, root / "build" / exe_name, before_build=require_build_idle)
+        except (BuildError, OSError) as exc:
+            raise HTTPException(500, f"宿主构建失败：{exc}") from exc
 
     def ensure_runtime_built() -> Path:
         return ensure_target_built("orpheus_runtime", _runtime_exe_name())
@@ -569,6 +579,83 @@ def create_app(project_root: Path, *,
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         return component_resources(component_id, file, project)
+
+    def lifecycle_context(component_id, name=None):
+        project = None
+        if name is not None:
+            try:
+                project = manager.get(name).project
+            except ProjectError as exc:
+                raise HTTPException(exc.status_code, exc.message) from exc
+        active_registry = (project.registry or registry) if project else registry
+        info = active_registry.get(component_id)
+        if info is None:
+            raise HTTPException(404, "组件不存在或未导入")
+        return info, ComponentBuilder(root, root / "build", active_registry)
+
+    def lifecycle_state(component_id, name=None):
+        info, active_builder = lifecycle_context(component_id, name)
+        try:
+            return component_status(info, active_builder)
+        except (ValueError, OSError, BuildError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.get("/api/components/{component_id}/lifecycle")
+    def get_component_lifecycle(component_id: str):
+        return lifecycle_state(component_id)
+
+    @app.get("/api/projects/{name:project_name}/components/{component_id}/lifecycle")
+    def get_project_component_lifecycle(name: str, component_id: str):
+        return lifecycle_state(component_id, name)
+
+    def component_action(component_id, operation, request, name=None):
+        if operation not in {"validate", "generate", "build"}:
+            raise HTTPException(404, "未知组件操作")
+        info, active_builder = lifecycle_context(component_id, name)
+        try:
+            with build_lock(root / "build"):
+                before = component_status(info, active_builder)
+                if request.expected_hash != before["hash"]:
+                    raise HTTPException(409, "组件文件或依赖已变化，请刷新状态后重试")
+                if operation == "validate":
+                    validate_component(info)
+                elif operation == "generate":
+                    if not before["can_generate"]:
+                        raise HTTPException(400, before["generation"]["message"])
+                    regenerate_component(info)
+                    # 保持私有组件归属，只刷新原来的公共定义与工程缓存。
+                    installed = registry.get(info.id)
+                    if installed and installed.manifest_path.resolve() == info.manifest_path.resolve():
+                        registry.add_manifest(info.manifest_path, replace=True)
+                    manager.invalidate_cached_projects()
+                else:
+                    if not before["can_build"]:
+                        raise HTTPException(400, before["build"]["message"])
+                    if not before["build"]["current"]:
+                        require_build_idle()
+                    active_builder.build_component(info.id, expected_hash=before["hash"])
+                return {"ok": True, "operation": operation,
+                        "status": component_status(info, active_builder)}
+        except (BuildError, BuildStateError, ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    @app.post("/api/components/{component_id}/lifecycle/{operation}")
+    def run_component_action(component_id: str, operation: str, request: ComponentActionRequest):
+        return component_action(component_id, operation, request)
+
+    @app.post("/api/projects/{name:project_name}/components/{component_id}/lifecycle/{operation}")
+    def run_project_component_action(name: str, component_id: str, operation: str, request: ComponentActionRequest):
+        return component_action(component_id, operation, request, name)
+
+    @app.post("/api/projects/{name:project_name}/build-components")
+    def build_project_components(name: str):
+        try:
+            rec = manager.get(name)
+        except ProjectError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        plan, _ = compile_record(rec, backend="dynamic")
+        built = ensure_components_built(rec, plan)
+        return {"built": built, "count": len(built), "message": f"构建完成：更新 {len(built)} 个组件；其余内容哈希未变"}
 
     @app.get("/api/components/{component_id}/readme")
     def get_component_readme(component_id: str) -> FileResponse:
@@ -940,12 +1027,13 @@ def create_app(project_root: Path, *,
         # alter 组也会在 win 下激活 device_in/out，保证「▶ 运行」语义直观）
         plan, plan_path = compile_record(rec, target="win" if has_device else None, backend="dynamic")
         require_single_source_host(plan)
-        built = ensure_components_built(rec, plan)
+        built = []
         has_device = any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values())
 
         if has_device:
             suffix = ".exe" if sys.platform == "win32" else ""
             rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
+            built = ensure_components_built(rec, plan)
             try:
                 session = start_process_bridge(
                     name, rec,
@@ -963,6 +1051,7 @@ def create_app(project_root: Path, *,
         if pace:
             # 主动推进 + 墙钟 pacing：处理线程与标准 Bridge Endpoint 并行。
             rt_exe = ensure_runtime_built()
+            built = ensure_components_built(rec, plan)
             (rec.directory / "outputs").mkdir(exist_ok=True)
             session = start_process_bridge(
                 name, rec,
@@ -978,6 +1067,7 @@ def create_app(project_root: Path, *,
                     "warnings": plan.warnings}
 
         exe = ensure_runtime_built()
+        built = ensure_components_built(rec, plan)
         project_dir = rec.directory
         (project_dir / "outputs").mkdir(exist_ok=True)
         try:
@@ -1222,9 +1312,9 @@ def create_app(project_root: Path, *,
             )
         plan, plan_path = compile_record(rec, backend="dynamic")
         require_single_source_host(plan)
-        ensure_components_built(rec, plan)
         suffix = ".exe" if sys.platform == "win32" else ""
         rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
+        ensure_components_built(rec, plan)
         try:
             session = start_process_bridge(
                 name, rec,

@@ -46,4 +46,5 @@ HOW 记录“怎么做”：架构、实现、验证和历史。
 - [[reference/component-library-plan|公共组件分类与迁出清单]]
 - [[reference/component-library-implementation|组件整理实施与验证记录]]
 - [[reference/component-resources|组件源码与声明资源浏览器]]
+- [[reference/component-lifecycle|组件生成、构建与内容哈希]]
 - [[reference/property-inspector|侧栏组件与模块属性范围]]

@@ -16,8 +16,8 @@ export function interfaceSnapshot(document) {
   };
 }
 
-export default function usePortInterfaces(project, document, viewKey) {
-  const documentKey = document ? JSON.stringify([project, interfaceSnapshot(document)]) : '';
+export default function usePortInterfaces(project, document, viewKey, schemaRevision = 0) {
+  const documentKey = document ? JSON.stringify([project, interfaceSnapshot(document), schemaRevision]) : '';
   const [results, setResults] = useState({ documentKey: '', views: {} });
   const [failure, setFailure] = useState(null);
   const cached = results.documentKey === documentKey ? results.views[viewKey] : null;

@@ -76,6 +76,12 @@ export const getComponentResources = (id, project = null, file = null, config = 
   unwrap(api.get(`${project ? `${projectPath(project)}/components` : '/components'}/${encodeURIComponent(id)}/resources`, {
     ...config, params: file === null ? {} : { file },
   }));
+const componentLifecyclePath = (id, project) =>
+  `${project ? `${projectPath(project)}/components` : '/components'}/${encodeURIComponent(id)}/lifecycle`;
+export const getComponentLifecycle = (id, project = null) => unwrap(api.get(componentLifecyclePath(id, project)));
+export const runComponentAction = (id, project, operation, hash) =>
+  unwrap(api.post(`${componentLifecyclePath(id, project)}/${operation}`, { expected_hash: hash }));
+export const buildProjectComponents = (name) => unwrap(api.post(`${projectPath(name)}/build-components`));
 export const deleteComponent = (id) => unwrap(api.delete(`/components/${id}`));
 export const promoteComponent = (id) => unwrap(api.post(`/components/${id}/promote`));
 export const listProjects = (config) => unwrap(api.get('/projects', config));

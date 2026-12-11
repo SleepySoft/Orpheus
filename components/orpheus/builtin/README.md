@@ -165,3 +165,5 @@
 ## 阅读组件实现
 
 在组件库条目或画布实例点击 `‹/›`，可在同一[组件资源浏览器](../../../docs/HOW/reference/component-resources.md)中查看手写源码、原始 YAML、README、生成代码和构建文件。实例入口还提供当前参数快照。
+
+资源浏览器顶部现可校验、生成和构建现有组件，并按内容哈希显示是否最新；工程工具栏提供“构建所用组件”。见[组件生命周期说明](../../../docs/HOW/reference/component-lifecycle.md)。

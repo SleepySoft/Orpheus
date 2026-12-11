@@ -14,8 +14,8 @@ const documentSnapshot = {
   graph: { nodes: [{ id: 'n', component: 'test', params: { width: 3 }, position: { x: 1, y: 2 } }],
     connections: [] },
 };
-function Preview({ document = documentSnapshot, project = 'demo', view = 'main' }) {
-  latest = usePortInterfaces(project, document, view);
+function Preview({ document = documentSnapshot, project = 'demo', view = 'main', revision = 0 }) {
+  latest = usePortInterfaces(project, document, view, revision);
   return null;
 }
 async function advance() {
@@ -154,4 +154,15 @@ test('后端已经返回却缺少当前节点时明确报错，不能永久等�
   const result = resolvedNodeInterfaces({ ports: [] }, { nodes: {} }, 'missing');
   expect(result.portResolution.status).toBe('error');
   expect(result.portResolution.message).toContain('missing');
+});
+
+test('组件重新生成后即使图文档不变也重新解析接口，修订号不写入请求文档', async () => {
+  resolveProjectInterfaces.mockResolvedValue({ nodes: {} });
+  act(() => root.render(<Preview revision={0} />));
+  await advance();
+  act(() => root.render(<Preview revision={1} />));
+  expect(latest).toBeNull();
+  await advance();
+  expect(resolveProjectInterfaces).toHaveBeenCalledTimes(2);
+  expect(resolveProjectInterfaces.mock.calls[1][1]).toEqual(interfaceSnapshot(documentSnapshot));
 });

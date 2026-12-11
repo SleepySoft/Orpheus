@@ -178,6 +178,9 @@ function Editor() {
   const [lessonResult, setLessonResult] = useState(null);
   const [lessonChecking, setLessonChecking] = useState(false);
   const [resourceRequest, setResourceRequest] = useState(null);
+  const [componentSchemaRevision, setComponentSchemaRevision] = useState(0);
+  const currentProjectRef = useRef(current);
+  currentProjectRef.current = current;
   const [nodeNotes, setNodeNotes] = useState({});
   const [nodeNotesDirty, setNodeNotesDirty] = useState(false);
   const [documentVersion, setDocumentVersion] = useState(0);
@@ -267,7 +270,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const activeSub = activeSubId ? subsMeta.find((s) => s.id === activeSubId) : null;
   const interfaceDocument = useMemo(() => doc ? viewsToDoc(views, subsMeta, doc) : null,
     [views, subsMeta, doc]);
-  const portInterfaces = usePortInterfaces(current, interfaceDocument, activeView);
+  const portInterfaces = usePortInterfaces(current, interfaceDocument, activeView, componentSchemaRevision);
 
   // Stable key for per-node notes: main graph uses node id; subcomponent views
   // use "sub:<subId>/<nodeId>" to avoid collisions when the same id appears in
@@ -1135,6 +1138,26 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     [views, current, updateView, catalogById, canEditRef]
   );
 
+  const onComponentGenerated = useCallback(async (componentId, projectName) => {
+    const components = await (projectName ? api.listProjectComponents(projectName) : api.listComponents());
+    if (currentProjectRef.current !== projectName) return;
+    const component = components.find((entry) => entry.id === componentId);
+    setCatalog(components);
+    if (component) setViews((previous) => Object.fromEntries(Object.entries(previous).map(([key, value]) => [key, {
+      ...value, nodes: value.nodes.map((node) => node.data.component !== componentId ? node : {
+        ...node, data: { ...node.data, missing: false,
+          parameters: component.parameters || [], bulkSlots: component.bulk_slots || [],
+          manifestPorts: component.ports || [], ports: resolvePorts(component, node.data.params),
+          clockSource: !!component.clock_source, declaredInterfaces: !!component.declared_interfaces,
+          packageType: component.package_type || 'source', blockers: component.blockers || [],
+          platforms: component.platforms || [],
+        },
+      }),
+    }])));
+    setComponentSchemaRevision((version) => version + 1);
+    setStatus('已刷新组件声明；现有实例参数、位置和连线保留，请检查变化后的接口。');
+  }, []);
+
   /** 组件库与节点共用只读资源浏览器，实例附带当前参数。 */
   const handleShowResources = useCallback((componentId, instance = null) => {
     const id = componentId.replace(/^sub:/, '');
@@ -1732,6 +1755,23 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       setStatus(enabled ? '已开启并保存调试旁路' : '已关闭并保存调试旁路');
     }
   }, [doc, views, subsMeta, persistDocument]);
+
+  const [buildingComponents, setBuildingComponents] = useState(false);
+  const doBuildComponents = useCallback(async () => {
+    if (!current || buildingComponents || !canEditRef.current) return;
+    setBuildingComponents(true);
+    try {
+      await ensureSaved();
+      if (dirtyRef.current) throw new Error('工程尚未保存，请处理保存失败或外部变更后重试');
+      setStatus('正在检查内容哈希并构建所用组件…');
+      const result = await api.buildProjectComponents(current);
+      setStatus(result.message);
+      setLog({ title: '组件构建结果', lines: [result.message, ...result.built] });
+    } catch (error) {
+      setStatus(`组件构建失败：${api.errorDetail(error)}`);
+      setLog({ title: '组件构建错误', lines: [api.errorDetail(error)] });
+    } finally { setBuildingComponents(false); }
+  }, [current, buildingComponents, ensureSaved]);
 
   const doCompile = useCallback(async () => {
     if (!current) return;
@@ -2476,7 +2516,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </button>
           {openMenu === 'run' && (
             <div className="tb-menu">
+              <button disabled={!current || buildingComponents || rt.running || !canEdit}
+                title="保存工程后，按当前动态图执行计划检查哈希并构建所用源码组件；不运行图"
+                onClick={() => { setOpenMenu(null); doBuildComponents(); }}>
+                {buildingComponents ? '组件构建中…' : '构建所用组件'}
+              </button>
               <button
+                title="检查图并生成执行计划，不编译组件 C/C++ 源码"
                 onClick={() => {
                   setOpenMenu(null);
                   doCompile();
@@ -2808,7 +2854,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           onClose={() => setShowParams(false)}
         />
       )}
-      {resourceRequest && <ComponentResources {...resourceRequest} onClose={() => setResourceRequest(null)} />}
+      {resourceRequest && <ComponentResources {...resourceRequest} readOnly={!canEdit} onComponentGenerated={onComponentGenerated} onClose={() => setResourceRequest(null)} />}
       {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div

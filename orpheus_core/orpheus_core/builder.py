@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 from orpheus_core.registry import ComponentInfo, Registry
+from orpheus_core.build_state import (build_lock, inputs, file_hash, record_path, read_record,
+                                      write_record, invalidate_objects, BuildStateError)
 
 
 class BuildError(Exception):
@@ -122,9 +124,14 @@ class ComponentBuilder:
         self.build_dir = Path(build_dir)
         self.registry = registry
         self.cmake_generator = cmake_generator
+        self._configured_inputs = None
 
     def _run_cmake(self, args: list[str]) -> subprocess.CompletedProcess[str]:
-        return run_cmake_with_msvc_env(args, self.project_root, self.build_dir)
+        try:
+            with build_lock(self.build_dir):
+                return run_cmake_with_msvc_env(args, self.project_root, self.build_dir)
+        except BuildStateError as exc:
+            raise BuildError(str(exc)) from exc
 
     def _cmake_target_name(self, component_id: str) -> str:
         # orpheus.builtin.gain -> orpheus_builtin_gain
@@ -147,6 +154,22 @@ class ComponentBuilder:
         """Return the built library path for a component, or None if not built."""
         return self._library_path(component_id)
 
+    def _configuration_signature(self):
+        paths = {self.project_root / "CMakeLists.txt", self.project_root / "components/CMakeLists.txt",
+                 self.build_dir / "CMakeCache.txt", self.project_root / "orpheus_runtime/CMakeLists.txt",
+                 self.project_root / "orpheus_abi/CMakeLists.txt"}
+        for folder in ("cmake", "orpheus_runtime", "orpheus_abi", "third_party"):
+            path = self.project_root / folder
+            if path.exists():
+                paths.update(path.rglob("*.cmake"))
+                paths.update(path.rglob("CMakeLists.txt"))
+        for info in self.registry.list_components():
+            if info.package_type == "source":
+                paths.add(info.manifest_path)
+                paths.add(info.root_dir / "CMakeLists.txt")
+                paths.update(info.root_dir.rglob("*.cmake"))
+        return {str(path.resolve()): file_hash(path) for path in paths if path.is_file()}
+
     def configure(self, extra_cmake_args: list[str] | None = None) -> None:
         self.build_dir.mkdir(parents=True, exist_ok=True)
         args = [
@@ -158,18 +181,25 @@ class ComponentBuilder:
             "-DORPHEUS_BUILD_COMPONENTS=ON",
             "-DORPHEUS_BUILD_TESTS=ON",
         ]
+        if not any(value.startswith("-DORPHEUS_EXTRA_COMPONENT_DIRS=") for value in (extra_cmake_args or [])):
+            global_root = (self.project_root / "components").resolve()
+            imported = sorted({str(info.root_dir.resolve()) for info in self.registry.list_components()
+                               if info.package_type == "source" and not info.root_dir.resolve().is_relative_to(global_root)
+                               and not info.manifest.get("execution", {}).get("none")})
+            args.append("-DORPHEUS_EXTRA_COMPONENT_DIRS=" + ";".join(imported))
         if extra_cmake_args:
             args.extend(extra_cmake_args)
         result = self._run_cmake(args)
         if result.returncode != 0:
             raise BuildError(f"cmake configure failed:\n{result.stderr}\n{result.stdout}")
+        self._configured_inputs = self._configuration_signature()
 
     def configure_imported_components(self) -> None:
         """Configure source components imported outside the repository library."""
         global_root = (self.project_root / "components").resolve()
         external_dirs: list[str] = []
         for info in self.registry.list_components():
-            if info.package_type != "source":
+            if info.package_type != "source" or info.manifest.get("execution", {}).get("none"):
                 continue
             component_root = info.root_dir.resolve()
             try:
@@ -185,7 +215,101 @@ class ComponentBuilder:
         argument = ";".join(sorted(set(external_dirs)))
         self.configure([f"-DORPHEUS_EXTRA_COMPONENT_DIRS={argument}"])
 
-    def build_component(self, component_id: str) -> Path:
+    def component_build_state(self, component_id: str) -> dict:
+        info = self.registry.get(component_id)
+        if info is None:
+            raise BuildError(f"component not in registry: {component_id}")
+        snapshot = inputs(info, self.project_root, self.build_dir)
+        library = self.find_library(component_id)
+        record = read_record(record_path(self.build_dir, component_id))
+        if not isinstance(record.get("files"), dict):
+            record = {}
+        current = bool(library and record.get("hash") == snapshot["hash"]
+                       and record.get("library_sha256") == file_hash(library))
+        changes = sorted(name for name in set(snapshot["files"]) | set(record.get("files", {}))
+                         if snapshot["files"].get(name) != record.get("files", {}).get(name)) if record else []
+        reason = ("已是最新" if current else "尚未构建" if not library
+                  else "缺少可信构建记录，首次构建将建立内容哈希基线" if not record
+                  else "组件文件已变化：" + "、".join(changes[:4]) if changes
+                  else "ABI、生成器、工具链、组件来源或构建产物已变化")
+        return {"hash": snapshot["hash"], "current": current, "reason": reason,
+                "changed_files": changes, "snapshot": snapshot}
+
+    def build_component(self, component_id: str, expected_hash: str | None = None) -> Path:
+        try:
+            with build_lock(self.build_dir):
+                info = self.registry.get(component_id)
+                if info is None:
+                    raise BuildError(f"component not in registry: {component_id}")
+                if info.package_type != "source":
+                    return self._build_component(component_id)
+                from orpheus_core.component_codegen import check_generated
+                from orpheus_core.component_definition import ComponentDefinitionError
+                if "interfaces" in info.manifest and not info.manifest.get("execution", {}).get("none"):
+                    try:
+                        check_generated(info.manifest_path)
+                    except ComponentDefinitionError as exc:
+                        raise BuildError(f"组件生成物不可用：{info.id}：{exc}") from exc
+                state = self.component_build_state(component_id)
+                if expected_hash is not None and state["hash"] != expected_hash:
+                    raise BuildError("组件输入在操作开始后发生变化，请刷新后重试")
+                if state["current"]:
+                    return self.find_library(component_id)
+                initial = state["snapshot"]
+                if self._configured_inputs != self._configuration_signature():
+                    self.configure_imported_components()
+                before = self.component_build_state(component_id)["snapshot"]
+                if initial["files"] != before["files"] or initial["dependencies"] != before["dependencies"]:
+                    raise BuildError("配置期间输入发生变化，未开始编译；请刷新后重试")
+                shared_path = self.build_dir / ".component_builds/shared.json"
+                common_changed = read_record(shared_path).get("hash") != before["shared"]
+                invalidate_objects(self.build_dir, self._cmake_target_name(component_id), common_changed)
+                library = self._build_component(component_id)
+                after = inputs(info, self.project_root, self.build_dir)
+                if after["hash"] != before["hash"]:
+                    raise BuildError("构建期间输入发生变化，未标记成功；请刷新后重新构建")
+                write_record(record_path(self.build_dir, component_id),
+                             {**after, "library_sha256": file_hash(library)})
+                write_record(shared_path, {"hash": after["shared"]})
+                return library
+        except (BuildStateError, OSError) as exc:
+            raise BuildError(str(exc)) from exc
+
+    def build_runtime_target(self, target: str, output: Path, before_build=None) -> Path:
+        """运行宿主也绑定 ABI／源码指纹，避免新组件配旧 Runtime。"""
+        from types import SimpleNamespace
+        info = SimpleNamespace(root_dir=self.project_root / "orpheus_runtime",
+                               manifest_path=self.project_root / "orpheus_runtime/CMakeLists.txt")
+        try:
+            with build_lock(self.build_dir):
+                before = inputs(info, self.project_root, self.build_dir)
+                path = record_path(self.build_dir, "@runtime:" + target)
+                record = read_record(path)
+                if output.is_file() and record.get("hash") == before["hash"] and record.get("library_sha256") == file_hash(output):
+                    return output
+                if before_build:
+                    before_build()
+                if self._configured_inputs != self._configuration_signature():
+                    self.configure()
+                configured = inputs(info, self.project_root, self.build_dir)
+                if before["files"] != configured["files"] or before["dependencies"] != configured["dependencies"]:
+                    raise BuildError("配置期间宿主输入发生变化，请重新构建")
+                shared_path = self.build_dir / ".component_builds/shared.json"
+                invalidate_objects(self.build_dir, target,
+                                   read_record(shared_path).get("hash") != configured["shared"])
+                result = self._run_cmake(["cmake", "--build", str(self.build_dir), "--target", target])
+                if result.returncode != 0 or not output.is_file():
+                    raise BuildError(f"宿主构建失败：{target}\n{result.stdout}\n{result.stderr}")
+                after = inputs(info, self.project_root, self.build_dir)
+                if after["hash"] != configured["hash"]:
+                    raise BuildError("宿主构建期间输入发生变化，未标记成功")
+                write_record(path, {**after, "library_sha256": file_hash(output)})
+                write_record(shared_path, {"hash": after["shared"]})
+                return output
+        except (BuildStateError, OSError) as exc:
+            raise BuildError(str(exc)) from exc
+
+    def _build_component(self, component_id: str) -> Path:
         info = self.registry.get(component_id)
         if info is None:
             raise BuildError(f"component not in registry: {component_id}")

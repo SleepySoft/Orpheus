@@ -32,6 +32,11 @@ class RuntimeSessionManager:
         if session:
             session.stop()
 
+    def running_names(self) -> list[str]:
+        """构建前检查持有动态库的本机会话。"""
+        with self._lock:
+            return [name for name, session in self._sessions.items() if session.running and getattr(session, "uses_local_component_build", False)]
+
     def stop_all(self) -> None:
         with self._lock:
             sessions = list(self._sessions.values())

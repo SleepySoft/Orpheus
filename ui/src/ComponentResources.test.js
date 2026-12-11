@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import ComponentResources, { codeLines } from './ComponentResources';
 import * as api from './api';
 
+jest.mock('./ComponentLifecycle', () => () => null);
 jest.mock('react-markdown', () => ({ children }) => children);
 jest.mock('remark-gfm', () => () => {});
 jest.mock('./api', () => ({ getComponentResources: jest.fn(), errorDetail: (error) => error.message }));

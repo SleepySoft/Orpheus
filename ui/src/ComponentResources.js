@@ -11,6 +11,7 @@ import 'prismjs/components/prism-cmake';
 import 'prismjs/components/prism-markdown';
 import * as api from './api';
 import './ComponentResources.css';
+import ComponentLifecycle from './ComponentLifecycle';
 
 const GROUPS = ['源码', '声明', '说明', '生成代码', '构建', '实例'];
 
@@ -31,7 +32,7 @@ export function codeLines(content, language) {
 }
 
 export default function ComponentResources({ componentId, project, component, inlineDeclaration,
-  instance, onClose }) {
+  instance, onClose, readOnly = false, onComponentGenerated }) {
   const [catalog, setCatalog] = useState(null);
   const [selected, setSelected] = useState(null);
   const [file, setFile] = useState(null);
@@ -43,9 +44,11 @@ export default function ComponentResources({ componentId, project, component, in
   const [fontSize, setFontSize] = useState(13);
   const [preview, setPreview] = useState(true);
   const [copied, setCopied] = useState('');
+  const [resourceRevision, setResourceRevision] = useState(0);
   const dialog = useRef(null);
   const search = useRef(null);
   const lineRefs = useRef([]);
+  const resourceContext = useRef('');
   const close = useRef(onClose);
   close.current = onClose;
   const virtual = useMemo(() => {
@@ -77,7 +80,9 @@ export default function ComponentResources({ componentId, project, component, in
 
   useEffect(() => {
     let active = true;
-    setCatalog(null); setSelected(null); setFile(null); setError('');
+    const key = JSON.stringify([componentId, project]);
+    if (resourceContext.current !== key) { setCatalog(null); setSelected(null); setFile(null); }
+    resourceContext.current = key; setError('');
     api.getComponentResources(componentId.replace(/^sub:/, ''), project).then((data) => {
       if (!active) return;
       const instanceFiles = instance ? [{ path: '实例参数.json', group: '实例', language: 'json', readable: true, virtual: true }] : [];
@@ -85,7 +90,7 @@ export default function ComponentResources({ componentId, project, component, in
       const preferred = data.files.find((item) => item.path === 'user/algorithm.c')
         || data.files.find((item) => item.group === '源码')
         || data.files.find((item) => item.group === '声明') || data.files[0];
-      setSelected(preferred || null);
+      setSelected((previous) => [...data.files, ...instanceFiles].find((item) => item.path === previous?.path && !!item.virtual === !!previous?.virtual) || preferred || null);
     }).catch((failure) => {
       if (!active) return;
       if (failure?.response?.status === 404 && inlineDeclaration) {
@@ -96,7 +101,7 @@ export default function ComponentResources({ componentId, project, component, in
       } else setError(api.errorDetail(failure));
     });
     return () => { active = false; };
-  }, [componentId, project, component?.name, inlineDeclaration, instance, virtual]);
+  }, [componentId, project, component?.name, inlineDeclaration, instance, virtual, resourceRevision]);
 
   useEffect(() => {
     if (!selected) return undefined;
@@ -136,12 +141,17 @@ export default function ComponentResources({ componentId, project, component, in
     <section ref={dialog} className="component-resources" role="dialog" aria-modal="true"
       aria-label="组件资源浏览器" tabIndex={-1} onKeyDown={(event) => event.stopPropagation()}>
       <header className="resources-heading">
-        <div><span className="resources-eyebrow">组件资源 · 只读</span>
+        <div><span className="resources-eyebrow">{readOnly ? '组件资源 · 只读查看' : '组件资源 · 浏览与构建'}</span>
           <h2>{catalog?.name || component?.name || componentId}</h2>
           <p>{componentId}{instance && ` · 实例 ${instance.id}`}</p></div>
         <span className="resources-origin">{catalog?.origin || '正在读取'}</span>
         <button onClick={onClose} aria-label="关闭资源浏览器" className="resources-close">×</button>
       </header>
+      {catalog && catalog.origin !== '当前画布 · 内嵌声明' && <ComponentLifecycle componentId={componentId.replace(/^sub:/, '')}
+        project={project} readOnly={readOnly} onGenerated={async () => {
+          setResourceRevision((value) => value + 1);
+          await onComponentGenerated?.(componentId.replace(/^sub:/, ''), project);
+        }} />}
       <nav className="resources-tabs" aria-label="资源类型">
         {GROUPS.filter((group) => catalog?.files.some((item) => item.group === group)).map((group) =>
           <button key={group} aria-pressed={selected?.group === group} onClick={() => chooseGroup(group)}>{group}</button>)}
@@ -173,6 +183,7 @@ export default function ComponentResources({ componentId, project, component, in
             <button aria-label="缩小字号" disabled={fontSize <= 11} onClick={() => setFontSize(fontSize - 1)}>A−</button>
             <button aria-label="放大字号" disabled={fontSize >= 20} onClick={() => setFontSize(fontSize + 1)}>A+</button>
             <label><input type="checkbox" checked={wrap} onChange={(event) => setWrap(event.target.checked)} />自动换行</label>
+            <button disabled={!selected} onClick={() => setResourceRevision((value) => value + 1)}>刷新文件</button>
             <button disabled={!file} onClick={copy}>{copied || '复制'}</button>
           </div>
           <div className="resource-search">
@@ -202,7 +213,7 @@ export default function ComponentResources({ componentId, project, component, in
             </div>)}
           </div>)}
           <footer className="resource-status"><span>{file?.language?.toUpperCase() || '资源'} · {file ? `${lines.length} 行` : '—'}</span>
-            <span>{selected?.group === '生成代码' ? '由声明生成 · 算法实现请查看源码' : selected?.group === '实例' ? '当前画布实例参数 · 不改变组件默认值' : '浏览资源不会修改组件或工程'}</span></footer>
+            <span>{selected?.group === '生成代码' ? '由声明生成 · 算法实现请查看源码' : selected?.group === '实例' ? '当前画布实例参数 · 不改变组件默认值' : '阅读区只读 · 生成与构建请使用上方操作'}</span></footer>
         </main>
       </div>
     </section>
