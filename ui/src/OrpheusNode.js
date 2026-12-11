@@ -14,7 +14,9 @@ export default function OrpheusNode({ id, data, selected }) {
   const interfaces = data.interfaces || interfaceState({ id, data });
   const ports = (data.ports || []).filter((port) => interfaces.exposedPorts.includes(port.id)
     || data.stepCandidatePorts?.includes(port.id));
-  const visibleParameters = (data.parameters || []).filter((p) => interfaces.exposedParameters.includes(p.id));
+  // 定位公开参数时临时显露对应行，不改写用户保存的显露配置。
+  const visibleParameters = (data.parameters || []).filter((p) => interfaces.exposedParameters.includes(p.id)
+    || (data.highlightedEndpoint?.kind === 'control' && data.highlightedEndpoint.id === p.id));
   const initializationParameters = visibleParameters.filter(isInitializationParameter);
   const runtimeParameters = visibleParameters.filter((p) => !isInitializationParameter(p));
   const visibleBulkSlots = (data.bulkSlots || []).filter((slot) => interfaces.exposedBulkSlots.includes(slot.id));
@@ -51,9 +53,10 @@ export default function OrpheusNode({ id, data, selected }) {
     const sourceAllowed = !initialization && p.control_source && p.access !== 'write';
     const exportedClass = !exported ? '' : initialization ? 'export-config-pin'
       : `export-control-pin ${exported.direction === 'input' ? 'export-control-input' : 'export-control-output'}`;
+    const highlighted = data.highlightedEndpoint?.kind === 'control' && data.highlightedEndpoint.id === p.id;
     return (
       <div key={p.id} data-parameter={p.id}
-        className={`port-row ${initialization ? 'initial-config-row' : 'ctl-row'} ${p.control_source && !p.bindable ? 'src' : ''} ${exportedClass}`}
+        className={`port-row ${initialization ? 'initial-config-row' : 'ctl-row'} ${p.control_source && !p.bindable ? 'src' : ''} ${exportedClass} ${highlighted ? 'export-endpoint-highlight' : ''}`}
         onClick={exported ? (event) => revealExport(event, 'control', exported.id) : undefined}
         title={exported ? `公开${initialization ? '初始化配置' : '运行期参数'} ${exported.id}：点击定位接口定义` : undefined}>
         {(targetAllowed || interfaces.connectedControlTargets?.includes(p.id)) && (
@@ -198,10 +201,12 @@ const BodyWidget = NODE_WIDGETS[data.component];
 
   const renderRow = (p, isInput) => {
     const exported = data.exportedAudioPorts?.[p.id];
+    const highlighted = data.highlightedEndpoint?.kind === 'audio' && data.highlightedEndpoint.id === p.id;
     return (
       <div
         key={p.id}
-        className={`port-row audio-port-row ${exported ? `export-pin ${exported.direction === 'input' ? 'export-input' : 'export-output'}` : ''}`}
+        data-port={p.id}
+        className={`port-row audio-port-row ${exported ? `export-pin ${exported.direction === 'input' ? 'export-input' : 'export-output'}` : ''} ${highlighted ? 'export-endpoint-highlight' : ''}`}
         onClick={exported ? (event) => revealExport(event, 'audio', exported.id) : undefined}
         title={exported ? `导出${exported.direction === 'input' ? '输入' : '输出'} ${exported.id}：点击定位接口定义` : undefined}
       >

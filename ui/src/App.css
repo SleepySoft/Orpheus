@@ -614,6 +614,26 @@ body.parameter-window {
   padding: 3px 0;
 }
 
+.subport-locate {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  border: none;
+  border-radius: 3px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.subport-locate:hover { background: #e7f5ff; }
+.subport-locate:focus-visible { outline: 2px solid #1971c2; outline-offset: 1px; }
+.subport-locate[aria-pressed="true"] { background: #fff3bf; }
+.subport-locate .subport-maps { overflow-wrap: anywhere; }
+
 .subport-dir {
   padding: 1px 6px;
   border-radius: 3px;
@@ -1982,6 +2002,21 @@ button.danger {
 .subport-row.control-export-row { border-left: 3px solid #d97706; }
 .subport-row.export-highlight {
   animation: export-row-flash 1.4s ease-in-out 2;
+}
+
+/* 保持端口行、引线和锚点醒目，直到用户选择其它接口或画布对象。 */
+.port-row.export-endpoint-highlight {
+  background: #fff3bf;
+  border-radius: 3px;
+  box-shadow: 0 0 0 2px #f59f00;
+}
+.export-input.export-endpoint-highlight::before,
+.export-output.export-endpoint-highlight::after,
+.export-control-input.export-endpoint-highlight::before,
+.export-control-output.export-endpoint-highlight::after { background: #f59f00; }
+.port-row.export-endpoint-highlight .react-flow__handle {
+  color: #b86e00;
+  box-shadow: 0 0 0 4px rgba(245, 159, 0, 0.35);
 }
 @keyframes export-row-flash {
   0%, 100% { background: transparent; box-shadow: none; }

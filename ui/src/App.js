@@ -1632,8 +1632,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   );
 
   const removeSubPort = useCallback(
-    (portId) => {
-      if (!activeSub) return;
+    (portId, confirmationWindow = window) => {
+      if (!activeSub || activeSub.read_only || !canEditRef.current) return;
+      const port = activeSub.ports.find((item) => item.id === portId);
+      if (!port) return;
       const key = subViewKey(activeSub.id);
       const used = Object.entries(views).some(
         ([vk, v]) =>
@@ -1651,14 +1653,17 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         setStatus(`端口 ${portId} 仍被实例连接引用，无法删除`);
         return;
       }
+      if (!confirmationWindow.confirm(`确认删除模块「${activeSub.name || activeSub.id}」的导出端口「${portId}」？\n内部映射：${port.maps_to}\n此修改将影响使用该模块定义的所有实例，内部组件端口会保留。`)) return;
       setSubsMeta((prev) =>
         prev.map((s) =>
           s.id === activeSub.id ? { ...s, ports: s.ports.filter((p) => p.id !== portId) } : s
         )
       );
+      setHighlightedExport((previous) => previous?.subId === activeSub.id
+        && previous.kind === 'audio' && previous.id === portId ? null : previous);
       setDirty(true);
     },
-    [activeSub, views]
+    [activeSub, views, canEditRef]
   );
 
   const syncSubParameters = useCallback((subId, publicParameters) => {
@@ -1721,8 +1726,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setDirty(true);
   }, [activeSub, syncSubParameters]);
 
-  const removeSubParameter = useCallback((parameterId) => {
-    if (!activeSub) return;
+  const removeSubParameter = useCallback((parameterId, confirmationWindow = window) => {
+    if (!activeSub || activeSub.read_only || !canEditRef.current) return;
+    const parameter = (activeSub.public_parameters || []).find((item) => item.id === parameterId);
+    if (!parameter) return;
     const componentId = subViewKey(activeSub.id);
     const used = Object.values(views).some((currentView) => currentView.edges.some((edge) => {
       if (edge.type !== 'control') return false;
@@ -1735,13 +1742,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       setStatus(`公开参数 ${parameterId} 仍被控制链路引用，无法删除`);
       return;
     }
+    if (!confirmationWindow.confirm(`确认删除模块「${activeSub.name || activeSub.id}」的公开参数「${parameterId}」？\n内部映射：${parameter.maps_to}\n此修改将影响使用该模块定义的所有实例及其参数覆盖，内部组件参数会保留。`)) return;
     const next = (activeSub.public_parameters || []).filter((parameter) => parameter.id !== parameterId);
     setSubsMeta((current) => current.map((sub) => (
       sub.id === activeSub.id ? { ...sub, public_parameters: next } : sub
     )));
     syncSubParameters(activeSub.id, next);
+    setHighlightedExport((previous) => previous?.subId === activeSub.id
+      && previous.kind === 'control' && previous.id === parameterId ? null : previous);
     setDirty(true);
-  }, [activeSub, syncSubParameters, views]);
+  }, [activeSub, syncSubParameters, views, canEditRef]);
 
   // ---------------------------------------------------------- actions
 
@@ -2153,6 +2163,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     [views, flowMode]);
   const memberships = viewMemberships[activeView] || {};
   const displayNodes = useMemo(() => {
+    const focusedExport = highlightedExport && activeSub && highlightedExport.subId === activeSub.id
+      ? (highlightedExport.kind === 'audio' ? activeSub.ports : activeSub.public_parameters || [])
+        .find((item) => item.id === highlightedExport.id) : null;
+    const separator = focusedExport?.maps_to?.indexOf(':') ?? -1;
+    const focusedNode = separator > 0 ? focusedExport.maps_to.slice(0, separator) : null;
+    const focusedEndpoint = separator > 0 ? focusedExport.maps_to.slice(separator + 1) : null;
     const audioByNode = {};
     const controlByNode = {};
     const addExport = (table, exported) => {
@@ -2177,12 +2193,15 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           exportSubId: activeSub?.id,
           exportedAudioPorts: audioByNode[node.id] || {},
           exportedControlParameters: controlByNode[node.id] || {},
+          highlightedEndpoint: node.id === focusedNode ? {
+            kind: highlightedExport.kind, id: focusedEndpoint, nonce: highlightedExport.nonce,
+          } : null,
         },
       };
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;
     });
-  }, [canEdit, activeSub, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay]);
+  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay]);
 
   const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
     ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
@@ -2261,6 +2280,21 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setHighlightedExport({ subId, kind, id, nonce: Date.now() });
     setStatus(`已定位子组件 ${subId} 的${kind === 'audio' ? '音频端口' : '公开参数'} ${id}`);
   }, []);
+
+  const locateSubExport = useCallback((kind, id) => {
+    if (!activeSub) return;
+    const exported = (kind === 'audio' ? activeSub.ports : activeSub.public_parameters || [])
+      .find((item) => item.id === id);
+    const separator = exported?.maps_to?.indexOf(':') ?? -1;
+    const node = separator > 0 ? getNode(exported.maps_to.slice(0, separator)) : null;
+    if (!node) {
+      setStatus(`无法定位内部映射：${exported?.maps_to || id}`);
+      return;
+    }
+    revealSubExport(activeSub.id, kind, id);
+    setCenter(node.position.x + (node.width || 0) / 2, node.position.y + (node.height || 0) / 2,
+      { zoom: Math.max(getZoom(), 0.75), duration: 200 });
+  }, [activeSub, getNode, getZoom, revealSubExport, setCenter]);
 
   // 点击工具栏外关闭展开菜单
   useEffect(() => {
@@ -2769,6 +2803,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 onRemovePort={removeSubPort}
                 onAddParameter={addSubParameter}
                 onRemoveParameter={removeSubParameter}
+                onSelectExport={locateSubExport}
                 highlightedExport={highlightedExport?.subId === activeSub.id ? highlightedExport : null}
               />
           ))}

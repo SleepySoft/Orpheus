@@ -8,7 +8,7 @@ import { canEditDesignParameter, isInitializationParameter } from './interfaceMo
  */
 export default function SubPortsPanel({
   sub, viewNodes, onAddPort, onRemovePort, onAddParameter, onRemoveParameter,
-  highlightedExport, visible = true,
+  highlightedExport, onSelectExport, visible = true,
 }) {
   const [direction, setDirection] = useState('input');
   const [mapsTo, setMapsTo] = useState('');
@@ -51,12 +51,18 @@ export default function SubPortsPanel({
           ref={highlightedExport?.kind === 'audio' && highlightedExport.id === p.id ? highlightedRef : null}
           className={`subport-row audio-export-row ${highlightedExport?.kind === 'audio' && highlightedExport.id === p.id ? 'export-highlight' : ''}`}
         >
+          <button type="button" className="subport-locate"
+            title={`定位内部端口 ${p.maps_to}`}
+            aria-pressed={highlightedExport?.kind === 'audio' && highlightedExport.id === p.id}
+            onClick={() => onSelectExport('audio', p.id)}>
           <span className={`subport-dir ${p.direction}`}>
             {p.direction === 'input' ? '入' : '出'}
           </span>
           <span className="subport-id">{p.id}</span>
           <span className="subport-maps">→ {p.maps_to}</span>
-          <button className="subport-del" title="删除端口" onClick={() => onRemovePort(p.id)}>
+          </button>
+          <button type="button" className="subport-del" title="删除端口"
+            onClick={(event) => onRemovePort(p.id, event.currentTarget.ownerDocument.defaultView)}>
             ×
           </button>
         </div>
@@ -86,11 +92,17 @@ export default function SubPortsPanel({
           ref={highlightedExport?.kind === 'control' && highlightedExport.id === p.id ? highlightedRef : null}
           className={`subport-row control-export-row ${highlightedExport?.kind === 'control' && highlightedExport.id === p.id ? 'export-highlight' : ''}`}
         >
+          <button type="button" className="subport-locate"
+            title={`定位内部参数 ${p.maps_to}`}
+            aria-pressed={highlightedExport?.kind === 'control' && highlightedExport.id === p.id}
+            onClick={() => onSelectExport('control', p.id)}>
           <span className={`subport-dir ${p.direction}`}>{p.direction === 'input' ? '参入' : '参出'}</span>
           <span className="subport-id">{p.id}</span>
           <span className="subport-maps">→ {p.maps_to}</span>
           <small>{isInitializationParameter(p) ? '初始化配置' : p.direction === 'output' ? '观测 / 控制输出' : '运行期参数'}</small>
-          <button className="subport-del" title="删除公开参数" onClick={() => onRemoveParameter(p.id)}>×</button>
+          </button>
+          <button type="button" className="subport-del" title="删除公开参数"
+            onClick={(event) => onRemoveParameter(p.id, event.currentTarget.ownerDocument.defaultView)}>×</button>
         </div>
       ))}
       <div className="subport-add">
