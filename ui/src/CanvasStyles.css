@@ -1,0 +1,87 @@
+/* 所有风格规则限定在画布中，侧栏、组件库和弹窗不继承。 */
+.canvas-style-picker {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  width: 150px;
+  height: 30px;
+  padding: 3px 7px;
+  border: 1px solid #d1dbe5;
+  border-radius: 6px;
+  background: #fffffff2;
+  color: #526679;
+  font-size: 11px;
+}
+.canvas-style-picker select {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: #253d53;
+  font: inherit;
+  cursor: pointer;
+}
+.canvas-style-compact .react-flow__node-orpheus:has(> .orpheus-node),
+.canvas-style-compact .orpheus-node {
+  min-width: 224px;
+  min-height: 72px;
+}
+.canvas-style-compact .orpheus-node { border-radius: 5px; box-shadow: 0 1px 3px #23374d16; }
+.canvas-style-compact .orpheus-node.selected { box-shadow: 0 0 0 2px #4cc9f04d; }
+.canvas-style-compact .orpheus-node .node-header {
+  min-width: calc(224px - var(--node-left-border-width) - 1px);
+  padding: 4px 30px 3px 7px;
+  border-radius: 4px 4px 0 0;
+}
+.canvas-style-compact .node-header .node-title,
+.canvas-style-compact .node-header .node-subtitle { height: 18px; gap: 4px; }
+.canvas-style-compact .node-title { font-size: 12px; }
+.canvas-style-compact .node-subtitle { font-size: 11px; }
+.canvas-style-compact .node-header .node-indicators { height: 19px; gap: 3px; }
+.canvas-style-compact .node-actions { top: 4px; right: 3px; flex-direction: column; }
+.canvas-style-compact .node-actions button { padding: 2px 3px; font-size: 12px; }
+.canvas-style-compact .node-body { padding: 3px 0; gap: 0; }
+.canvas-style-compact .node-ports { gap: 2px; flex: 1; min-width: 0; }
+.canvas-style-compact .audio-port-row {
+  width: 110px;
+  min-height: 28px;
+  gap: 0 3px;
+  padding: 0 8px;
+  font-size: 11px;
+}
+.canvas-style-compact .audio-port-row > .port-name {
+  flex: 1 1 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 14px;
+}
+.canvas-style-compact .audio-port-row .ch-badge {
+  display: block;
+  height: 12px;
+  line-height: 12px;
+  font-size: 9px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.canvas-style-compact .audio-port-row small { display: none; }
+.canvas-style-compact .node-controls,
+.canvas-style-compact .node-initial-config,
+.canvas-style-compact .node-bulk-interfaces { margin: 2px 4px 3px; padding: 3px 0; gap: 2px; }
+.canvas-style-compact .source-buffer-summary { margin: 3px 4px; padding: 4px 6px; gap: 2px; font-size: 10px; }
+.canvas-style-compact .source-buffer-summary small { height: 13px; -webkit-line-clamp: 1; }
+.canvas-style-compact .drive-source-marker { gap: 5px; padding: 6px 12px 6px 8px; border-radius: 10px; }
+.canvas-style-compact .drive-source-identity { width: 190px; }
+.canvas-style-compact .drive-source-identity .identity-purpose,
+.canvas-style-compact .drive-source-identity .identity-component { height: 18px; gap: 4px; }
+.canvas-style-compact .drive-source-identity .identity-purpose strong { font-size: 12px; }
+.canvas-style-compact .drive-source-caption { margin-top: 2px; font-size: 10px; }
+.canvas-style-compact .drive-source-caption:last-child { display: none; }
+.canvas-style-compact .signal-tag { font-size: 11px; padding: 1px 5px 1px 2px; gap: 3px; }

@@ -8,11 +8,13 @@ import DriveSequence from './DriveSequence';
 import { PLACEHOLDER_ID } from './placeholder';
 import { nodeIdentity } from './identityUtils';
 import { IdentityLines } from './NodeIdentity';
+import { CanvasStyleContext } from './canvasStyles';
 import { interfaceState, portSignature, portOrigin, bindingStatus, accessText, canEditDesignParameter, isInitializationParameter } from './interfaceModel';
 
 /** Custom React Flow node: ports come from the component manifest (resolved). */
 export default function OrpheusNode({ id, data, selected }) {
   const [enlarged, setEnlarged] = React.useState(false);
+  const canvasStyle = React.useContext(CanvasStyleContext);
   const identity = nodeIdentity({ id, data });
   const interfaces = data.interfaces || interfaceState({ id, data });
   const ports = (data.ports || []).filter((port) => interfaces.exposedPorts.includes(port.id)
@@ -79,9 +81,16 @@ export default function OrpheusNode({ id, data, selected }) {
   const channelBadge = (p) => {
     const signature = portSignature(p, data);
     const detail = data.portResolution?.message || portOrigin(p);
+    const resolved = ['resolved', 'conflict'].includes(p.resolution?.status);
+    const compactSignature = data.portResolution?.status === 'blocked' ? '未校验'
+      : data.portResolution?.status === 'error' ? '解析失败'
+        : p.resolution?.status === 'conflict' ? '约束冲突'
+          : p.type === 'trigger' ? '触发 · 无 PCM'
+            : resolved ? `${p.channels}ch · ${p.frames}帧 · ${p.sample_format}` : '接口校验中';
     return <span className={`ch-badge${p.type === 'trigger' ? ' trigger-signature' : ''}`}
       title={detail ? `${signature}\n${detail}` : signature}>
-      {data.portResolution?.status === 'error' && p.type !== 'trigger' ? '解析失败' : signature}
+      {canvasStyle.id === 'compact' ? compactSignature
+        : data.portResolution?.status === 'error' && p.type !== 'trigger' ? '解析失败' : signature}
     </span>;
   };
   const unresolvedLabel = data.portResolution?.status === 'error' ? '解析失败'
@@ -140,7 +149,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
 
   React.useEffect(() => {
     updateNodeInternals(id);
-  }, [handleSignature, hasReadingActions, id, showControlLinks, updateNodeInternals]);
+  }, [handleSignature, hasReadingActions, id, showControlLinks, canvasStyle.id, updateNodeInternals]);
 
   const sequenceHandles = data.driveSequence?.steps.map((step) => step.id).join('|');
   React.useEffect(() => {
@@ -206,7 +215,13 @@ const BodyWidget = NODE_WIDGETS[data.component];
         data-port={p.id}
         className={`port-row audio-port-row ${exported ? `export-pin ${exported.direction === 'input' ? 'export-input' : 'export-output'}` : ''} ${highlighted ? 'export-endpoint-highlight' : ''}`}
         onClick={exported ? (event) => revealExport(event, 'audio', exported.id) : undefined}
-        title={exported ? `导出${exported.direction === 'input' ? '输入' : '输出'} ${exported.id}：点击定位接口定义` : undefined}
+        title={[
+          `${p.id} · ${portSignature(p, data)}`, portOrigin(p),
+          p.process === true ? '上游交付到此输入时触发处理' : '',
+          p.drive_port_no !== undefined ? `驱动出口 ${p.drive_port_no}${p.drive_divide !== undefined ? ` · 设计 1/${p.drive_divide}` : ''}` : '',
+          p.host_binding ? bindingStatus(p, data) : '',
+          exported ? `导出${exported.direction === 'input' ? '输入' : '输出'} ${exported.id}：点击定位接口定义` : '',
+        ].filter(Boolean).join('\n')}
       >
       {isInput && (
         <Handle
@@ -217,7 +232,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           style={{ ...handleStyle, left: exported ? -50 : -11 }}
         />
       )}
-      <span>{p.id}</span>
+      <span className="port-name">{p.id}</span>
       {p.process === true && <small title="上游交付到此输入时触发处理">驱动入</small>}
       {p.drive_port_no !== undefined && (
         <small title="驱动出口编号，不代表调用顺序">
@@ -277,8 +292,8 @@ const BodyWidget = NODE_WIDGETS[data.component];
       {selected && (
         <NodeResizer
           isVisible={selected && !data.editorReadOnly}
-          minWidth={260}
-          minHeight={120}
+          minWidth={canvasStyle.minWidth}
+          minHeight={canvasStyle.minHeight}
           color="#4cc9f0"
         />
       )}

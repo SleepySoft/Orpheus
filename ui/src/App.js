@@ -13,6 +13,8 @@ import ReactFlow, {
 import 'reactflow/dist/style.css';
 
 import './App.css';
+import './CanvasStyles.css';
+import { CanvasStyleContext, CanvasStylePicker, CANVAS_STYLE_KEY, readCanvasStyle, resolveCanvasStyle } from './canvasStyles';
 import * as api from './api';
 import usePortInterfaces, { resolvedNodeInterfaces } from './usePortInterfaces';
 import useEditLease from './useEditLease';
@@ -201,6 +203,13 @@ function Editor() {
   });
   const [rightOpen, setRightOpen] = useState(true); // 参数面板/子组件面板
   const [driveDisplay, setDriveDisplay] = useState('labels');
+  const [canvasStyleId, setCanvasStyleId] = useState(readCanvasStyle);
+  const canvasStyle = resolveCanvasStyle(canvasStyleId);
+  const changeCanvasStyle = (id) => {
+    const style = resolveCanvasStyle(id);
+    setCanvasStyleId(style.id);
+    try { localStorage.setItem(CANVAS_STYLE_KEY, style.id); } catch (_) { /* 本地存储不可用时仍可切换。 */ }
+  };
   const [highlightedExport, setHighlightedExport] = useState(null);
   // 「控制链路」显示开关（持久化）：关闭时控制 handle/控制边完全不渲染
   const [showControlLinks, setShowControlLinks] = useState(() => {
@@ -2508,8 +2517,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             setStatus(`已注册源码组件 ${report.component.name}`);
           }}
         />}
-        <div className={`canvas ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={onDrop} onDragOver={onDragOver}>
+        <div className={`canvas canvas-style-${canvasStyle.id} ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={onDrop} onDragOver={onDragOver}>
+          <CanvasStylePicker value={canvasStyle.id} onChange={changeCanvasStyle} />
           <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} driveDisplay={driveDisplay} />
+          <CanvasStyleContext.Provider value={canvasStyle}>
           <NodeActionsContext.Provider value={{ showResources: handleShowResources, showControlLinks, revealSubExport,
             showNodeReading: (nodeId, tab, ownerDocument) => openNodeReading(activeView, nodeId, tab, null, ownerDocument),
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
@@ -2560,6 +2571,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </ReactFlow>
           <AlterGroupOverlay nodes={displayNodes} />
           </NodeActionsContext.Provider>
+          </CanvasStyleContext.Provider>
         </div>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
           contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}

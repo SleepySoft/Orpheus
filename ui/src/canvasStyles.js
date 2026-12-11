@@ -1,0 +1,24 @@
+import React from 'react';
+
+// 风格仅控制画布呈现；不进入工程文档，不改变组件或接口契约。
+export const CANVAS_STYLES = [
+  { id: 'classic', name: '经典', description: '完整卡片与多行端口签名', minWidth: 260, minHeight: 120 },
+  { id: 'compact', name: '紧凑', description: '收紧卡片与端口，悬停查看完整规格', minWidth: 224, minHeight: 72 },
+];
+export const CANVAS_STYLE_KEY = 'orpheus.canvasStyle';
+export const resolveCanvasStyle = (id) => CANVAS_STYLES.find((style) => style.id === id) || CANVAS_STYLES[0];
+export const CanvasStyleContext = React.createContext(CANVAS_STYLES[0]);
+
+export function readCanvasStyle() {
+  try { return resolveCanvasStyle(localStorage.getItem(CANVAS_STYLE_KEY)).id; }
+  catch (_) { return CANVAS_STYLES[0].id; }
+}
+
+export function CanvasStylePicker({ value, onChange }) {
+  return <label className="canvas-style-picker nodrag nopan" title="仅切换画布图形风格；悬停端口可查看完整规格">
+    <span>图形风格</span>
+    <select aria-label="画布图形风格" value={value} onChange={(event) => onChange(event.target.value)}>
+      {CANVAS_STYLES.map((style) => <option key={style.id} value={style.id}>{style.name}</option>)}
+    </select>
+  </label>;
+}
