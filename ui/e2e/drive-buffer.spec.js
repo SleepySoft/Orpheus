@@ -118,15 +118,20 @@ test('隐藏时仍可连接旧式驱动和 PCM，切换显示不改两种独立�
   await page.getByRole('button', { name: '收起 »', exact: true }).click();
   await page.getByRole('button', { name: 'fit view' }).click();
   const display = page.getByRole('combobox', { name: '驱动连线显示' });
-  await display.selectOption('hidden');
+  const setDisplay = async (value) => {
+    await page.getByRole('button', { name: '视图', exact: true }).click();
+    await display.selectOption(value);
+    await page.keyboard.press('Escape');
+  };
+  await setDisplay('hidden');
   await dragBetween(page, clock.locator('[data-handleid="drv:out"]'), input.locator('[data-handleid="drv:in"]'));
   await dragBetween(page, input.locator('[data-handleid="out"]'), gain.locator('[data-handleid="in"]'));
   await expect(page.locator('.react-flow__edge-audio')).toHaveCount(1);
   await expect(page.locator('.react-flow__edge-drive')).toHaveCount(0);
   await expect(input.locator('.drive-domain-dot')).toHaveCount(0);
-  await display.selectOption('wires');
+  await setDisplay('wires');
   await expect(page.locator('.react-flow__edge-drive .react-flow__edge-path')).toHaveCount(1);
-  await display.selectOption('labels');
+  await setDisplay('labels');
   await expect(page.locator('.react-flow__edge-drive')).toHaveCount(1);
   await expect(page.locator('.drive-label-source')).toHaveText('驱动 1');
   await expect(page.locator('.drive-label-target')).toHaveText('驱动 1');
@@ -134,7 +139,7 @@ test('隐藏时仍可连接旧式驱动和 PCM，切换显示不改两种独立�
   await page.getByRole('spinbutton', { name: '驱动周期' }).fill('3');
   await page.locator('.drive-timing-editor').getByRole('button', { name: '保存' }).click();
   await expect(gain.locator('.drive-domain-dot')).toHaveCount(1);
-  await display.selectOption('hidden');
+  await setDisplay('hidden');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect.poll(() => saved).toBeTruthy();
   expect(saved.drive_connections).toEqual([{ from: 'clock:out', to: 'host_in:in', every: 3, phase: 0 }]);
@@ -201,13 +206,18 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   expect(Math.abs(await targetPosition('Step 02') - await inputPosition('bravo'))).toBeLessThan(2);
   expect(await targetPosition('Step 01')).toBeLessThan(await targetPosition('Step 02'));
   const display = page.getByRole('combobox', { name: '驱动连线显示' });
+  const setDisplay = async (value) => {
+    await page.getByRole('button', { name: '视图', exact: true }).click();
+    await display.selectOption(value);
+    await page.keyboard.press('Escape');
+  };
   const wires = page.locator('.react-flow__edge-drive .react-flow__edge-path[marker-end]');
   await expect(wires).toHaveCount(0);
   await expect(page.locator('.drive-label-source')).toHaveText('驱动 1');
-  await display.selectOption('wires');
+  await setDisplay('wires');
   await expect(wires).toHaveCount(3);
   await expect(target).toHaveCount(0);
-  await display.selectOption('hidden');
+  await setDisplay('hidden');
   await expect(page.locator('.react-flow__edge-drive')).toHaveCount(0);
   await expect(page.locator('.drive-label-source')).toHaveCount(0);
   await expect(source).toHaveText(['Step 01', 'Step 02']);

@@ -167,23 +167,27 @@ test('配置 Task、区分链路并定位导出引脚', async ({ page, request }
   await bridgeNode.click();
   await expect(page.locator('.param-field').filter({ hasText: '所属 Task' })).toHaveCount(0);
 
-  await page.getByRole('button', { name: '⚙ 设置' }).click();
+  await page.getByRole('button', { name: '工程', exact: true }).click();
+  await page.getByRole('button', { name: '工程设置', exact: true }).click();
   const modal = page.locator('.modal');
   await expect(modal.getByText('任务 (Task)')).toBeVisible();
   await modal.getByRole('button', { name: '新增 Task' }).click();
   await modal.getByRole('button', { name: '保存' }).click();
 
-  const debugToggle = page.locator('label.debug-toggle').getByRole('checkbox');
-  await debugToggle.check();
+  await page.getByRole('button', { name: '构建与运行', exact: true }).click();
+  const debugToggle = page.getByRole('checkbox', { name: '调试旁路', exact: true });
+  await debugToggle.click();
   await expect(page.getByText('已开启并保存调试旁路')).toBeVisible();
   await page.reload();
   await page.locator('.toolbar select').first().selectOption(projectName);
   await expect(page.getByText(`已打开工程 ${projectName}`)).toBeVisible();
-  await expect(page.locator('label.debug-toggle').getByRole('checkbox')).toBeChecked();
+  await page.getByRole('button', { name: '构建与运行', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: '调试旁路', exact: true })).toBeChecked();
+  await page.keyboard.press('Escape');
 
-  await page.getByTitle('更多运行/生成操作').click();
-  await page.getByRole('button', { name: '编译', exact: true }).click();
-  await expect(page.getByText(/编译成功:.*调试旁路跳过 1 个节点/)).toBeVisible();
+  await page.getByRole('button', { name: '构建与运行', exact: true }).click();
+  await page.getByRole('button', { name: '检查图', exact: true }).click();
+  await expect(page.getByText(/图检查通过:.*调试旁路跳过 1 个节点/)).toBeVisible();
 
   await page.locator('.react-flow__node').filter({ hasText: 'gain_node' }).click();
   await page.locator('.param-field').filter({ hasText: '所属 Task' }).locator('select').selectOption('task_3');
@@ -204,18 +208,21 @@ test('配置 Task、区分链路并定位导出引脚', async ({ page, request }
   }]);
   expect(saved.control_connections).toEqual([{ from: 'meter:level', to: 'chain1:gain' }]);
 
-  await page.getByRole('button', { name: '教学', exact: true }).click();
+  await page.getByRole('button', { name: '帮助', exact: true }).click();
+  await page.getByRole('button', { name: '工程教学', exact: true }).click();
   const lesson = page.locator('.lesson-panel');
   await expect(lesson.getByText('多任务检查')).toBeVisible();
   await lesson.getByRole('button', { name: '检查当前工程' }).click();
   await expect(lesson.getByText('1/1 项通过')).toBeVisible();
   await lesson.getByRole('button', { name: '关闭' }).click();
 
-  const controlToggle = page.locator('label.autosave').filter({ hasText: '控制链路' }).locator('input');
+  await page.getByRole('button', { name: '视图', exact: true }).click();
+  const controlToggle = page.getByRole('checkbox', { name: '控制链路', exact: true });
   await expect(controlToggle).not.toBeChecked();
   await expect(page.locator('.control-edge-path')).toHaveCount(1);
   await page.screenshot({ path: testInfo.outputPath('control-links-off.png'), fullPage: true });
   await controlToggle.check();
+  await page.keyboard.press('Escape');
   await expect(page.locator('.node-controls')).toHaveCount(2);
   await expect(page.locator('.legend-control')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('control-links-on.png'), fullPage: true });
@@ -270,6 +277,7 @@ test('配置 Task、区分链路并定位导出引脚', async ({ page, request }
   const controlOutputRow = observer.locator('.export-control-output');
   await controlOutputRow.locator('.export-control-handle').click();
   await expect(page.locator('.control-export-row.export-highlight').filter({ hasText: 'level' })).toBeVisible();
+  const minZoom = 0.02; // 与画布配置一致，不能沿用 React Flow 的默认 0.5。
   for (let step = 0; step < 8; step += 1) {
     await expectControlLeadAtBorder(internalGain.locator('.export-control-input'), 'input');
     await expectControlLeadAtBorder(controlOutputRow, 'output');
@@ -277,14 +285,14 @@ test('配置 Task、区分链路并定位导出引脚', async ({ page, request }
       (element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).a
     );
     const zoomOut = page.getByRole('button', { name: 'zoom out', exact: true });
-    if (previousZoom <= 0.5001) {
+    if (previousZoom <= minZoom + 0.0001) {
       await expect(zoomOut).toBeDisabled();
       break;
     }
     await zoomOut.click();
     await expect.poll(() => page.locator('.react-flow__viewport').evaluate(
       (element) => new DOMMatrixReadOnly(getComputedStyle(element).transform).a
-    )).toBeCloseTo(Math.max(0.5, previousZoom / 1.2), 3);
+    )).toBeCloseTo(Math.max(minZoom, previousZoom / 1.2), 3);
   }
   await expectControlLeadAtBorder(internalGain.locator('.export-control-input'), 'input');
   await expectControlLeadAtBorder(controlOutputRow, 'output');

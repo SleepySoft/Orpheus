@@ -1251,7 +1251,7 @@ def create_app(project_root: Path, *,
         if not gen_dir.exists():
             raise HTTPException(
                 status_code=404,
-                detail="尚未生成代码：先点「⤓ 生成代码」或「⚙ 编译后运行」",
+                detail="尚未生成代码：请在「构建与运行」菜单选择「生成独立 C 工程」或「生成并编译运行」",
             )
         archive = shutil.make_archive(
             str(Path(tempfile.gettempdir()) / f"orpheus_{sha256(name.encode('utf-8')).hexdigest()}_generated"),

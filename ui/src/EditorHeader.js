@@ -1,0 +1,266 @@
+import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import './EditorHeader.css';
+
+const MENUS = [['project', '工程'], ['edit', '编辑'], ['view', '视图'], ['build', '构建与运行'], ['help', '帮助']];
+const PROGRESS = { save: '正在保存工程…', layout: '正在重排当前画布…', compile: '正在检查图…',
+  buildComponents: '正在构建所用组件…', generate: '正在生成独立 C 工程…', runGenerated: '正在生成、编译并运行独立工程…',
+  refreshPorts: '正在刷新串口列表…', debugMode: '正在保存调试旁路设置…' };
+
+function MenuPanel({ menu, anchor, close, children }) {
+  const panel = useRef(null);
+  const [position, setPosition] = useState({ top: 0, left: 0, visibility: 'hidden' });
+  useLayoutEffect(() => {
+    const place = () => {
+      const rect = anchor.getBoundingClientRect();
+      const width = Math.min(380, window.innerWidth - 24);
+      setPosition({ width, top: rect.bottom + 7,
+        left: Math.max(12, Math.min(rect.left, window.innerWidth - width - 12)) });
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [anchor]);
+  useEffect(() => {
+    const dismiss = (event) => {
+      if (!panel.current?.contains(event.target) && !anchor.contains(event.target)) close(false);
+    };
+    const escape = (event) => {
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(true); }
+    };
+    panel.current?.focus();
+    document.addEventListener('pointerdown', dismiss);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('pointerdown', dismiss);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [anchor, close]);
+  return createPortal(<section ref={panel} className="header-menu-panel" role="region" tabIndex={-1}
+    id={`header-menu-${menu[0]}`} aria-label={`${menu[1]}菜单`} style={position}
+    onKeyDown={(event) => {
+      // 表单保留自己的方向键语义；菜单操作区支持上下键和首尾定位。
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)
+        || event.target.matches('input, select')) return;
+      event.preventDefault();
+      const items = [...panel.current.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled)')];
+      const index = items.indexOf(document.activeElement);
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+        : index < 0 ? event.key === 'ArrowUp' ? items.length - 1 : 0
+          : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
+      items[next]?.focus();
+    }}>{children}</section>, document.body);
+}
+
+function Command({ label, description, reason, shortcut, onClick, danger = false }) {
+  const id = useId();
+  return <div className="header-command" title={reason || description}>
+    <button type="button" disabled={!!reason} onClick={onClick} aria-label={label} aria-describedby={id}
+      className={danger ? 'header-command-danger' : ''}>
+      <span className="header-command-title">{label}{shortcut && <kbd>{shortcut}</kbd>}</span>
+      <small id={id}>{reason || description}</small>
+    </button>
+  </div>;
+}
+
+function MenuGroup({ title, children }) {
+  return <div className="header-menu-group"><h2>{title}</h2>{children}</div>;
+}
+
+/** 固定两层工具区；状态只更新预留槽位的内容，不增删常驻控件。 */
+export default function EditorHeader({ project, projects, examples, editing, canvas, execution, actions,
+  hasLesson, status, resolving, diagnostics = [], downloadUrl }) {
+  const [open, setOpen] = useState(null);
+  const [pending, setPending] = useState('');
+  const [failure, setFailure] = useState('');
+  const anchors = useRef({});
+  const pendingRef = useRef(false);
+  useEffect(() => { setOpen(null); }, [project]);
+  const { canEdit, leaseStatus, leaseMessage, dirty, notesDirty, saving, autoSave, externalChange } = editing;
+  const { selectedCount, nodeCount, hasAlters, ready, arranging, flowMode, driveDisplay, showControlLinks } = canvas;
+  const { running, buildingComponents, target, ports, baud, pace, debugMode } = execution;
+  const busy = !!pending || saving || arranging || buildingComponents;
+  const noProject = !project ? '请先打开工程' : '';
+  const readOnly = !canEdit ? '当前页面只读，请先接管编辑权' : '';
+  const conflict = externalChange ? '磁盘文件已更新，请先重新加载并处理未保存内容' : '';
+  const idleReason = noProject || readOnly || conflict || (busy ? '正在处理操作，请稍候' : '');
+  const buildReason = idleReason || (running ? '请先停止当前运行会话' : '');
+  const isSerial = target.startsWith('serial:');
+  const close = React.useCallback((focus = false) => {
+    setOpen((value) => { if (focus) anchors.current[value]?.focus(); return null; });
+  }, []);
+  const invoke = async (key, action) => {
+    if (pendingRef.current) return;
+    pendingRef.current = true;
+    setOpen(null); setPending(key); setFailure('');
+    try { await action(); } catch (error) { setFailure(error.message || '操作失败，请查看输出'); }
+    finally { pendingRef.current = false; setPending(''); }
+  };
+  const command = (label, description, key, reason = '', extra = {}) => <Command
+    key={key} label={label} description={description} reason={reason} {...extra}
+    onClick={() => invoke(key, actions[key])} />;
+  const quick = (label, key, description, reason, className = '') => <button type="button"
+    className={`header-quick ${className}`} aria-label={label} disabled={!!reason}
+    title={reason || description} onClick={() => invoke(key, actions[key])}>{label}</button>;
+  const operation = (externalChange ? '磁盘版本已更新；请从工程菜单重新加载。' : '') + (failure || (pending === 'run' ? isSerial ? '正在连接设备…' : '正在启动运行…'
+    : pending === 'stop' ? '正在停止运行…' : PROGRESS[pending] || status) || '从左侧组件库拖入组件开始搭建');
+  const diagnosticText = diagnostics.map((item) => item.message).join('；');
+  const interfaceLabel = !project ? '接口：未打开工程' : resolving ? '接口：解析中' : diagnosticText ? '接口：需检查' : '接口：已解析';
+
+  return <header className="editor-header">
+    <div className="toolbar editor-menubar">
+      <h1>Orpheus</h1>
+      <nav className="editor-main-menu" aria-label="主菜单">
+        {MENUS.map(([id, label]) => <button key={id} type="button" ref={(element) => { anchors.current[id] = element; }}
+          className="header-menu-trigger" aria-expanded={open === id} aria-controls={open === id ? `header-menu-${id}` : undefined}
+          onClick={() => setOpen(open === id ? null : id)} onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(id); }
+            if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+              event.preventDefault();
+              const index = MENUS.findIndex(([key]) => key === id);
+              const next = MENUS[(index + (event.key === 'ArrowLeft' ? -1 : 1) + MENUS.length) % MENUS.length][0];
+              anchors.current[next]?.focus(); if (open) setOpen(next);
+            }
+          }}>{label}<span aria-hidden="true">⌄</span></button>)}
+      </nav>
+      <select className="header-project" aria-label="当前工程" title={project || '选择要打开的工程'} value={project || ''}
+        disabled={!!pending || !!saving} onChange={(event) => actions.openProject(event.target.value)}>
+        <option value="" disabled>{projects.length ? '选择工程…' : '无工程'}</option>
+        {projects.map((item) => <option key={item.name} value={item.name} title={item.error || item.name}>
+          {item.name}{item.error ? '（信息读取失败）' : ''}</option>)}
+      </select>
+      <span className={`edit-lease-status ${canEdit ? 'editing' : 'readonly'}`} role="status" title={leaseMessage}>
+        <i aria-hidden="true" />{canEdit ? '可编辑' : leaseStatus === 'connecting' ? '连接中' : '只读'}
+      </span>
+      <button type="button" className="header-takeover" onClick={actions.takeover}
+        disabled={canEdit || ['connecting', 'taking'].includes(leaseStatus) || busy}
+        title={canEdit ? '当前页面已持有编辑权' : '接管编辑权并加载磁盘版本；当前页面的未保存内容不会合并'}>接管并刷新</button>
+    </div>
+    <div className="editor-commandbar" role="group" aria-label="常用操作">
+      <div className="header-canvas-actions">
+        {quick('保存', 'save', '保存当前工程图与布局（Ctrl+S）', idleReason || (!dirty ? '没有需要保存的工程图修改' : ''))}
+        <label className="header-autosave" title={readOnly || '编辑工程后自动保存；节点笔记另有独立自动保存'}>
+          <input type="checkbox" aria-label="自动保存" checked={autoSave} disabled={!canEdit}
+            onChange={(event) => actions.autoSave(event.target.checked)} />自动保存
+        </label>
+        <span className="header-divider" />
+        {quick('自动排布', 'layout', '重排当前画布节点，不改变接线或执行顺序', noProject || conflict || (busy ? '正在处理操作，请稍候' : '')
+          || (!ready ? '等待画布节点就绪' : '') || (nodeCount < 2 ? '至少需要两个节点' : ''))}
+        {quick('参数总览', 'parameters', '按树形浏览全工程参数、探针与 Buffer；支持参数导入导出', noProject)}
+        <span className="header-selection" title="Ctrl+点击多选；编辑菜单提供包装、替代组和删除">已选 {selectedCount} 个</span>
+      </div>
+      <div className="header-run-actions">
+        <label className="header-endpoint"><span>访问端点</span>
+          <select className="rt-target" aria-label="访问端点" value={target} title="本机执行，或通过串口访问已部署设备；串口不是另一种执行实现"
+            disabled={!!(idleReason || running)} onFocus={actions.refreshPorts} onChange={(event) => actions.target(event.target.value)}>
+            <option value="local">本机</option>
+            {isSerial && !ports.some((item) => `serial:${item.device}` === target)
+              && <option value={target}>{target.slice(7)}（未发现）</option>}
+            {ports.map((item) => <option key={item.device} value={`serial:${item.device}`}>{item.device} 串口</option>)}
+          </select>
+        </label>
+        {quick('▶ 运行', 'run', isSerial ? '连接已部署设备并开始调音会话，不下载或生成固件' : '保存工程，检查并构建所用组件，再通过动态 Runtime 执行', buildReason, 'primary')}
+        {quick('■ 停止', 'stop', '停止当前运行或设备调音会话', noProject || readOnly || (!running ? '当前没有运行会话' : '') || (pending ? '正在处理操作，请稍候' : ''), 'stop')}
+      </div>
+    </div>
+    <div className="statusbar editor-statusbar" role="group" aria-label="工程状态">
+      <span className={`header-save-state ${dirty || notesDirty ? 'dirty' : ''}`} title="工程图和节点笔记的保存状态；节点笔记独立自动保存">
+        {!project ? '— 无工程' : saving ? '保存中' : dirty ? '● 未保存' : notesDirty ? '● 笔记待保存' : '✓ 已保存'}</span>
+      <span className="status" role="status" title={operation}>{operation}</span>
+      <button type="button" className={`header-reload ${externalChange ? 'conflict' : ''}`}
+        disabled={!externalChange || busy} style={{ visibility: externalChange ? 'visible' : 'hidden' }}
+        onClick={actions.reload} title="磁盘版本发生变化；确认放弃本页未保存内容后重新加载">重新加载磁盘版本</button>
+      <span className="header-interface-state" title={diagnosticText || '端口签名自动解析，无需先编译或运行'}>{interfaceLabel}</span>
+      <span className={`header-run-state ${running ? 'running' : ''}`} title={running ? '当前运行或设备调音会话正在进行' : busy ? '正在处理操作' : '当前没有运行会话'}>
+        {running ? '● 会话运行中' : busy ? '◌ 操作处理中' : '○ 待机'}</span>
+    </div>
+    {open && <MenuPanel menu={MENUS.find(([id]) => id === open)} anchor={anchors.current[open]} close={close}>
+      {open === 'project' && <>
+        <MenuGroup title="工程文件">
+          {command('新建工程', '在 workspace 下建立新的目录工程', 'create', readOnly || (busy ? '正在处理操作，请稍候' : ''))}
+          <label className="header-menu-field">导入示例
+            <select aria-label="导入示例" value="" disabled={!!(readOnly || busy)} onChange={(event) => {
+              if (event.target.value) invoke('importExample', () => actions.importExample(event.target.value));
+            }}><option value="">选择示例…</option>{examples.map((name) => <option key={name} value={name}>{name}</option>)}</select>
+            <small>复制示例为可编辑工程，保留原始示例。</small>
+          </label>
+          {command('导入模型', '从本机 YAML / JSON 文件导入模型声明', 'importModel', readOnly || (busy ? '正在处理操作，请稍候' : ''))}
+        </MenuGroup>
+        <MenuGroup title="工程配置">
+          {command('工程设置', '采样率、块长、目标平台与工程运行配置', 'settings', idleReason)}
+          {command('重新加载磁盘版本', '确认后放弃本页未保存的工程和节点笔记，读取磁盘版本', 'reload', noProject || (busy ? '正在处理操作，请稍候' : ''))}
+        </MenuGroup>
+      </>}
+      {open === 'edit' && <>
+        <MenuGroup title="组件与模块">
+          {command('包装为子组件', '把选中节点组织为模块，自动推导边界端口', 'wrap', idleReason || (!selectedCount ? '先在画布选择至少一个节点' : ''))}
+          {command('新建子组件', '建立空模块，在内部添加节点并定义对外端口', 'createSub', idleReason)}
+        </MenuGroup>
+        <MenuGroup title="平台替代组">
+          {command('设为替代组', '同组节点占同一逻辑槽位，按目标平台激活一个成员', 'makeAlter', idleReason || (selectedCount < 2 ? 'Ctrl+点击选择至少两个节点' : ''))}
+          {command('解除替代组', '解除选中节点所在的整个替代组', 'clearAlter', idleReason || (!hasAlters ? '先选择一个已有替代组成员' : ''))}
+        </MenuGroup>
+        <MenuGroup title="删除">
+          {command('删除选中', '删除选中节点及其连线', 'delete', idleReason || (!selectedCount ? '先选择要删除的节点' : ''), { shortcut: 'Delete', danger: true })}
+        </MenuGroup>
+      </>}
+      {open === 'view' && <>
+        <MenuGroup title="窗口与布局">
+          {command('组件库', '显示或收起左侧工程导航', 'palette')}
+          {command('属性侧栏', '显示或收起选中节点／当前模块的属性检查', 'inspector')}
+          {command('参数总览', '全工程参数、探针与 Buffer 的树形浏览和导入导出', 'parameters', noProject)}
+        </MenuGroup>
+        <MenuGroup title="画布显示（不修改执行行为）">
+          <label className="header-menu-check"><input type="checkbox" aria-label="控制链路" checked={showControlLinks}
+            onChange={(event) => actions.controlLinks(event.target.checked)} />控制链路
+            <small>显示可见参数的控制连接，橙色方块表示可连接端点。</small></label>
+          <label className="header-menu-field">驱动连线显示
+            <select aria-label="驱动连线显示" value={driveDisplay} disabled={flowMode !== 'task_sequence'}
+              onChange={(event) => actions.driveDisplay(event.target.value)}>
+              <option value="wires">连线</option><option value="labels">标签</option><option value="hidden">不显示</option>
+            </select><small>{flowMode === 'task_sequence' ? '切换连线或标签，不改变执行顺序。' : '工程设置启用显式驱动后可用。'}</small>
+          </label>
+        </MenuGroup>
+      </>}
+      {open === 'build' && <>
+        <MenuGroup title="检查与动态组件">
+          {command('检查图', '编译图并生成执行计划；不编译组件 C/C++ 源码', 'compile', idleReason)}
+          {command('构建所用组件', '按内容哈希构建本机动态库，包含工程私有组件；不启动运行', 'buildComponents', buildReason)}
+        </MenuGroup>
+        <MenuGroup title="独立 C 工程">
+          {command('生成独立 C 工程', '导出整张图与组件源码，可用于嵌入式部署；不启动运行', 'generate', buildReason)}
+          {command('生成并编译运行', '生成独立工程，用本机工具链编译并验证运行', 'runGenerated', buildReason || (isSerial ? '此操作使用本机工具链，请先把访问端点切回本机' : ''))}
+          <div className="header-command"><a aria-label="下载工程 ZIP" className={!project ? 'disabled' : ''}
+            href={project ? downloadUrl : undefined} aria-disabled={!project} download onClick={(event) => {
+              if (!project) event.preventDefault(); else close();
+            }}><span className="header-command-title">下载工程 ZIP</span><small>下载当前工程包；生成代码可在生成结果区另行下载。</small></a></div>
+        </MenuGroup>
+        <MenuGroup title="运行选项">
+          <label className="header-menu-check"><input type="checkbox" aria-label="按现实时间推进" checked={pace}
+            disabled={!!buildReason || isSerial} onChange={(event) => actions.pace(event.target.checked)} />按现实时间推进
+            <small>主动推进的图按现实时间观察进度；设备节拍仍由设备驱动。</small></label>
+          <label className="header-menu-check"><input type="checkbox" aria-label="调试旁路" checked={debugMode} disabled={!!buildReason}
+            onChange={(event) => invoke('debugMode', () => actions.debugMode(event.target.checked))} />调试旁路
+            <small>忽略孤立节点和无有效时钟的残留流；保留链路仍做完整校验。修改后立即保存工程。</small></label>
+          <label className="header-menu-field">串口波特率
+            <input type="number" aria-label="串口波特率" min="1" value={baud} disabled={!!buildReason || !isSerial}
+              onChange={(event) => actions.baud(parseInt(event.target.value, 10) || 921600)} />
+            <small>{isSerial ? '需与已部署设备的串口设置一致。' : '选择串口访问端点后可设置。'}</small>
+          </label>
+          {command('刷新串口列表', '重新检测本机可用串口，不连接或重启设备', 'refreshPorts', noProject)}
+        </MenuGroup>
+      </>}
+      {open === 'help' && <>
+        <MenuGroup title="入门顺序">
+          <p className="header-menu-help">从左侧拖入组件 → 连线与调参 → 检查图 → 运行。双击模块进入内部；点击节点的 ‹/› 阅读代码和声明。</p>
+          {command('工程教学', '查看当前工程的教学步骤并执行结构检查', 'lesson', hasLesson ? '' : '当前工程未附带教学步骤')}
+        </MenuGroup>
+        <MenuGroup title="操作提示">
+          <dl className="header-shortcuts"><dt>平移画布</dt><dd>左键拖拽空白处</dd><dt>多选节点</dt><dd>Ctrl+点击／拖拽圈选</dd>
+            <dt>复制／粘贴</dt><dd>Ctrl+C / Ctrl+V</dd><dt>保存工程</dt><dd>Ctrl+S</dd><dt>关闭菜单／弹窗</dt><dd>Esc</dd></dl>
+        </MenuGroup>
+        <MenuGroup title="区分三个动作"><p className="header-menu-help">检查图产生执行计划；构建组件产生动态库；生成独立 C 工程导出可独立编译的源码。单个组件的生成／构建在组件资源浏览器中进行。</p></MenuGroup>
+      </>}
+    </MenuPanel>}
+  </header>;
+}

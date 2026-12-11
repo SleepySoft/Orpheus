@@ -59,7 +59,9 @@ test('两页面只允许一个写者，接管刷新、保留失权页未保存�
     const b = await open();
     await b.goto('/');
     await expect(b.locator('.edit-lease-status')).toContainText('只读');
+    await b.getByRole('button', { name: '工程', exact: true }).click();
     await expect(b.getByRole('button', { name: '新建工程', exact: true })).toBeDisabled();
+    await b.keyboard.press('Escape');
     expect((await request.put(`/api/projects/${name}/node_notes`, {
       data: { notes: { gain: '只读页打开后才保存的新笔记' } },
       headers: { 'X-Orpheus-Edit-Token': oldToken },
@@ -102,6 +104,7 @@ test('两页面只允许一个写者，接管刷新、保留失权页未保存�
     const observer = await open();
     await observer.goto('/');
     await expect(observer.locator('.edit-lease-status')).toContainText('只读');
+    await expect(observer.getByText(`已打开工程 ${name}`, { exact: true })).toBeVisible();
     const agent = await headersFor();
     const workspace = process.env.ORPHEUS_E2E_WORKSPACE || path.resolve(__dirname, '..', '..', 'workspace');
     const manifest = path.join(workspace, name, 'project.yaml');

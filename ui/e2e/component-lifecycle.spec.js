@@ -86,7 +86,7 @@ test('工程菜单只构建所用组件，不运行，第二次复用匹配的�
   expect((await request.put(`/api/projects/${name}`, { data: document })).ok()).toBeTruthy();
   await open(page);
   const build = async () => {
-    await page.getByTitle('更多运行/生成操作', { exact: true }).click();
+    await page.getByRole('button', { name: '构建与运行', exact: true }).click();
     const response = page.waitForResponse((value) => value.url().endsWith('/build-components'));
     await page.getByRole('button', { name: '构建所用组件', exact: true }).click();
     const result = await response;

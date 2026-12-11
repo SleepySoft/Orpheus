@@ -70,6 +70,7 @@ import NotesPanel from './NotesPanel';
 import AlterGroupOverlay from './AlterGroupOverlay';
 import TodoPanel from './TodoPanel';
 import NodeReader from './NodeReader';
+import EditorHeader from './EditorHeader';
 import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
 import { interfaceState, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
@@ -208,7 +209,6 @@ function Editor() {
       return false;
     }
   });
-  const [openMenu, setOpenMenu] = useState(null); // 'project' | 'run' | null：分组展开菜单
   const distillFileRef = useRef(null);
   const [status, setStatus] = useState('未连接后端');
   const [log, setLog] = useState(null);
@@ -1796,9 +1796,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     try {
       const r = await api.compileProject(current);
       const ignored = r.ignored_nodes || [];
-      setStatus(`编译成功: ${r.nodes} 节点, ${r.buffers} buffers${ignored.length ? `，调试旁路跳过 ${ignored.length} 个节点` : ''}${r.warnings?.length ? '，警告：含未实现占位模块' : ''}`);
+      setStatus(`图检查通过: ${r.nodes} 节点, ${r.buffers} 个缓冲区${ignored.length ? `，调试旁路跳过 ${ignored.length} 个节点` : ''}${r.warnings?.length ? '，警告：含未实现占位模块' : ''}`);
       setLog({
-        title: '编译结果',
+        title: '图检查结果',
         lines: [
           `执行顺序: ${r.execution_order.join(' → ')}`,
           ...(r.warnings || []),
@@ -1825,8 +1825,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       }
       if (r.id_map) setIdMap(r.id_map);
     } catch (e) {
-      setStatus('编译失败');
-      setLog({ title: '编译错误', lines: [api.errorDetail(e)] });
+      setStatus('图检查失败');
+      setLog({ title: '图检查错误', lines: [api.errorDetail(e)] });
     }
   }, [current, ensureSaved]);
 
@@ -2305,16 +2305,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       { zoom: Math.max(getZoom(), 0.75), duration: 200 });
   }, [activeSub, getNode, getZoom, revealSubExport, setCenter]);
 
-  // 点击工具栏外关闭展开菜单
-  useEffect(() => {
-    if (!openMenu) return undefined;
-    const onDocClick = (e) => {
-      if (!e.target.closest('.toolbar')) setOpenMenu(null);
-    };
-    document.addEventListener('click', onDocClick);
-    return () => document.removeEventListener('click', onDocClick);
-  }, [openMenu]);
-
   const takeControl = async () => {
     if (!window.confirm('接管将使其他页面变为只读，并重新加载最新工程。当前页面及参数/笔记中的未保存修改不会合并，请先复制需要保留的内容。')) return;
     const controller = startLoading(current);
@@ -2337,278 +2327,34 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   return (
     <>
     <div className="app" aria-busy={!!loading} inert={loading ? '' : undefined}>
-      <div className="toolbar">
-        <h1>Orpheus</h1>
-        <span className={`edit-lease-status ${canEdit ? 'editing' : 'readonly'}`} role="status">
-          {canEdit ? '可编辑' : editLease.status === 'connecting' ? '获取编辑权中…' : '只读'} · {editLease.message}
-        </span>
-        {!canEdit && <button onClick={takeControl}
-          disabled={['connecting', 'taking'].includes(editLease.status)}>接管并刷新</button>}
-        {externalChange && <button onClick={() => {
-          if (window.confirm('重新加载将放弃此页面未保存的工程和节点笔记。')) reloadCurrent();
-        }}>重新加载磁盘版本</button>}
-        <span className="tb-group">
-          <select value={current || ''} onChange={(e) => e.target.value && openProject(e.target.value)}>
-            <option value="" disabled>
-              {projects.length ? '选择工程…' : '无工程'}
-            </option>
-            {projects.map((p) => (
-              <option key={p.name} value={p.name} title={p.error || p.name}>
-                {p.name}{p.error ? '（工程信息读取失败）' : ''}
-              </option>
-            ))}
-          </select>
-          <button onClick={doCreate} disabled={!canEdit}>新建工程</button>
-          <select value="" disabled={!canEdit} onChange={(e) => doImportExample(e.target.value)}>
-            <option value="">导入示例…</option>
-            {examples.map((ex) => (
-              <option key={ex} value={ex}>
-                {ex}
-              </option>
-            ))}
-          </select>
-          <button
-            className="tb-more"
-            onClick={() => setOpenMenu(openMenu === 'project' ? null : 'project')}
-            disabled={!canEdit}
-            title="更多工程操作"
-          >
-            ⋯
-          </button>
-          {openMenu === 'project' && (
-            <div className="tb-menu">
-              <button
-                onClick={() => {
-                  setOpenMenu(null);
-                  distillFileRef.current && distillFileRef.current.click();
-                }}
-              >
-                ⤵ 导入模型
-              </button>
-            </div>
-          )}
-          {/* 文件框必须常驻 DOM：若随菜单一起卸载，选完文件后的 change 事件会因元素已脱离文档而丢失，导致导入静默无反应 */}
-          <input
-            ref={distillFileRef}
-            type="file"
-            accept=".yaml,.yml,.json"
-            style={{ display: 'none' }}
-            onChange={onDistillFile}
-          />
-        </span>
-        <span className="toolbar-sep" />
-        <fieldset className="tb-group edit-controls" disabled={!canEdit}>
-          <span title="左键拖拽平移画布；Ctrl+拖拽圈选；Ctrl+点击多选">
-            <button onClick={wrapSelection} disabled={!current || selectedIds.length === 0}>
-              包装为子组件
-            </button>
-          </span>
-          <button onClick={createSub} disabled={!current}>
-            新建子组件
-          </button>
-          <button
-            onClick={makeAlterGroup}
-            disabled={!current || selectedIds.length < 2}
-            title="把选中的节点（Ctrl+点击多选，≥2 个）声明为替代组：同组占同一逻辑槽位，按目标平台激活其一；选中已有组成员可把新节点并入该组"
-          >
-            ⚯ 设为替代组
-          </button>
-          <button
-            onClick={clearAlterGroup}
-            disabled={
-              !current ||
-              !selectedIds.some(
-                (id) => (view.nodes.find((n) => n.id === id)?.data.alters || []).length > 0
-              )
-            }
-            title="解除选中节点所在的替代组（组内全部成员一并解除）"
-          >
-            解除替代组
-          </button>
-          <button
-            className="danger-soft"
-            onClick={deleteSelected}
-            disabled={!selectedIds.length}
-            title="删除选中的节点（Delete 键同样可用）"
-          >
-            删除选中
-          </button>
-        </fieldset>
-        <span className="toolbar-sep" />
-        <span className="tb-group">
-          <button onClick={autoLayout}
-            disabled={!current || arranging || !!loading || saving || externalChange || !nodesInitialized || view.nodes.length < 2}
-            title="按数据依赖重排当前页，历史写回单独绕行，不改变接线或执行顺序">
-            {arranging ? '排布中…' : '自动排布'}
-          </button>
-          <button onClick={doSave} disabled={!canEdit || !dirty || !current || saving || externalChange}>
-            {saving ? '保存中…' : '保存'}
-          </button>
-          <label className="autosave">
-            <input type="checkbox" disabled={!canEdit} checked={autoSave} onChange={(e) => setAutoSave(e.target.checked)} />
-            自动保存
-          </label>
-          <label
-            className="autosave"
-            title="控制链路图例：control_source → bindable；接口在参数页选择显露，已连线接口始终显示"
-          >
-            <input
-              type="checkbox"
-              checked={showControlLinks}
-              onChange={(e) => setShowControlLinks(e.target.checked)}
-            />
-            控制链路
-          </label>
-          {flowMode === 'task_sequence' && (
-            <label className="autosave" title="仅改变驱动画布显示，不改变执行或数据连线">
-              驱动连线
-              <select aria-label="驱动连线显示" value={driveDisplay}
-                onChange={(event) => setDriveDisplay(event.target.value)}>
-                <option value="wires">连线</option>
-                <option value="labels">标签</option>
-                <option value="hidden">不显示</option>
-              </select>
-            </label>
-          )}
-          <label
-            className={`autosave debug-toggle ${doc?.debug_mode ? 'active' : ''}`}
-            title="忽略完全孤立节点和未接入有效时钟源的残留音频流；保留执行的有效链路仍执行完整类型、通道、Task 和平台校验"
-          >
-            <input
-              type="checkbox"
-              checked={!!doc?.debug_mode}
-              disabled={!canEdit || !current || !doc || saving}
-              onChange={(e) => setDebugMode(e.target.checked)}
-            />
-            调试旁路
-          </label>
-        </span>
-        <span className="toolbar-sep" />
-        <span className="tb-group">
-          <button onClick={() => setShowSettings(true)} disabled={!canEdit || !current || !doc} title="工程全局设置（采样率/块长度/缓冲）">
-            ⚙ 设置
-          </button>
-          {doc?.lesson && (
-            <button onClick={() => { setLessonResult(null); setShowLesson(true); }} title="查看教学步骤并检查当前工程">
-              教学
-            </button>
-          )}
-          <button
-            onClick={() => setShowParams(true)}
-            disabled={!current || !doc}
-            title="按树形浏览全部参数与探针（按数据类型分类），支持导入导出（含 Bulk 数据）"
-          >
-            ☰ 参数面板
-          </button>
-        </span>
-        <span className="toolbar-sep" />
-        <fieldset className="tb-group edit-controls" disabled={!canEdit}>
-          <select
-            className="rt-target"
-            value={rtTarget}
-            onChange={(e) => setRtTarget(e.target.value)}
-            onFocus={refreshSerialPorts}
-            disabled={!current || rt.running}
-            title="运行目标：本机（rt_host 实时宿主）或串口连接的远程嵌入式设备"
-          >
-            <option value="local">本机</option>
-            {serialPorts.map((p) => (
-              <option key={p.device} value={`serial:${p.device}`}>
-                {p.device} 串口
-              </option>
-            ))}
-          </select>
-          {rtTarget.startsWith('serial:') && (
-            <>
-              <input
-                className="rt-baud"
-                type="number"
-                value={serialBaud}
-                onChange={(e) => setSerialBaud(parseInt(e.target.value, 10) || 921600)}
-                disabled={rt.running}
-                title="波特率"
-              />
-              <button className="tb-mini" onClick={refreshSerialPorts} title="刷新串口列表">
-                ↻
-              </button>
-            </>
-          )}
-          <button className="primary" onClick={doRun} disabled={!current || rt.running}>
-            ▶ 运行
-          </button>
-          {rt.running && (
-            <button className="danger-tool" onClick={doRtStop}>
-              ■ 停止
-            </button>
-          )}
-          <label className="pace-label" title="离线运行时按真实时长播放（进度条/曲线实时走动）">
-            <input
-              type="checkbox"
-              checked={paceRun}
-              onChange={(e) => setPaceRun(e.target.checked)}
-              disabled={!current || rt.running}
-            />
-            真实时长
-          </label>
-          <button
-            className="tb-more"
-            onClick={() => setOpenMenu(openMenu === 'run' ? null : 'run')}
-            title="更多运行/生成操作"
-          >
-            ⋯
-          </button>
-          {openMenu === 'run' && (
-            <div className="tb-menu">
-              <button disabled={!current || buildingComponents || rt.running || !canEdit}
-                title="保存工程后，按当前动态图执行计划检查哈希并构建所用源码组件；不运行图"
-                onClick={() => { setOpenMenu(null); doBuildComponents(); }}>
-                {buildingComponents ? '组件构建中…' : '构建所用组件'}
-              </button>
-              <button
-                title="检查图并生成执行计划，不编译组件 C/C++ 源码"
-                onClick={() => {
-                  setOpenMenu(null);
-                  doCompile();
-                }}
-              >
-                编译
-              </button>
-              <button
-                onClick={() => {
-                  setOpenMenu(null);
-                  doRunGenerated();
-                }}
-              >
-                ⚙ 编译后运行
-              </button>
-              <button
-                onClick={() => {
-                  setOpenMenu(null);
-                  doGenerate();
-                }}
-              >
-                ⤓ 生成代码
-              </button>
-              {current && (
-                <a className="button" href={api.downloadUrl(current)} download onClick={() => setOpenMenu(null)}>
-                  下载 zip
-                </a>
-              )}
-            </div>
-          )}
-        </fieldset>
-      </div>
-      <div className="statusbar">
-        <span className={`status ${dirty ? 'dirty' : ''}`}>
-          {rt.running ? '⏺ 实时运行中' : dirty ? '● 未保存' : status}
-        </span>
-        {current && interfaceDocument && !portInterfaces && (
-          <span role="status"> · 当前视图端口解析中，无需编译或运行</span>
-        )}
-        {portInterfaces?.diagnostics?.filter((item) => item.nodes?.length === 0).map((item) => (
-          <span role="status" key={item.message}> · 接口未校验：{item.message}</span>
-        ))}
-      </div>
+      <EditorHeader project={current} projects={projects} examples={examples}
+        editing={{ canEdit, leaseStatus: editLease.status, leaseMessage: editLease.message,
+          dirty, notesDirty: nodeNotesDirty, saving, autoSave, externalChange }}
+        canvas={{ selectedCount: selectedIds.length, nodeCount: view.nodes.length,
+          hasAlters: selectedIds.some((id) => (view.nodes.find((node) => node.id === id)?.data.alters || []).length > 0),
+          ready: nodesInitialized && !loading, arranging, flowMode, driveDisplay, showControlLinks }}
+        execution={{ running: rt.running, buildingComponents, target: rtTarget, ports: serialPorts,
+          baud: serialBaud, pace: paceRun, debugMode: !!doc?.debug_mode }}
+        hasLesson={!!doc?.lesson} status={status}
+        resolving={!!(current && interfaceDocument && !portInterfaces)} diagnostics={portInterfaces?.diagnostics || []}
+        downloadUrl={current ? api.downloadUrl(current) : undefined}
+        actions={{ openProject, create: doCreate, importExample: doImportExample,
+          importModel: () => distillFileRef.current?.click(),
+          save: doSave, autoSave: setAutoSave, layout: autoLayout, parameters: () => setShowParams(true),
+          wrap: wrapSelection, createSub, makeAlter: makeAlterGroup, clearAlter: clearAlterGroup, delete: deleteSelected,
+          settings: () => setShowSettings(true), palette: () => setLeftOpen((value) => !value),
+          inspector: () => setRightOpen((value) => !value), controlLinks: setShowControlLinks,
+          driveDisplay: setDriveDisplay, debugMode: setDebugMode,
+          target: setRtTarget, refreshPorts: refreshSerialPorts, baud: setSerialBaud, pace: setPaceRun,
+          run: doRun, stop: doRtStop, compile: doCompile, buildComponents: doBuildComponents,
+          generate: doGenerate, runGenerated: doRunGenerated,
+          lesson: () => { setLessonResult(null); setShowLesson(true); }, takeover: takeControl,
+          reload: () => {
+            if (window.confirm('重新加载将放弃此页面未保存的工程和节点笔记。')) reloadCurrent();
+          },
+        }} />
+      {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
+      <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
       <div className="tabbar">
         {openTabs.map((key) => (
           <div
