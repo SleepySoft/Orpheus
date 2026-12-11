@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { collectViewTodos, newTodo, PLACEHOLDER_ID, placeholderPorts, DEFAULT_INTERFACE } from './placeholder';
 
-const STATUS = { pending: '待处理', in_progress: '进行中', blocked: '阻塞', done: '已完成' };
-const FIELDS = {
+export const TODO_STATUS = { pending: '待处理', in_progress: '进行中', blocked: '阻塞', done: '已完成' };
+export const TODO_FIELDS = {
   title: '任务', source_ref: '源码索引（相对路径、符号或索引 ID）', source_hash: '源版本 / SHA-256',
   intent: '意图 / 预期行为', next_step: '下一步（从哪里继续、做什么）',
   acceptance: '验收条件 / 测试证据', blocker: '阻塞原因与解阻条件',
@@ -21,10 +21,10 @@ export function NodeTodos({ todos = [], onChange, isPlaceholder, readOnly }) {
             <legend>{todo.id}</legend>
             <label>状态
               <select value={todo.status} onChange={(event) => change('status', event.target.value)}>
-                {Object.entries(STATUS).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+                {Object.entries(TODO_STATUS).map(([value, name]) => <option key={value} value={value}>{name}</option>)}
               </select>
             </label>
-            {Object.entries(FIELDS).map(([key, name]) => (
+            {Object.entries(TODO_FIELDS).map(([key, name]) => (
               <label key={key}>{name}
                 <textarea rows={key === 'title' ? 1 : 2} value={todo[key] || ''}
                   onChange={(event) => change(key, event.target.value)} />
@@ -90,7 +90,7 @@ export function PlaceholderPortsWidget({ schema, value, onChange, disabled }) {
   );
 }
 
-export default function TodoPanel({ views, onLocate }) {
+export default function TodoPanel({ views, onLocate, onRead }) {
   const [includeDone, setIncludeDone] = useState(false);
   const [includeUnused, setIncludeUnused] = useState(false);
   const allItems = collectViewTodos(views, includeDone);
@@ -111,7 +111,8 @@ export default function TodoPanel({ views, onLocate }) {
         {items.map((todo) => (
           <div key={todo.location} className="todo-item">
             <button onClick={() => onLocate(todo.view, todo.node)}>{todo.location}</button>
-            <strong>{STATUS[todo.status]}：{todo.title}</strong>
+            {onRead && <button type="button" onClick={(event) => onRead(todo.view, todo.node, 'todos', todo.id, event.currentTarget.ownerDocument)}>弹窗阅读</button>}
+            <strong>{TODO_STATUS[todo.status]}：{todo.title}</strong>
             {todo.source_ref && <p>索引：{todo.source_ref}</p>}
             {todo.next_step && <p>下一步：{todo.next_step}</p>}
             {todo.blocker && <p role="alert">阻塞：{todo.blocker}</p>}

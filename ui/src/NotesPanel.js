@@ -11,7 +11,7 @@ import * as api from './api';
  *
  * Both are independent from project.yaml, keeping the project document clean.
  */
-export default function NotesPanel({ projectName, views, nodeNotes, onNodeNoteChange, readOnly = false }) {
+export default function NotesPanel({ projectName, views, nodeNotes, onNodeNoteChange, onRead, readOnly = false }) {
   const [content, setContent] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -161,6 +161,7 @@ export default function NotesPanel({ projectName, views, nodeNotes, onNodeNoteCh
                 {n.viewKey === 'main' ? '' : `${n.viewKey}/`}
                 {n.label}
               </div>
+              {onRead && <button type="button" onClick={(event) => onRead(n.viewKey, n.nodeId, 'notes', null, event.currentTarget.ownerDocument)}>弹窗阅读</button>}
               <textarea
                 readOnly={readOnly}
                 className="node-notes-textarea"

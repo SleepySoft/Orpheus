@@ -69,6 +69,7 @@ import ComponentResources from './ComponentResources';
 import NotesPanel from './NotesPanel';
 import AlterGroupOverlay from './AlterGroupOverlay';
 import TodoPanel from './TodoPanel';
+import NodeReader from './NodeReader';
 import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
 import { interfaceState, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
@@ -182,6 +183,7 @@ function Editor() {
   const currentProjectRef = useRef(current);
   currentProjectRef.current = current;
   const [nodeNotes, setNodeNotes] = useState({});
+  const [nodeReading, setNodeReading] = useState(null);
   const [nodeNotesDirty, setNodeNotesDirty] = useState(false);
   const [documentVersion, setDocumentVersion] = useState(0);
   const [leftTab, setLeftTab] = useState('palette'); // 'palette' | 'tree' | 'notes'
@@ -350,6 +352,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setShowParams(false);
     if (!preserveView) setDocumentVersion((version) => version + 1);
     setNodeNotes(notes.notes || {});
+    setNodeReading(null);
     if (!preserveView) {
       setOutputs([]);
       setGeneratedInfo(null);
@@ -1185,6 +1188,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     },
     [nodeNoteKey, canEditRef]
   );
+
+  const openNodeReading = useCallback((viewKey, nodeId, tab = 'notes', todoId = null, ownerDocument = document) => {
+    setNodeReading({ project: current, viewKey, nodeId, tab, todoId, ownerDocument });
+  }, [current]);
 
   /** 参数面板导入：把值写回各视图节点参数（含 Bulk 数组回写字符串），并在实时会话中推送非重启参数。 */
   const onImportApply = useCallback(
@@ -2239,6 +2246,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }) : displayNodes;
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
+  const readingNode = nodeReading && nodeReading.project === current
+    ? views[nodeReading.viewKey]?.nodes.find((node) => node.id === nodeReading.nodeId) : null;
   const inspectedEdge = activeEdgeInspection
     ? displayEdges.find((edge) => edge.id === activeEdgeInspection.id) : null;
   const editSignalLabel = (label) => {
@@ -2717,9 +2726,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 views={views}
                 nodeNotes={nodeNotes}
                 onNodeNoteChange={handleNodeNoteChange}
+                onRead={openNodeReading}
               />
             )}
-            {leftTab === 'todos' && <TodoPanel views={views} onLocate={onLocateNode} />}
+            {leftTab === 'todos' && <TodoPanel views={views} onLocate={onLocateNode} onRead={openNodeReading} />}
           </div>
           <div className="side-resizer" onMouseDown={onLeftResizeStart} title="拖拽调整宽度" />
           </>
@@ -2740,6 +2750,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         <div className={`canvas ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={onDrop} onDragOver={onDragOver}>
           <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} driveDisplay={driveDisplay} />
           <NodeActionsContext.Provider value={{ showResources: handleShowResources, showControlLinks, revealSubExport,
+            showNodeReading: (nodeId, tab, ownerDocument) => openNodeReading(activeView, nodeId, tab, null, ownerDocument),
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
@@ -2829,6 +2840,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               todosReadOnly={!!activeSub?.read_only}
               onNodeNoteChange={handleNodeNoteChange}
               nodeNotes={nodeNotes}
+              onRead={openNodeReading}
               onDeleteNode={onDeleteNode}
               onRenameNode={onRenameNode}
               tasks={doc?.tasks || []}
@@ -2890,6 +2902,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         />
       )}
       {resourceRequest && <ComponentResources {...resourceRequest} readOnly={!canEdit} onComponentGenerated={onComponentGenerated} onClose={() => setResourceRequest(null)} />}
+      {nodeReading && readingNode && <NodeReader
+        key={JSON.stringify([nodeReading.project, nodeReading.viewKey, nodeReading.nodeId, nodeReading.tab, nodeReading.todoId])}
+        node={readingNode} viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
+        initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
+        onClose={() => setNodeReading(null)} />}
       {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div

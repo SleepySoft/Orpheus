@@ -17,6 +17,7 @@ export default function ParamPanel({
   onTodosChange,
   todosReadOnly,
   onNodeNoteChange,
+  onRead,
   nodeNotes,
   onDeleteNode,
   onRenameNode,
@@ -167,6 +168,10 @@ export default function ParamPanel({
       ))}
       </InterfaceSection>
       <p className="muted">仅展示 manifest 声明的接口，不枚举 C 私有状态。显露不改变访问或控制权限。</p>
+      {onRead && <div className="node-reading-actions">
+        <button type="button" onClick={(event) => onRead(viewKey, node.id, 'notes', null, event.currentTarget.ownerDocument)}>阅读节点笔记</button>
+        <button type="button" onClick={(event) => onRead(viewKey, node.id, 'todos', null, event.currentTarget.ownerDocument)}>阅读节点 TODO</button>
+      </div>}
       <NodeTodos todos={node.data.todos} onChange={onTodosChange} isPlaceholder={isRunnablePlaceholder(node)} readOnly={todosReadOnly} />
       <NodeNoteSection
         viewKey={viewKey}

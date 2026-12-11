@@ -25,6 +25,7 @@ export default function OrpheusNode({ id, data, selected }) {
   const isSub = (data.component || '').startsWith('sub:');
   const isBridge = !!data.bridgeConfig;
   const isPlaceholder = data.packageType === 'placeholder' || data.component === PLACEHOLDER_ID;
+  const hasReadingActions = !!data.hasNote || (data.todos || []).length > 0 || isPlaceholder;
   const blockerText = (data.blockers || [])
     .map((item) => `${item.gate || item.id}: ${item.reason}`)
     .join('\n');
@@ -128,7 +129,7 @@ function noiseStatusClass(data) {
 }
 
 const BodyWidget = NODE_WIDGETS[data.component];
-  const { showResources, showControlLinks, revealSubExport, driveEditable } = React.useContext(NodeActionsContext);
+  const { showResources, showNodeReading, showControlLinks, revealSubExport, driveEditable } = React.useContext(NodeActionsContext);
   const updateNodeInternals = useUpdateNodeInternals();
   const executionHandles = driveHandles(data, data.flowMode);
   const handleSignature = [
@@ -142,7 +143,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
 
   React.useEffect(() => {
     updateNodeInternals(id);
-  }, [handleSignature, id, showControlLinks, updateNodeInternals]);
+  }, [handleSignature, hasReadingActions, id, showControlLinks, updateNodeInternals]);
 
   const sequenceHandles = data.driveSequence?.steps.map((step) => step.id).join('|');
   React.useEffect(() => {
@@ -299,18 +300,10 @@ const BodyWidget = NODE_WIDGETS[data.component];
               待蒸馏
             </span>
           )}
-          {(data.todos || []).some((todo) => todo.status !== 'done') && (
-            <span className="placeholder-badge" title="在参数面板查看待办，工程 TODO 可查找全部待办">TODO</span>
-          )}
           {rateBadge}
           {(data.portResolution?.status === 'error' || data.portResolution?.diagnostics?.length > 0) && (
             <span className="missing-badge" title={data.portResolution.message
               || data.portResolution.diagnostics.map((item) => item.message).join('\n')}>接口异常</span>
-          )}
-          {data.hasNote && (
-            <span className="note-badge" title="该节点有笔记">
-              📝
-            </span>
           )}
           {Array.isArray(data.alters) && data.alters.length > 0 && (
             <span
@@ -327,6 +320,16 @@ const BodyWidget = NODE_WIDGETS[data.component];
           )}
         </div>
         <div className="node-subtitle">{shortName}</div>
+        {hasReadingActions && <div className="node-reading-shortcuts">
+          {data.hasNote && <button type="button" className="note-badge node-reading-badge nodrag nopan"
+            title="弹窗阅读节点笔记" aria-label="阅读节点笔记"
+            onClick={(event) => { event.stopPropagation(); showNodeReading(id, 'notes', event.currentTarget.ownerDocument); }}
+            onDoubleClick={(event) => event.stopPropagation()}>📝 笔记</button>}
+          {((data.todos || []).length > 0 || isPlaceholder) && <button type="button"
+            className="placeholder-badge node-reading-badge nodrag nopan" title="弹窗阅读节点 TODO" aria-label="阅读节点 TODO"
+            onClick={(event) => { event.stopPropagation(); showNodeReading(id, 'todos', event.currentTarget.ownerDocument); }}
+            onDoubleClick={(event) => event.stopPropagation()}>TODO</button>}
+        </div>}
         {noiseStatusClass(data) && (
           <span className="node-alert-dot" title="??????" />
         )}
