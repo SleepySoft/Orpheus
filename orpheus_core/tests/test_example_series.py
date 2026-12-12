@@ -1,4 +1,5 @@
 """正式教学包：独立导入、实际准备、双路径与独立数值预期。"""
+import cmath
 import json
 import hashlib
 import math
@@ -54,7 +55,13 @@ def test_series_are_self_contained_and_generate():
     report = validate(generate=True)
     assert not report["failures"]
     assert len(report["cases"]) == sum(len(s["cases"]) for s in CATALOG["series"])
-    assert len(report["builtin_components"])==111
+    assert len(report["builtin_components"]) == 112
+    assert "orpheus.builtin.linked_dynamics" in report["builtin_components"]
+    speaker = next(s for s in CATALOG["series"] if s["id"] == "04_speaker_management")
+    modes = {c["file"]: c["mode"] for c in speaker["cases"]}
+    assert modes["recipe_crossover_lr4.yaml"] == "offline"
+    assert modes["recipe_linked_dynamics.yaml"] == "offline"
+    assert modes["recipe_measurement.yaml"] == "device"
 
 
 def test_archived_sources_are_preserved():
@@ -97,6 +104,8 @@ def test_software_examples_have_real_dual_path_results(family, filename):
         blocks=751
     if number==6 and filename=="project.yaml":
         blocks=1500
+    if number == 4 and filename in ("recipe_crossover_lr4.yaml", "recipe_linked_dynamics.yaml"):
+        blocks = 32 if filename == "recipe_crossover_lr4.yaml" else 750
     report, directory = run(f"{family}/{filename}",blocks=blocks)
     for name in report["files"]:
         channels,rate,values=wav(directory/name)
@@ -109,6 +118,54 @@ def test_software_examples_have_real_dual_path_results(family, filename):
             nonzero=[(i,values[i*4+channel]) for i in range(len(values)//4) if abs(values[i*4+channel])>1e-7]
             assert len(nonzero)==1 and nonzero[0][0]==index
             assert nonzero[0][1]==pytest.approx(.5*gain*10**(-6/20),abs=1/32768)
+    if number == 4 and filename == "recipe_crossover_lr4.yaml":
+        channels, rate, values = wav(directory / "crossover_lr4.wav")
+        assert (channels, rate, len(values)) == (4, 48000, blocks * 128 * 4)
+        # 独立于设计器，从实际 PCM16 脉冲恢复复频响。左、右标记各为半幅。
+        for side, start in enumerate((128, 256)):
+            low, high = values[side::4], values[side + 2::4]
+            assert not any(low[:start]) and not any(high[:start])
+            assert low[start] != 0 and high[start] != 0
+
+            def response(samples, hz):
+                return 2 * sum(x * cmath.exp(-2j * math.pi * hz * n / rate)
+                               for n, x in enumerate(samples[start:]))
+
+            def db(value):
+                return 20 * math.log10(abs(value))
+
+            lo, hi = response(low, 2000), response(high, 2000)
+            assert abs(cmath.phase(lo / hi)) < 0.02
+            assert db(lo / (lo + hi)) == pytest.approx(-6.0206, abs=0.10)
+            assert db(hi / (lo + hi)) == pytest.approx(-6.0206, abs=0.10)
+            assert db(response(low, 1000) + response(high, 1000)) == pytest.approx(-3, abs=0.10)
+            assert abs(response(low, 200)) > 20 * abs(response(high, 200))
+            assert abs(response(high, 8000)) > 20 * abs(response(low, 8000))
+    if number == 4 and filename == "recipe_linked_dynamics.yaml":
+        channels, rate, values = wav(directory / "linked_dynamics.wav")
+        assert (channels, rate, len(values)) == (2, 48000, blocks * 128 * 2)
+        original = wav(ROOT / "examples" / family / "assets/music.wav")[2]
+        assert not any(values[:48 * channels])
+        ceiling = 10 ** (-18 / 20)
+        assert max(map(abs, values)) == pytest.approx(ceiling, abs=2 / 32768)
+        peak = probes(report, "peak_reduction_db", "dynamics")
+        total = probes(report, "gain_reduction_db", "dynamics")
+        # example_series_runner 只采首、中、末块；最大峰在其它位置，另从 PCM 校验。
+        observed = [1, blocks // 2 + 1, blocks]
+        assert [n for n, _ in peak] == [n for n, _ in total] == observed
+        assert max(value for _, value in peak) > 0
+        delay = 48 * channels
+        index = max(range(len(values) - delay), key=lambda i: abs(original[i]))
+        assert abs(original[index]) > ceiling * 10 ** (5 / 20)
+        assert abs(values[index + delay]) <= ceiling + 1 / 32768
+        assert all(t >= p >= 0 for (_, t), (_, p) in zip(total, peak))
+        # 延迟对齐后，联动增益应保持每帧左右比例。用叉积避免近零声道相除。
+        for n in range(0, len(values) - 48 * channels, channels):
+            source_left, source_right = original[n:n + channels]
+            start = n + 48 * channels
+            left, right = values[start:start + channels]
+            error = abs(source_left * right - source_right * left)
+            assert error <= (abs(source_left) + abs(source_right)) / 32768 + 1e-6
     if number==3 and filename=="project.yaml":
         output=wav(directory/"result.wav")[2]
         original=wav(ROOT/"examples"/family/"assets/levels.wav")[2]

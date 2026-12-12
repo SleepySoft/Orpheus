@@ -154,6 +154,24 @@
           "file": "recipe_selector.yaml",
           "title": "双源逻辑通道选择",
           "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_crossover_lr4.yaml",
+          "title": "04B · 参数均衡与 LR4 两分频",
+          "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_linked_dynamics.yaml",
+          "title": "04C 联动压缩与前视峰值限幅",
+          "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_measurement.yaml",
+          "title": "04D · 同钟双通道测量采集",
+          "mode": "device"
         }
       ]
     },

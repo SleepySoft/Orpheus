@@ -14,7 +14,7 @@
 - alter 连通组在画布自动绘制「N 选 1」框，平台专属节点以有文字的彩色徽标和边框区分；不改变工程格式或解析语义。
 - Bridge 主机核心：半双工单请求基线、全双工流水化能力、可替换 Transport/Codec，以及异步文件日志 Sink。
 - HLOS Transport：stdio/process 双管道、TCP、Windows Named Pipe/POSIX Unix Socket、长度前缀 Codec 与可替换 Adapter 注册表。
-- 117 个顶层内置组件包（2026-12-12 按 `components/orpheus/builtin/*/component.yaml` 枚举）；包数不代表独立算法数或已验证能力数。
+- 118 个顶层内置组件包（2026-12-12 按 `components/orpheus/builtin/*/component.yaml` 枚举）；包数不代表独立算法数或已验证能力数。
 
 ## 验证记录与适用范围
 
@@ -34,6 +34,13 @@
 - [x] Windows CI 固定 Python 3.12、Node 20 和 MSVC。
 - [x] `scripts/verify.ps1` 统一执行安装、构建、CTest、pytest、Jest、UI 构建和 Playwright。
 - [x] 当前状态文档成为待办的唯一入口。
+
+### 扬声器工作台（2026-12-12）
+
+- [x] 保留 04A 前后组对齐；新增 [04B 参数均衡与 LR4、04C 联动动态、04D 同钟双通道测量](reference/speaker-workbench.md)。三个配方分别验证，不改变默认图。
+- [x] 04B 离线设计并导出普通滤波图；04C 固定 48 帧前视样本峰值、可选同步侧链和衰减读回；04D 单设备采集图及同钟 WAV 的 H1 离线分析。设备图构建与实际采集分开验收。
+- [ ] P1：真峰值与过采样误差基准；长 IR 分区卷积与尾部验收；异步采样率转换（ASRC）的漂移、缓冲水位和失锁测试。
+- [ ] P2：结合具体单板、功放和单元的校准数据，验证电压、温度、位移限制与失效回退。软件样本峰值不能替代硬件保护。
 
 ## P1 框架完善
 

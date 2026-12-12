@@ -7,7 +7,7 @@
 - **S 宿主/平台**：附真实宿主、模拟程序或硬件适配；不宣称只有 YAML 就能一键运行。
 - **K 兼容**：已有差异化历史语义/待合并组件，保留数值与迁移测试，不新建重复应用。隐藏的 uart_link 单列计数。
 
-当前 117 个声明＝52 M＋50 V＋9 S＋6 K。新示例内容涉及 111/116 个可新建组件，其余 5 个可见候选合并组件保留兼容验证。教学目标和实际配方分别列出；软件执行与独立数值断言见 `orpheus_core/tests/test_example_series.py`。声卡试听、真实 Bridge 和 SPORT 上板不计入软件通过结果。
+当前 118 个声明＝52 M＋51 V＋9 S＋6 K。新示例内容涉及 112/117 个可新建组件，其余 5 个可见候选合并组件保留兼容验证。教学目标和实际配方分别列出；软件执行与独立数值断言见 `orpheus_core/tests/test_example_series.py`。声卡试听、真实 Bridge 和 SPORT 上板不计入软件通过结果。
 
 所有下列组件的完整 ID 均为 `orpheus.builtin.<目录名>`。归属指主要教学场景，同一组件可在别的场景正常复用。
 
@@ -16,7 +16,7 @@
 | 01 单文件可调播放器 | 12 | 1 | 0 | 0 |
 | 02 系统音频调音台 | 2 | 5 | 0 | 0 |
 | 03 节目音量均衡 | 1 | 3 | 0 | 0 |
-| 04 多声道与音箱管理 | 5 | 4 | 0 | 2 |
+| 04 多声道与音箱管理 | 5 | 5 | 0 | 2 |
 | 05 效果试听台 | 4 | 6 | 0 | 0 |
 | 06 信号与测量工作台 | 6 | 6 | 0 | 0 |
 | 07 可展开频域处理 | 10 | 9 | 0 | 1 |
@@ -57,7 +57,7 @@
 | [bulk_slice](../../../components/orpheus/builtin/bulk_slice/README.md) | 数组步进切片 | 07 | 扩展 | 按 offset/stride 提取频带/字段，不充当复数解包器 | [配方](../../../examples/07_spectral_processing/recipe_band_energy.yaml) |
 | [bulk_subtract](../../../components/orpheus/builtin/bulk_subtract/README.md) | 数组逐元素相减 | 07 | 兼容 | 严格要求双输入的历史减法入口，不为覆盖另建演示 | 兼容回归，不增加推荐入口 |
 | [bulk_sum](../../../components/orpheus/builtin/bulk_sum/README.md) | 数组有序求和 | 07 | 扩展 | 每通道按元素有序求和；总能量、均值和跨拍累计分开 | [配方](../../../examples/07_spectral_processing/recipe_band_energy.yaml) |
-| [channel_router](../../../components/orpheus/builtin/channel_router/README.md) | 通道索引路由 | 04 | 主实验 | 0-based 索引交换、复制、置零，输出通道可增减 | [配方](../../../examples/04_speaker_management/recipe_routing.yaml) |
+| [channel_router](../../../components/orpheus/builtin/channel_router/README.md) | 通道索引路由 | 04 | 主实验 | 0-based 索引交换、复制、置零，输出通道可增减 | [配方](../../../examples/04_speaker_management/recipe_crossover_lr4.yaml) |
 | [channel_selector](../../../components/orpheus/builtin/channel_selector/README.md) | 双源通道选择 | 04 | 扩展 | 双源逻辑索引、i32 热切换与可选基底累加，不自动等齐 | [配方](../../../examples/04_speaker_management/recipe_selector.yaml) |
 | [circular_buffer](../../../components/orpheus/builtin/circular_buffer/README.md) | 重叠音频分帧 | 07 | 主实验 | 帧长/帧移/批次和启动历史；展开槽数不等于时间推进 | [配方](../../../examples/07_spectral_processing/project.yaml) |
 | [coherence_matrix](../../../components/orpheus/builtin/coherence_matrix/README.md) | 相干矩阵 | 06 | 扩展 | 相同/独立通道的相干矩阵，静音与预热不作恒 1 断言 | [配方](../../../examples/06_measurement_workbench/recipe_noise.yaml) |
@@ -93,6 +93,7 @@
 | [level_detect](../../../components/orpheus/builtin/level_detect/README.md) | RMS与峰值检测 | 03 | 扩展 | 峰值/RMS 平滑与统计 dB 模式；单位和测量范围明确 | [配方](../../../examples/03_program_leveler/recipe_detector.yaml) |
 | [limiter](../../../components/orpheus/builtin/limiter/README.md) | 峰值增益限幅 | 01 | 主实验 | 增益压限及峰值读回；变体比较共享/逐通道/反馈模式 | [配方](../../../examples/01_music_player/project.yaml) |
 | [linear_gain](../../../components/orpheus/builtin/linear_gain/README.md) | 线性增益 | 05 | 扩展 | 线性幅值、反相与无内置平滑，不与 dB 音量混用 | [配方](../../../examples/05_effects_workbench/recipe_arrival.yaml) |
+| [linked_dynamics](../../../components/orpheus/builtin/linked_dynamics/README.md) | 联动压缩与前视峰值限幅 | 04 | 扩展 | 同组逐帧共用增益、可选同步侧链、48 帧前视与衰减读回 | [配方](../../../examples/04_speaker_management/recipe_linked_dynamics.yaml) |
 | [loudness_gain_control](../../../components/orpheus/builtin/loudness_gain_control/README.md) | RMS自动增益控制 | 03 | 扩展 | 检测/决策/施加可展开，对照一体化控制及调用时机 | [配方](../../../examples/03_program_leveler/recipe_decomposed.yaml) |
 | [loudness_normalizer](../../../components/orpheus/builtin/loudness_normalizer/README.md) | RMS音量均衡 | 03 | 主实验 | 有门限和增益上下限的节目 RMS 均衡，非 LUFS | [配方](../../../examples/03_program_leveler/project.yaml) |
 | [matrix_mul](../../../components/orpheus/builtin/matrix_mul/README.md) | 系数矩阵混音 | 04 | 主实验 | 2→4/6 路矩阵上混与下混，行列、线性系数及热写 | [配方](../../../examples/04_speaker_management/project.yaml) |
@@ -156,6 +157,6 @@
 
 ## 实际验证与边界
 
-117 项已核对不重不漏；实际配方由完整导入、展开和双后端编译结果关联。59 个软件配方进行了真实准备/执行、双路径对照与必要的独立数值断言；另有双 Task 与部署模拟宿主。引用数不代表每个组件所有参数组合均已验证。
+118 项已核对不重不漏；实际配方由完整导入、展开和双后端编译结果关联。原 59 个软件配方进行了真实准备/执行、双路径对照与必要的独立数值断言；另有双 Task 与部署模拟宿主。[04 扩展](speaker-workbench.md) 增加 2 个软件配方与 1 个设备配方，后者的离线测量使用合成录音。引用数不代表每个组件所有参数组合均已验证。
 
 声卡试听、真实 Bridge 与 SPORT 上板仍需设备验证；旧回归的已存在失败单独记录。完整范围、结果与复查命令见 [实施验证记录](example-series-validation.md)。

@@ -1,0 +1,32 @@
+id: orpheus.builtin.linked_dynamics
+name: 联动压缩与前视峰值限幅
+category: 增益与动态
+order: 110
+palette_level: common
+description: >-
+  仅 in 驱动输出。默认检测主信号；external_key=true 时须先交付同一时段的 key，再交付 in。
+  key 仅存峰值，最多 2048 帧；错期、缺失、覆盖或非有限音频拒绝，不使用上一块。
+  逐帧按最大绝对值计算一个全通道增益；压缩后再按主信号做固定 48 帧前视样本峰值限幅。
+  启动输出 48 帧零，结束显式追加 48 帧零排空，无零延时旁路。非真峰值、非物理扬声器保护。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm:
+  lifecycle: [prepare, reset]
+interfaces:
+  in: {name: 主信号, direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
+  key: {name: 可选侧链, direction: input, type: audio, sample_format: f32, channels: "param:key_channels", process: true}
+  out: {name: 延迟 48 帧的主信号, direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
+  channels: {name: 主通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  external_key: {name: 启用外部同步侧链, type: bool, default: false, update_policy: restart_required}
+  key_channels: {name: 外部侧链通道数, type: int, default: 1, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  threshold_db: {name: 压缩阈值, type: float, default: -18.0, range: [-96.0, 0.0], unit: dBFS, update_policy: block_boundary, readback: true}
+  ratio: {name: 压缩比（1 仅限幅）, type: float, default: 4.0, range: [1.0, 100.0], update_policy: block_boundary, readback: true}
+  attack_ms: {name: 压缩启动时间, type: float, default: 5.0, range: [0.0, 2000.0], unit: ms, update_policy: block_boundary}
+  release_ms: {name: 压缩释放时间, type: float, default: 100.0, range: [0.0, 10000.0], unit: ms, update_policy: block_boundary}
+  ceiling_db: {name: 样本峰值上限, type: float, default: -1.0, range: [-48.0, 0.0], unit: dBFS, update_policy: restart_required}
+  peak_release_ms: {name: 限幅释放时间, type: float, default: 50.0, range: [0.0, 5000.0], unit: ms, update_policy: block_boundary}
+  gain_reduction_db: {name: 本块最大总衰减, type: float, default: 0.0, unit: dB, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+  peak_reduction_db: {name: 本块最大限幅衰减, type: float, default: 0.0, unit: dB, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+memory: {alignment: 8}
+execution: {sample_rate_independent: false, latency_samples: 48, supports_inplace: false, realtime_safe: true}

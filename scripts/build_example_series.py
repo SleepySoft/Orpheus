@@ -799,6 +799,28 @@ def archive_legacy():
          "根目录测试素材继续保留，归档中另带副本，避免旧相对路径悬空。新内容见 ../../README.md。")
 
 
+def speaker_workbench_recipes():
+    """04B–D 以独立配方为准。重建教学目录时不要覆盖设计工具导出的滤波器。"""
+    family = FAMILIES[3][0]
+    for key, mode, guide in (
+        ("crossover_lr4", "offline",
+         "运行 `python scripts/run_example.py 04_speaker_management/recipe_crossover_lr4.yaml --blocks 32`，"
+         "检查 `crossover_lr4.wav`。用复数相加验证同相重构，不要把两个 dB 读数相加。"),
+        ("linked_dynamics", "offline",
+         "运行 `python scripts/run_example.py 04_speaker_management/recipe_linked_dynamics.yaml --blocks 750`，"
+         "检查 `linked_dynamics.wav` 和增益衰减读回。前 48 帧为静音，结束仍需送入至少 48 帧零以排空；"
+         "这是样本峰值限幅，不是真峰值或硬件保护。"),
+        ("measurement", "device",
+         "此图只采集，不播放。先用 [合成测量与分析步骤](measurement/README.md) 验证脚本；"
+         "没有同一设备的两路同步输入时不要使用采集图。"),
+    ):
+        filename = f"recipe_{key}.yaml"
+        document = yaml.safe_load((EXAMPLES / family / filename).read_text(encoding="utf-8"))
+        metadata = document["metadata"]
+        CASES.append(dict(family=family, file=filename, title=metadata["name"], mode=mode,
+                          instructions=metadata["description"] + "\n\n" + guide))
+
+
 def write_guides():
     catalog = []
     for family, title in FAMILIES:
@@ -810,6 +832,9 @@ def write_guides():
         content += "推荐入口为 `project.yaml`。以下配方复用同目录模块和素材；不要单独上传依赖它们的裸 YAML。\n\n"
         if len(cases)>1:
             content += "要在界面中打开配方，在仓库根运行 `python scripts/materialize_example_recipe.py " + family + "/" + cases[1]["file"] + " workspace/learn_" + family[:2] + "`，随后刷新工程列表。脚本复制完整系列并切换推荐入口，不覆盖已有目录；其它配方替换 YAML 路径即可。\n\n"
+        if family == "04_speaker_management":
+            content += ("原 `project.yaml` 是 04A 声道对齐基线。04B 分频、04C 联动动态处理、04D 同钟测量"
+                        "是三个独立实验，未串接到默认图。\n\n")
         content += "## 替换与对照\n\n"
         for c in cases[1:]:
             content += f"### [{c['title']}]({c['file']})\n\n{c['instructions']}\n\n"
@@ -847,6 +872,7 @@ def main():
     effects_and_measurement()
     advanced_series()
     additional_recipes()
+    speaker_workbench_recipes()
     write_guides()
     print(f"已生成 {len(FAMILIES)} 个系列、{len(CASES)} 个主实验/配方")
 

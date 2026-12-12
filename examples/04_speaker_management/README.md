@@ -14,6 +14,8 @@
 
 要在界面中打开配方，在仓库根运行 `python scripts/materialize_example_recipe.py 04_speaker_management/recipe_routing.yaml workspace/learn_04`，随后刷新工程列表。脚本复制完整系列并切换推荐入口，不覆盖已有目录；其它配方替换 YAML 路径即可。
 
+原 `project.yaml` 是 04A 声道对齐基线。04B 分频、04C 联动动态处理、04D 同钟测量是三个独立实验，未串接到默认图。
+
 ## 替换与对照
 
 ### [索引复制与矩阵混音的区别](recipe_routing.yaml)
@@ -37,6 +39,24 @@ width 从 1 改为 0 与 1.5 比较声像；合成素材的左右差异来自打
 
 逻辑索引按 A 后 B 编号；0 与 3 对应 A 左与 B 右。
 先备好 A 再由 B 到达触发，两个输出应均来自原左声道标记。
+
+### [04B · 参数均衡与 LR4 两分频](recipe_crossover_lr4.yaml)
+
+48000 Hz，PEQ：1000 Hz Q=1 -3 dB。LR4 分频点 2000 Hz，两路相对 PEQ 输出各约 −6.02 dB，同相，复数和幅度约 0 dB。四声道依次为低左、低右、高左、高右。变更采样率或设计参数时须整组重新生成、准备。
+
+运行 `python scripts/run_example.py 04_speaker_management/recipe_crossover_lr4.yaml --blocks 32`，检查 `crossover_lr4.wav`。用复数相加验证同相重构，不要把两个 dB 读数相加。
+
+### [04C 联动压缩与前视峰值限幅](recipe_linked_dynamics.yaml)
+
+双声道共用增益，观察总衰减与样本峰值限幅衰减。主路固定延迟 48 帧，完整导出需另送 48 帧零排空；不是真峰值或扬声器物理保护。
+
+运行 `python scripts/run_example.py 04_speaker_management/recipe_linked_dynamics.yaml --blocks 750`，检查 `linked_dynamics.wav` 和增益衰减读回。前 48 帧为静音，结束仍需送入至少 48 帧零以排空；这是样本峰值限幅，不是真峰值或硬件保护。
+
+### [04D · 同钟双通道测量采集](recipe_measurement.yaml)
+
+同一采集设备的第 1 路接参考、第 2 路接被测；正常停止后写 outputs/measurement.wav，再用宿主 CLI 分析。
+
+此图只采集，不播放。先用 [合成测量与分析步骤](measurement/README.md) 验证脚本；没有同一设备的两路同步输入时不要使用采集图。
 
 ## 执行与边界
 
