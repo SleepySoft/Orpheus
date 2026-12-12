@@ -8,6 +8,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
 # MSVC: source files are UTF-8 (Chinese comments/strings); enable exceptions.
 if(MSVC)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/OrpheusMsvcDeps.cmake)
     add_compile_options(/utf-8 /EHsc)
 endif()
 

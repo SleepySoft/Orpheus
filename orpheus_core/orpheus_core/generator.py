@@ -3733,6 +3733,8 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         lines.append("")
         # MSVC 必须按 UTF-8 读取源码（中文注释/字符串），与主构建保持一致
         lines.append('if(MSVC)')
+        shutil.copy2(self.project_root / "cmake" / "OrpheusMsvcDeps.cmake", output_dir / "OrpheusMsvcDeps.cmake")
+        lines.append('  include(${CMAKE_CURRENT_SOURCE_DIR}/OrpheusMsvcDeps.cmake)')
         lines.append('  add_compile_options(/utf-8 /experimental:c11atomics)')
         lines.append('endif()')
         lines.append("")

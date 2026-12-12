@@ -84,6 +84,8 @@ def run_cmake_with_msvc_env(
     shells work too; MinGW/gcc builds are unaffected.
     """
     env = os.environ.copy()
+    # 编译器探测与构建使用同一语言，保证 Ninja 的头文件依赖前缀一致。
+    env["VSLANG"] = "1033"
     cache = Path(build_dir) / "CMakeCache.txt"
     command: str | list[str] = args
     shell = False
