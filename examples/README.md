@@ -2,6 +2,8 @@
 
 顶层只保留具有独立用户价值、教学价值或架构参考意义的工程。纯 smoke、测试 fixture、重复链路放入 [`recycled/`](recycled/README.md)，不会出现在 UI 示例列表中。
 
+下一版的[场景化系列设计](../docs/HOW/reference/example-series-plan.md)和[逐组件覆盖规划](../docs/HOW/reference/example-series-coverage.md)已完成：拟将现有 29 个入口整理为 12 个系列。该方案尚未替换本页列出的实际示例；包含现状问题、完整旧例去向和分批验收条件。
+
 ## 产品工作流
 
 - `headphone_music_player/`：系统音频到耳机的完整调音链。

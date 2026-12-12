@@ -51,3 +51,5 @@ HOW 记录“怎么做”：架构、实现、验证和历史。
 - [[reference/editor-header|顶部菜单、快捷操作与稳定状态栏]]
 - [[reference/node-identity|工程用途、组件名称与实例标识]]
 - [[reference/canvas-styles|可切换画布风格与紧凑显示]]
+- [[reference/example-series-plan|场景化示例系列设计与旧例迁移清单]]
+- [[reference/example-series-coverage|示例系列逐组件覆盖规划]]
