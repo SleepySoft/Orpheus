@@ -19,6 +19,7 @@ struct HostContext {
     orpheus::Runtime* runtime;
     OrpheusBuffer* device_in_buf;
     OrpheusBuffer* device_out_buf;
+    const OrpheusChainNode* output_status = nullptr;
     uint32_t in_channels;   // capture side channels (device_in port)
     uint32_t out_channels;  // playback side channels (device_out port)
     uint32_t buffer_size;   // async ring buffer capacity in frames (0 = auto: sample_rate/10)
@@ -190,8 +191,10 @@ void data_callback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uin
             std::memcpy(host->device_in_buf->data, in + (size_t)done * in_ch, n * in_ch * sizeof(float));
             host->device_in_buf->frame_count = n;
         }
-        host->runtime->process_block(n);
-        if (host->device_out_buf && out) {
+        const int process_result = host->runtime->process_block(n);
+        if (out && (host->output_status ? !host->runtime->output_current(host->output_status) : process_result != ORPHEUS_OK)) {
+            std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
+        } else if (host->device_out_buf && out) {
             std::memcpy(out + (size_t)done * out_ch, host->device_out_buf->data, n * out_ch * sizeof(float));
         } else if (out) {
             std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
@@ -240,8 +243,10 @@ void rb_playback_callback(ma_device* pDevice, void* pOutput, const void* pInput,
             }
             host->device_in_buf->frame_count = n;
         }
-        host->runtime->process_block(n);
-        if (host->device_out_buf && out) {
+        const int process_result = host->runtime->process_block(n);
+        if (out && (host->output_status ? !host->runtime->output_current(host->output_status) : process_result != ORPHEUS_OK)) {
+            std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
+        } else if (host->device_out_buf && out) {
             std::memcpy(out + (size_t)done * out_ch, host->device_out_buf->data, n * out_ch * sizeof(float));
         } else if (out) {
             std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
@@ -308,6 +313,11 @@ int main(int argc, char** argv) {
         int rc = runtime.load_plan(plan, component_dir);
         if (rc != 0) {
             std::cerr << "Failed to load plan: " << rc << std::endl;
+            {
+                std::atomic<bool> diagnostic_running{true};
+                orpheus::RuntimeBridgeEndpoint endpoint(runtime,plan,diagnostic_running);
+                return endpoint.serve_stdio();
+            }
             return 1;
         }
 
@@ -327,7 +337,8 @@ int main(int argc, char** argv) {
         HostContext host;
         host.runtime = &runtime;
         host.device_in_buf = has_in ? runtime.get_output_buffer(device_in_id, "out") : nullptr;
-        host.device_out_buf = has_out ? runtime.get_input_buffer(device_out_id, "in") : nullptr;
+        host.device_out_buf = has_out ? runtime.device_output_buffer(device_out_id) : nullptr;
+        host.output_status = has_out ? runtime.output_status(device_out_id) : nullptr;
         host.in_channels = 2;
         host.out_channels = 2;
         // 静态调度：按编译器推导的主步长分块推进（旧 plan 回退 CLI block_size）。

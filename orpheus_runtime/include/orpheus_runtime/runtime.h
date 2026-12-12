@@ -31,7 +31,14 @@ struct SlotEntry {
     uint32_t flags = 0;
 };
 
+struct DeviceOutputSnapshot {
+    std::vector<float> samples;
+    OrpheusBuffer buffer{};
+};
+
 struct Instance {
+    OrpheusFaultSlot* fault = nullptr;
+    std::unique_ptr<DeviceOutputSnapshot> device_output;
     std::string node_id;
     const OrpheusComponentInterface* interface_;
     void* state;
@@ -46,6 +53,14 @@ struct Instance {
 
 class Runtime {
 public:
+    size_t fault_count() const { return fault_index_.size(); }
+    int fault_get(size_t index, OrpheusFaultRecord* out) const;
+    const char* fault_name(size_t index) const;
+    int fault_clear(size_t index, uint32_t generation, uint32_t mask);
+    OrpheusBuffer* device_output_buffer(const std::string& id);
+    const OrpheusChainNode* output_status(const std::string& id) const;
+    bool output_current(const OrpheusChainNode* node) const { return node && node->succeeded && node->last_counter+1==block_counter_; }
+    bool ready() const { return ready_; }
     Runtime();
     ~Runtime();
 
@@ -134,6 +149,9 @@ private:
     ComponentLoader loader_;
     std::map<std::string, const OrpheusComponentInterface*> interfaces_;
     std::map<std::string, std::unique_ptr<Instance>> instances_;
+    std::map<std::string, OrpheusFaultSlot> faults_;
+    std::vector<std::pair<const std::string*, OrpheusFaultSlot*>> fault_index_;
+    bool ready_ = false;
     std::map<std::string, std::unique_ptr<OrpheusBuffer>> buffers_;
     std::vector<float> buffer_memory_;
     std::vector<int32_t> integer_buffer_memory_;
@@ -226,6 +244,7 @@ private:
         std::vector<OrpheusChainNode*> entries;
     };
     ChainScope global_chain_;
+    std::vector<OrpheusChainNode*> device_outputs_;
     std::map<std::string, ChainScope> task_chains_;
     int build_chain(ChainScope& scope, const std::vector<std::string>& nodes,
                     const std::map<std::string, uint32_t>* periods = nullptr,

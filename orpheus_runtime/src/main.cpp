@@ -244,6 +244,11 @@ int main(int argc, char** argv) {
         int rc = runtime.load_plan(plan, component_dir);
         if (rc != 0) {
             std::cerr << "Failed to load plan: " << rc << std::endl;
+            if (bridge_stdio) {
+                std::atomic<bool> diagnostic_running{true};
+                orpheus::RuntimeBridgeEndpoint endpoint(runtime,plan,diagnostic_running);
+                return endpoint.serve_stdio();
+            }
             return 1;
         }
 
@@ -306,19 +311,32 @@ int main(int argc, char** argv) {
             std::cout.rdbuf(std::cerr.rdbuf());
             std::atomic<bool> running{true};
             std::atomic<int> process_result{ORPHEUS_OK};
+            std::atomic<bool> completed{false};
             const uint32_t tick = plan.schedule_tick > 0 ? plan.schedule_tick : plan.block_size;
             std::thread process_thread([&]() {
                 uint32_t processed = 0;
-                const uint32_t total = plan.duration_frames > 0
+                uint32_t total = plan.duration_frames > 0
                     ? plan.duration_frames : plan.sample_rate * 10;
+                const std::string file_node=find_input_node(plan);
+                if(!file_node.empty()) {
+                    const auto& cfg=plan.node_configs.at(file_node);
+                    auto path=cfg.params.find("file_path");
+                    if(cfg.component=="orpheus.builtin.mp3_in") {
+                        OrpheusValue value{};
+                        if(runtime.get_parameter(file_node,"total_frames",&value)==ORPHEUS_OK && value.type==ORPHEUS_VALUE_INT && value.value.i32>0)
+                            total=(uint32_t)value.value.i32;
+                    } else if(path!=cfg.params.end() && !path->second.empty()) {
+                        std::vector<float> samples; orpheus::WavInfo info;
+                        if(orpheus::wav_read_f32(path->second,samples,info) && info.total_frames)
+                            total=info.total_frames;
+                    }
+                }
                 const auto started = std::chrono::steady_clock::now();
                 while (running && processed < total) {
                     uint32_t frames = std::min(tick, total - processed);
                     int result = runtime.process_block(frames);
                     if (result != ORPHEUS_OK) {
-                        process_result = result;
-                        running = false;
-                        break;
+                        if(process_result==ORPHEUS_OK) process_result=result;
                     }
                     processed += frames;
                     if (pace) {
@@ -331,8 +349,9 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+                completed=true;
             });
-            orpheus::RuntimeBridgeEndpoint endpoint(runtime, plan, running);
+            orpheus::RuntimeBridgeEndpoint endpoint(runtime, plan, running, &completed);
             std::cerr << "LOG bridge ready (protocol=" << ORPHEUS_BRIDGE_PROTOCOL_VERSION
                       << ", id_count=" << plan.id_map.size() << ")" << std::endl;
             int bridge_result = endpoint.serve_stdio();

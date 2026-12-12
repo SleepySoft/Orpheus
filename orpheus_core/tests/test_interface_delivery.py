@@ -220,7 +220,7 @@ def delivery_backends(tmp_path_factory, request):
     return compile_delivery_backends(directory, registry, project, manifests)
 
 
-def compile_delivery_backends(directory, registry, project, manifests, harness=HARNESS):
+def compile_delivery_backends(directory, registry, project, manifests, harness=HARNESS, extra_cmake=()):
     plan = GraphCompiler(registry).compile(project)
     plan_path = directory / "plan.json"
     plan_path.write_text(json.dumps(asdict(plan)), encoding="utf-8")
@@ -249,6 +249,7 @@ def compile_delivery_backends(directory, registry, project, manifests, harness=H
         f'target_link_libraries(dynamic PRIVATE "{runtime_lib.as_posix()}" "{bridge_lib.as_posix()}" Threads::Threads)',
         "if(WIN32)", "target_link_libraries(dynamic PRIVATE ws2_32)", "endif()",
     ]
+    cmake.extend(extra_cmake)
     for manifest in manifests:
         info = registry.add_manifest(manifest)
         target = info.id.replace(".", "_")

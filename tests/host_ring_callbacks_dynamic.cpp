@@ -14,7 +14,7 @@ int main(int argc,char** argv) {
     HostContext host;
     host.runtime=&runtime;host.in_channels=host.out_channels=2;host.block_size=128;
     host.device_in_buf=runtime.get_output_buffer("input","out");
-    host.device_out_buf=runtime.get_input_buffer("output","in");
+    host.device_out_buf=runtime.device_output_buffer("output");
     host.rb=NULL;
     CHECK(host.device_in_buf && host.device_out_buf);
     return check_callbacks(&host);

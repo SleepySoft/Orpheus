@@ -19,6 +19,11 @@ ROUTE_IDENTITY = 0xFFFF0002
 ROUTE_STOP = 0xFFFF0003
 ROUTE_STATS = 0xFFFF0004
 ROUTE_MAP = 0xFFFF0005
+ROUTE_FAULTS = 0xFFFF0006
+ROUTE_FAULT_NAMES = 0xFFFF0007
+ROUTE_EXECUTION = 0xFFFF0008
+CAP_FAULTS = 1 << 8
+FAULT_SPARSE = 1 << 31
 
 CAP_HALF_DUPLEX = 1 << 0
 CAP_FULL_DUPLEX = 1 << 1
@@ -170,3 +175,39 @@ def decode_map_page(payload: bytes) -> dict:
         ), values)))
         offset += 32
     return {"start": start, "total": total, "count": count, "entries": entries}
+
+
+def decode_fault_page(payload: bytes) -> dict:
+    """错误地图固定40字节记录，严格核对分页长度。"""
+    if len(payload) < 16:
+        raise ValueError("错误地图分页头不完整")
+    start, total, count, cursor = struct.unpack_from("<4I", payload)
+    next_index = cursor or start+count
+    if start > total or next_index > total or next_index < start or count > next_index-start or len(payload) != 16+40*count:
+        raise ValueError("错误地图分页长度或范围无效")
+    entries=[]
+    for offset in range(16,len(payload),40):
+        module, flags, last, code, times, generation, fl, fh, el, eh = struct.unpack_from("<10I",payload,offset)
+        entries.append({"instance_index":module,"flags":flags,"last_flags":last,
+            "code":code if code < 2**31 else code-2**32,"count":times,"generation":generation,
+            "frame_index":fl+(fh<<32),"epoch":el+(eh<<32)})
+    return {"start":start,"total":total,"next":next_index,"entries":entries}
+
+
+def decode_fault_names(payload: bytes) -> dict:
+    if len(payload)<16:
+        raise ValueError("实例名称分页头不完整")
+    start,total,count,reserved=struct.unpack_from("<4I",payload)
+    if reserved or start>total or count>total-start:
+        raise ValueError("实例名称分页范围无效")
+    offset=16
+    names=[]
+    for index in range(count):
+        if offset+8>len(payload): raise ValueError("实例名称记录不完整")
+        slot,length=struct.unpack_from("<2I",payload,offset)
+        offset+=8
+        if slot!=start+index or offset+length>len(payload): raise ValueError("实例名称记录范围无效")
+        names.append(payload[offset:offset+length].decode("utf-8"))
+        offset+=(length+3)&~3
+    if offset!=len(payload): raise ValueError("实例名称分页长度无效")
+    return {"start":start,"total":total,"names":names}

@@ -1,3 +1,4 @@
+import { faultHex } from './runtimeFaults';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, NodeResizer, useUpdateNodeInternals } from 'reactflow';
@@ -266,7 +267,8 @@ const BodyWidget = NODE_WIDGETS[data.component];
       <div className={`drive-source-marker ${originClass} ${selected ? 'selected' : ''}`}
         aria-label={`纯驱动源：${data.label}`}
         title={`${identity.tooltip}\n纯触发标记，不传输PCM；${connectionHint}`}>
-        {driveRouting}
+        {!!data.runtimeFaults?.length && <span className="runtime-node-fault-badge" title={data.runtimeFaults.map((f) => `${f.node}：${faultHex(f.flags)}，错误码 ${f.code}`).join('\n')}>!</span>}
+      {driveRouting}
         <span className="drive-source-symbol">↗</span>
         <div className="drive-source-identity">
           <IdentityLines node={{ id, data }} />
@@ -300,7 +302,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           color="#4cc9f0"
         />
       )}
-      <div className={`orpheus-node audio-node ${originClass} ${audioSource ? 'audio-drive-source' : ''} ${showControlLinks ? 'control-mode' : ''} ${selected ? 'selected' : ''} ${isSub ? 'sub' : ''} ${isBridge ? 'bridge-config-node' : ''} ${data.missing ? 'missing' : ''} ${platformTone ? `platform-${platformTone}` : ''} ${noiseStatusClass(data)}`}>
+      <div className={`orpheus-node audio-node ${originClass} ${audioSource ? 'audio-drive-source' : ''} ${showControlLinks ? 'control-mode' : ''} ${selected ? 'selected' : ''} ${isSub ? 'sub' : ''} ${isBridge ? 'bridge-config-node' : ''} ${data.missing ? 'missing' : ''} ${platformTone ? `platform-${platformTone}` : ''} ${noiseStatusClass(data)} ${data.runtimeFaults?.length ? 'runtime-node-fault' : ''}`}>
       {driveRouting}
       <div className="node-header">
         <div className="node-title" title={identity.tooltip}>

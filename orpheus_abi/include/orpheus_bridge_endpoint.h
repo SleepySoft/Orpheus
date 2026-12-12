@@ -2,6 +2,7 @@
 #define ORPHEUS_BRIDGE_ENDPOINT_H
 
 #include "orpheus_abi.h"
+#include "orpheus_fault.h"
 #include "orpheus_bridge_bulk.h"
 
 #ifdef __cplusplus
@@ -14,6 +15,11 @@ extern "C" {
 #define ORPHEUS_BRIDGE_ROUTE_IDENTITY (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0002u)
 #define ORPHEUS_BRIDGE_ROUTE_STOP     (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0003u)
 #define ORPHEUS_BRIDGE_ROUTE_STATS    (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0004u)
+#define ORPHEUS_BRIDGE_ROUTE_FAULTS (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0006u)
+#define ORPHEUS_BRIDGE_ROUTE_EXECUTION (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0008u)
+#define ORPHEUS_BRIDGE_ROUTE_FAULT_NAMES (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0007u)
+#define ORPHEUS_BRIDGE_FAULT_SPARSE (1u << 31)
+#define ORPHEUS_BRIDGE_CAP_FAULTS (1u << 8)
 #define ORPHEUS_BRIDGE_ROUTE_MAP      (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0005u)
 
 #define ORPHEUS_BRIDGE_CAP_HALF_DUPLEX      (1u << 0)
@@ -29,6 +35,7 @@ extern "C" {
 #define ORPHEUS_BRIDGE_KIND_GENERATED_APP   2u
 #define ORPHEUS_BRIDGE_KIND_GENERATED_DSP   3u
 
+#define ORPHEUS_BRIDGE_IDENTITY_FLAG_FAULTED (1u << 1)
 #define ORPHEUS_BRIDGE_IDENTITY_FLAG_WRITABLE (1u << 0)
 #define ORPHEUS_BRIDGE_MAX_MESSAGE (8u + 1023u * 4u)
 
@@ -102,6 +109,11 @@ typedef struct {
     OrpheusBridgeStopFn request_stop;
     OrpheusBridgeBulkTargetFn bulk_target;
     OrpheusBridgeClockFn now_ms;
+    uint32_t (*execution_state)(void*);
+    const char* (*fault_name)(void*,size_t);
+    size_t (*fault_count)(void*);
+    int (*fault_get)(void*,size_t,OrpheusFaultRecord*);
+    int (*fault_clear)(void*,size_t,uint32_t,uint32_t);
 } OrpheusBridgeBackend;
 
 typedef struct {

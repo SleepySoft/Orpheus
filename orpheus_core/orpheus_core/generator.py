@@ -219,6 +219,7 @@ class CodeGenerator:
         abi_header = self.project_root / "orpheus_abi" / "include" / "orpheus_abi.h"
         shutil.copy2(abi_header, include_dir / "orpheus_abi.h")
         shutil.copy2(abi_header.with_name("orpheus_chain.h"), include_dir / "orpheus_chain.h")
+        shutil.copy2(abi_header.with_name("orpheus_fault.h"), include_dir / "orpheus_fault.h")
         shutil.copy2(abi_header.with_name("orpheus_gain_array.h"), include_dir / "orpheus_gain_array.h")
         if plan.target == "adsp21593":
             generated_abi = include_dir / "orpheus_abi.h"
@@ -312,6 +313,11 @@ class CodeGenerator:
         gen_h = [
             '#ifndef ORPHEUS_GRAPH_H',
             '#define ORPHEUS_GRAPH_H',
+            '#include "orpheus_fault.h"',
+            'size_t orpheus_generated_fault_count(void);',
+            'const char* orpheus_generated_fault_name(size_t index);',
+            'int orpheus_generated_fault_get(size_t index, OrpheusFaultRecord* out);',
+            'int orpheus_generated_fault_clear(size_t index, uint32_t generation, uint32_t mask);',
             '#include "orpheus_abi.h"',
             '/* 图模块唯一公开接口；可从用户 main、音频回调或中断调度器调用。 */',
             'typedef struct OrpheusGraphError {',
@@ -369,6 +375,8 @@ class CodeGenerator:
                 f'({"const " if is_input else ""}float* samples, uint32_t sample_count);'
             )
         if win_host:
+            gen_h.append('bool orpheus_host_device_out_valid(void);')
+            gen_h.append('void orpheus_host_device_out_invalidate(void);')
             self._generate_host_config(plan, device_in_nodes, device_out_nodes,
                                        include_dir / "orpheus_host_config.h")
             gen_h.extend([
@@ -475,6 +483,8 @@ class CodeGenerator:
             "#define ORPHEUS_BRIDGE_GENERATED_H",
             '#include "orpheus_bridge_endpoint.h"',
             "void orpheus_generated_bridge_init(void);",
+            "void orpheus_generated_bridge_mark_complete(void);",
+            "void orpheus_generated_bridge_init_diagnostics(void);",
             "void orpheus_generated_bridge_destroy(void);",
             "void orpheus_generated_bridge_boundary(const char* task);",
             "int orpheus_generated_bridge_process(const uint8_t* request, size_t request_len,",
@@ -504,9 +514,11 @@ class CodeGenerator:
         source = [
             '#include "orpheus_bridge_generated.h"',
             '#include "orpheus_control.h"',
+            '#include "orpheus_graph.h"',
             '#include "orpheus_id_map.h"',
             "",
             "static OrpheusBridgeEndpoint g_endpoint;",
+            "static OrpheusFaultAtomic g_execution_state;",
             "static OrpheusGeneratedStopFn g_stop_handler;",
             "static void* g_stop_context;",
             "static const OrpheusBridgeMapEntry g_bridge_map[] = {",
@@ -532,6 +544,12 @@ class CodeGenerator:
             "    *output = g_bridge_map[index];",
             "    return ORPHEUS_OK;",
             "}",
+            "static uint32_t backend_execution_state(void* c) { (void)c; return orpheus_fault_load(&g_execution_state); }",
+            "void orpheus_generated_bridge_mark_complete(void) { orpheus_fault_store(&g_execution_state,1); }",
+            "static const char* backend_fault_name(void* c,size_t i) { (void)c; return orpheus_generated_fault_name(i); }",
+            "static size_t backend_fault_count(void* c) { (void)c; return orpheus_generated_fault_count(); }",
+            "static int backend_fault_get(void* c,size_t i,OrpheusFaultRecord* r) { (void)c; return orpheus_generated_fault_get(i,r); }",
+            "static int backend_fault_clear(void* c,size_t i,uint32_t g,uint32_t m) { (void)c; return orpheus_generated_fault_clear(i,g,m); }",
             "static void backend_request_stop(void* context) {",
             "    (void)context; if (g_stop_handler != NULL) g_stop_handler(g_stop_context);",
             "}",
@@ -546,9 +564,15 @@ class CodeGenerator:
             "}",
             "void orpheus_generated_bridge_init(void) {",
             "    orpheus_generated_bridge_destroy();",
+            "    orpheus_fault_store(&g_execution_state,0);",
             "    OrpheusBridgeBackend backend = {0};",
             "    OrpheusBridgeHello hello = {0};",
             "    OrpheusBridgeIdentity identity = {0};",
+            "    backend.execution_state = backend_execution_state;",
+            "    backend.fault_name = backend_fault_name;",
+            "    backend.fault_count = backend_fault_count;",
+            "    backend.fault_get = backend_fault_get;",
+            "    backend.fault_clear = backend_fault_clear;",
             "    backend.dispatch = backend_dispatch;",
             "    backend.map_count = backend_map_count; backend.map_get = backend_map_get;",
             "    backend.request_stop = backend_request_stop;",
@@ -565,6 +589,14 @@ class CodeGenerator:
             "    identity.flags = ORPHEUS_BRIDGE_IDENTITY_FLAG_WRITABLE;",
             "    g_stop_handler = NULL; g_stop_context = NULL;",
             "    orpheus_bridge_endpoint_init(&g_endpoint, &backend, &hello, &identity);",
+            "}",
+            "void orpheus_generated_bridge_init_diagnostics(void) {",
+            "    orpheus_generated_bridge_init();",
+            "    g_endpoint.identity.flags = ORPHEUS_BRIDGE_IDENTITY_FLAG_FAULTED;",
+            "    orpheus_fault_store(&g_execution_state,2);",
+            "    g_endpoint.backend.dispatch = NULL; g_endpoint.backend.fault_clear = NULL;",
+            "    orpheus_bridge_bulk_destroy(g_endpoint.bulk); g_endpoint.bulk = NULL;",
+            "    g_endpoint.hello.capabilities &= ~ORPHEUS_BRIDGE_CAP_BULK_FRAGMENT;",
             "}",
             "int orpheus_generated_bridge_process(const uint8_t* request, size_t request_len,",
             "    uint8_t* response, size_t response_cap, size_t* response_len) {",
@@ -753,6 +785,29 @@ class CodeGenerator:
         lines.append("")
         lines.append('static OrpheusGraphError g_graph_error = {"", "", "", ORPHEUS_OK};')
         lines.append('static uint32_t g_graph_initialized = 0;')
+        for output_id in plan.execution_order:
+            output_cfg=plan.node_configs[output_id]
+            if output_cfg["component"] != "orpheus.builtin.device_out": continue
+            output_sym=self._sanitized_node_id(output_id)
+            signature=output_cfg["port_signatures"]["in"]
+            frames=signature["frames"]; channels=signature["channels"]
+            lines.append(f'static float g_device_samples_{output_sym}[{frames*channels}];')
+            lines.append(f'static OrpheusBuffer g_device_buffer_{output_sym} = {{g_device_samples_{output_sym},ORPHEUS_FORMAT_F32,{channels}u,{frames}u,0,true}};')
+
+        fault_nodes = sorted(plan.execution_order)
+
+        lines.append(f'static OrpheusFaultSlot g_faults[{max(1,len(fault_nodes))}];')
+        lines.append('static const char* g_fault_names[] = {' + ','.join('"'+self._c_escape(n)+'"' for n in fault_nodes) + ('' if fault_nodes else '""') + '};')
+        lines.extend([
+            f'size_t orpheus_generated_fault_count(void) {{ return {len(fault_nodes)}u; }}',
+            'int orpheus_generated_fault_get(size_t i, OrpheusFaultRecord* out) {',
+            '    if(!out || i>=orpheus_generated_fault_count()) return ORPHEUS_ERR_NOT_FOUND;',
+            '    return orpheus_fault_read(&g_faults[i],(uint32_t)i,out);', '}',
+            'const char* orpheus_generated_fault_name(size_t i) { return i<orpheus_generated_fault_count()?g_fault_names[i]:NULL; }',
+            'int orpheus_generated_fault_clear(size_t i,uint32_t generation,uint32_t mask) {',
+            '    if(i>=orpheus_generated_fault_count()) return ORPHEUS_ERR_NOT_FOUND;',
+            '    return orpheus_fault_request_clear(&g_faults[i],generation,mask);', '}',
+        ])
         lines.append('static size_t g_created_nodes = 0;')
         lines.append('static uint64_t g_block_counter = 0;')
         lines.append('static uint64_t g_frame_index = 0;')
@@ -790,6 +845,9 @@ class CodeGenerator:
         lines.append('static int orpheus_graph_init_fail(const char* operation, const char* node,')
         lines.append('                                   const char* component, int code) {')
         lines.append('    orpheus_graph_fail(operation, node, component, code);')
+        lines.append('    for(size_t i=0;i<orpheus_generated_fault_count();i++)')
+        lines.append('        if(node && strcmp(node,g_fault_names[i])==0)')
+        lines.append('            orpheus_fault_update(&g_faults[i],ORPHEUS_FAULT_INITIALIZE,0,code,0,1);')
         lines.append('    orpheus_generated_teardown();')
         lines.append('    return code;')
         lines.append('}')
@@ -1222,6 +1280,7 @@ class CodeGenerator:
         lines.append('    orpheus_graph_clear_error();')
         lines.append('    if (g_graph_initialized || g_created_nodes != 0)')
         lines.append('        return orpheus_graph_fail("init", "", "", ORPHEUS_ERR_INVALID_ARG);')
+        lines.append('    memset(g_faults,0,sizeof(g_faults));')
         lines.append('    orpheus_control_reset();')
         lines.append('    g_block_counter = 0;')
         lines.append('    orpheus_chain_reset();')
@@ -1377,6 +1436,8 @@ class CodeGenerator:
         scope_start = len(lines)
         chain_blocks: dict[str, tuple[list[str], list[str]]] = {}
         lines.append('int orpheus_generated_process(uint32_t frame_count) {')
+        if win_host:
+            lines.append('    orpheus_host_device_out_invalidate();')
         lines.append('    int rc;')
         lines.append('    OrpheusProcessContext ctx;')
         lines.append('    orpheus_graph_clear_error();')
@@ -1477,12 +1538,18 @@ class CodeGenerator:
             plan, "global", plan.execution_order, chain_blocks, "g_block_counter",
             "g_timeline_flags",
         )
+        if win_host:
+            output_symbol = 'g_chain_global_' + self._sanitized_node_id(device_out_nodes[0]) if device_out_nodes else None
+            valid_expression = f'{output_symbol}.succeeded && {output_symbol}.last_counter+1==g_block_counter' if output_symbol else 'false'
+            declarations.append('bool orpheus_host_device_out_valid(void) { return ' + valid_expression + '; }')
+            declarations.append('void orpheus_host_device_out_invalidate(void) { ' + (output_symbol + '.succeeded=false;' if output_symbol else '') + ' }')
         lines[scope_start:scope_start] = declarations
+        lines.append('    int chain_result = ORPHEUS_OK;')
         lines.extend(calls)
         chain_resets.extend(resets)
         if embed_in_nodes or embed_out_nodes:
             lines.append('')
-            lines.append('    rc = orpheus_platform_io_post_block(NULL);')
+            lines.append('    rc = chain_result ? ORPHEUS_OK : orpheus_platform_io_post_block(NULL);')
             lines.append('    if (rc != ORPHEUS_OK) return orpheus_graph_fail("platform_io:post", "", "", rc);')
         if ctl_links:
             lines.append('')
@@ -1491,7 +1558,7 @@ class CodeGenerator:
         lines.append('    g_block_counter++;')
         lines.append('    g_frame_index += advance;')
         lines.append('    g_timeline_flags = ORPHEUS_TIMELINE_NONE;')
-        lines.append('    return rc;' if ctl_links else '    return ORPHEUS_OK;')
+        lines.append('    return chain_result ? chain_result : rc;' if ctl_links else '    return chain_result;')
         lines.append('}')
         lines.append("")
 
@@ -1697,10 +1764,11 @@ class CodeGenerator:
                 task_periods, task_phases, external_trigger,
             )
             lines[scope_start:scope_start] = declarations
+            lines.append('    int chain_result = ORPHEUS_OK;')
             lines.extend(calls)
             chain_resets.extend(resets)
             if task_has_platform_io:
-                lines.append(f'    rc = orpheus_platform_io_post_block("{self._c_escape(task_id)}");')
+                lines.append(f'    rc = chain_result ? ORPHEUS_OK : orpheus_platform_io_post_block("{self._c_escape(task_id)}");')
                 lines.append('    if (rc != ORPHEUS_OK) return orpheus_graph_fail("platform_io:post", "", "", rc);')
             if task_ctl_links:
                 lines.append(
@@ -1710,7 +1778,7 @@ class CodeGenerator:
             lines.append(f'    g_task_counter_{task_sym}++;')
             lines.append(f'    g_task_frame_index_{task_sym} += advance;')
             lines.append(f'    g_task_timeline_flags_{task_sym} = ORPHEUS_TIMELINE_NONE;')
-            lines.append('    return rc;' if task_ctl_links else '    return ORPHEUS_OK;')
+            lines.append('    return chain_result ? chain_result : rc;' if task_ctl_links else '    return chain_result;')
             lines.append('}')
             if external_trigger:
                 lines.append(f'int orpheus_generated_process_task_{task_sym}(uint32_t frame_count) {{')
@@ -1750,7 +1818,7 @@ class CodeGenerator:
                 return port_buffer.get(f"{node_id}:{port_id}")
 
             in_buf = _port_buf(device_in_nodes[0], "out") if device_in_nodes else None
-            out_buf = _port_buf(device_out_nodes[0], "in") if device_out_nodes else None
+            out_buf = "&g_device_buffer_" + self._sanitized_node_id(device_out_nodes[0]) if device_out_nodes else None
             lines.append('/* win 宿主接口（orpheus_generated.h） */')
             lines.append('OrpheusBuffer* orpheus_host_device_in_buffer(void) {')
             lines.append(f'    return {in_buf if in_buf else "NULL"};')
@@ -1789,8 +1857,8 @@ class CodeGenerator:
                 '    OrpheusProcessContext ctx = {0};',
                 '    const uint32_t frame_count = run->frame_count;',
                 '    OrpheusChainCall call = {node, run};',
-                '    const OrpheusContinuation continuation = {&call, orpheus_chain_continue, node->child_count, orpheus_chain_emit};',
-                '    ctx.continuation = &continuation;',
+                '    const OrpheusFaultContinuation continuation = {{&call, orpheus_chain_continue, node->child_count, orpheus_chain_emit}, orpheus_chain_report_fault};',
+                '    ctx.continuation = &continuation.base;',
                 '    ctx.trigger_input = UINT32_MAX;',
                 '    ctx.delivery = run->delivery;',
             ])
@@ -1848,7 +1916,16 @@ class CodeGenerator:
                         '        ctx.timestamp = ctx.sample_rate > 0 ? (double)ctx.frame_index / ctx.sample_rate : 0.0;',
                         '    }',
                     ])
+                if '->process(' in line:
+                    definitions.append('    node->fault_frame=ctx.frame_index; node->fault_epoch=ctx.epoch;')
                 definitions.append(line)
+                if '->process(' in line and cfg["component"] == "orpheus.builtin.device_out":
+                    output_sym=self._sanitized_node_id(nid)
+                    definitions.extend([
+                        '    if(rc==ORPHEUS_OK && !orpheus_fault_load(&node->fault->words[1])) {',
+                        f'        memcpy(g_device_samples_{output_sym},ctx.inputs[0]->data,(size_t)ctx.frame_count*g_device_buffer_{output_sym}.channels*sizeof(float));',
+                        f'        g_device_buffer_{output_sym}.frame_count=ctx.frame_count;', '    }',
+                    ])
             definitions.extend(['    return ORPHEUS_OK;', '}'])
             definitions.append(
                 f'static int {symbol}_publish_selected(OrpheusChainNode* node, const OrpheusChainRun* run, uint32_t publish_port, const OrpheusBuffer* delivery_buffer) {{'
@@ -1905,6 +1982,7 @@ class CodeGenerator:
                 if plan.flow_mode == "task_sequence" else period - 1
             definitions.extend([
                 f'static OrpheusChainNode {symbol} = {{',
+                f'    .fault = &g_faults[{sorted(plan.execution_order).index(nid)}], .fault_reporting = true,',
                 f'    .invoke = {symbol}_invoke, .publish = {symbol}_publish,',
                 f'    .publish_outlet = {symbol}_publish_outlet,',
                 f'    .children = {symbol + "_links" if edges else "NULL"},',
@@ -1915,7 +1993,7 @@ class CodeGenerator:
                 calls.extend([
                     f'    if (orpheus_chain_due(&{symbol}, &chain_run)) {{',
                     f'        rc = orpheus_chain_enter(&{symbol}, &chain_run);',
-                    '        if (rc != ORPHEUS_OK) return rc;',
+                    '        if (rc != ORPHEUS_OK && !chain_result) chain_result=rc;',
                     '    }',
                 ])
         return definitions, calls, resets
@@ -2122,16 +2200,20 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         lines.append('}')
         lines.append('')
         lines.append('#ifdef _WIN32')
+        lines.append('static uint32_t g_bridge_blocks=UINT32_MAX;')
         lines.append('static volatile LONG g_bridge_stop;')
         lines.append('static void orpheus_cli_request_stop(void* context) { (void)context; InterlockedExchange(&g_bridge_stop, 1); }')
         lines.append('static DWORD WINAPI orpheus_bridge_process_worker(LPVOID arg) {')
         lines.append('    (void)arg;')
-        lines.append('    while (InterlockedCompareExchange(&g_bridge_stop, 0, 0) == 0) {')
-        lines.append(f'        if (orpheus_generated_process({tick}) != ORPHEUS_OK) return 1;')
+        lines.append('    int failed=0; uint32_t processed=0;')
+        lines.append('    while (InterlockedCompareExchange(&g_bridge_stop, 0, 0) == 0 && processed++<g_bridge_blocks) {')
+        lines.append(f'        if (orpheus_generated_process({tick}) != ORPHEUS_OK) failed=1;')
         lines.append('    }')
-        lines.append('    return 0;')
+        lines.append('    orpheus_generated_bridge_mark_complete();')
+        lines.append('    return failed;')
         lines.append('}')
         lines.append('#else')
+        lines.append('static uint32_t g_bridge_blocks=UINT32_MAX;')
         lines.append('static pthread_mutex_t g_bridge_stop_mutex = PTHREAD_MUTEX_INITIALIZER;')
         lines.append('static int g_bridge_stop;')
         lines.append('static void orpheus_cli_request_stop(void* context) {')
@@ -2142,10 +2224,12 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         lines.append('}')
         lines.append('static void* orpheus_bridge_process_worker(void* arg) {')
         lines.append('    (void)arg;')
-        lines.append('    while (!orpheus_cli_should_stop()) {')
-        lines.append(f'        if (orpheus_generated_process({tick}) != ORPHEUS_OK) return (void*)1;')
+        lines.append('    int failed=0; uint32_t processed=0;')
+        lines.append('    while (!orpheus_cli_should_stop() && processed++<g_bridge_blocks) {')
+        lines.append(f'        if (orpheus_generated_process({tick}) != ORPHEUS_OK) failed=1;')
         lines.append('    }')
-        lines.append('    return NULL;')
+        lines.append('    orpheus_generated_bridge_mark_complete();')
+        lines.append('    return failed ? (void*)1 : NULL;')
         lines.append('}')
         lines.append('#endif')
         lines.append('')
@@ -2166,6 +2250,10 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         lines.append(f'    int rc = orpheus_generated_init({plan.sample_rate}, {plan.block_size});')
         lines.append('    if (rc != ORPHEUS_OK) {')
         lines.append('        fprintf(stderr, "init failed: %d\\n", rc);')
+        lines.append('        for(int i=start_i;i<argc;i++) if(strcmp(argv[i], "--bridge-stdio")==0) {')
+        lines.append('            orpheus_generated_bridge_init_diagnostics();')
+        lines.append('            return orpheus_generated_bridge_serve_stdio();')
+        lines.append('        }')
         lines.append('        return 1;')
         lines.append('    }')
         lines.append('    /* 可选控制参数（双 bank / BULK 读写，部署与验证用）：')
@@ -2232,6 +2320,8 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             lines.append('            link_stdio = 1;')
         lines.append('        } else if (strcmp(argv[i], "--bridge-stdio") == 0) {')
         lines.append('            bridge_stdio = 1;')
+        lines.append('        } else if (strcmp(argv[i], "--bridge-batch") == 0) {')
+        lines.append('            g_bridge_blocks = blocks > 0 ? (uint32_t)blocks : 0;')
         lines.append('        } else if (strcmp(argv[i], "--echo-hook") == 0 && i + 1 < argc) {')
         lines.append('            uint32_t id = (uint32_t)strtoul(argv[++i], NULL, 0);')
         lines.append('            if (orpheus_control_register_hook(id, orpheus_echo_hook, NULL) != 0) {')

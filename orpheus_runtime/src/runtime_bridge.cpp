@@ -15,15 +15,24 @@ static uint32_t type_size(const std::string& type) {
 }
 
 RuntimeBridgeEndpoint::RuntimeBridgeEndpoint(
-    Runtime& runtime, const Plan& plan, std::atomic<bool>& running)
-    : context_{&runtime, &plan, &running} {
+    Runtime& runtime, const Plan& plan, std::atomic<bool>& running, std::atomic<bool>* completed)
+    : context_{&runtime, &plan, &running, completed} {
     OrpheusBridgeBackend backend{};
     backend.context = &context_;
-    backend.dispatch = dispatch;
+    backend.execution_state = [](void* c)->uint32_t {
+        Context* ctx=static_cast<Context*>(c);
+        if(!ctx->runtime->ready()) return 2;
+        return ctx->completed && ctx->completed->load() ? 1u : 0u;
+    };
+    backend.fault_name = [](void* c,size_t i)->const char* { return static_cast<Context*>(c)->runtime->fault_name(i); };
+    backend.fault_count = [](void* c)->size_t { return static_cast<Context*>(c)->runtime->fault_count(); };
+    backend.fault_get = [](void* c,size_t i,OrpheusFaultRecord* r)->int { return static_cast<Context*>(c)->runtime->fault_get(i,r); };
+    backend.fault_clear = [](void* c,size_t i,uint32_t g,uint32_t m)->int { return static_cast<Context*>(c)->runtime->fault_clear(i,g,m); };
+    backend.dispatch = runtime.ready() ? dispatch : nullptr;
     backend.map_count = map_count;
     backend.map_get = map_get;
     backend.request_stop = request_stop;
-    backend.bulk_target = bulk_target;
+    backend.bulk_target = runtime.ready() ? bulk_target : nullptr;
 
     OrpheusBridgeHello hello{};
     hello.endpoint_kind = ORPHEUS_BRIDGE_KIND_DYNAMIC_RUNTIME;
@@ -33,7 +42,7 @@ RuntimeBridgeEndpoint::RuntimeBridgeEndpoint(
     identity.id_map_hash = plan.bridge_id_map_hash;
     identity.sample_rate = plan.sample_rate;
     identity.block_size = plan.schedule_tick > 0 ? plan.schedule_tick : plan.block_size;
-    identity.flags = ORPHEUS_BRIDGE_IDENTITY_FLAG_WRITABLE;
+    identity.flags = runtime.ready() ? ORPHEUS_BRIDGE_IDENTITY_FLAG_WRITABLE : ORPHEUS_BRIDGE_IDENTITY_FLAG_FAULTED;
     orpheus_bridge_endpoint_init(&endpoint_, &backend, &hello, &identity);
     runtime.attach_bulk_bridge(endpoint_.bulk);
 }

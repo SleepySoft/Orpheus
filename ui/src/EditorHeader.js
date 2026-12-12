@@ -78,7 +78,7 @@ export default function EditorHeader({ project, projects, examples, editing, can
   useEffect(() => { setOpen(null); }, [project]);
   const { canEdit, leaseStatus, leaseMessage, dirty, notesDirty, saving, autoSave, externalChange } = editing;
   const { selectedCount, nodeCount, hasAlters, ready, arranging, flowMode, driveDisplay, showControlLinks } = canvas;
-  const { running, buildingComponents, target, ports, baud, pace, debugMode } = execution;
+  const { running, faulted, buildingComponents, target, ports, baud, pace, debugMode } = execution;
   const busy = !!pending || saving || arranging || buildingComponents;
   const noProject = !project ? '请先打开工程' : '';
   const readOnly = !canEdit ? '当前页面只读，请先接管编辑权' : '';
@@ -171,8 +171,8 @@ export default function EditorHeader({ project, projects, examples, editing, can
         disabled={!externalChange || busy} style={{ visibility: externalChange ? 'visible' : 'hidden' }}
         onClick={actions.reload} title="磁盘版本发生变化；确认放弃本页未保存内容后重新加载">重新加载磁盘版本</button>
       <span className="header-interface-state" title={diagnosticText || '端口签名自动解析，无需先编译或运行'}>{interfaceLabel}</span>
-      <span className={`header-run-state ${running ? 'running' : ''}`} title={running ? '当前运行或设备调音会话正在进行' : busy ? '正在处理操作' : '当前没有运行会话'}>
-        {running ? '● 会话运行中' : busy ? '◌ 操作处理中' : '○ 待机'}</span>
+      <span className={`header-run-state ${running ? 'running' : ''}`} title={faulted && running ? '组件初始化失败，保留只读 Bridge 诊断连接' : running ? '当前运行或设备调音会话正在进行' : busy ? '正在处理操作' : '当前没有运行会话'}>
+        {faulted && running ? '● 诊断连接' : running ? '● 会话运行中' : busy ? '◌ 操作处理中' : '○ 待机'}</span>
     </div>
     {open && <MenuPanel menu={MENUS.find(([id]) => id === open)} anchor={anchors.current[open]} close={close}>
       {open === 'project' && <>

@@ -83,6 +83,10 @@ class BridgeSession:
         self.started_at = time.time()
         self._logs: deque[str] = deque(maxlen=MAX_LOG_LINES)
         self._probes: dict[str, dict[str, Any]] = {}
+        self._faults: list[dict[str, Any]] = []
+        self._fault_error: str | None = None
+        self._fault_names: list[str] | None = None
+        self._faults_ready = False
         self._pending: dict[int, bytes] = {}
         self._inflight: set[int] = set()
         self._condition = threading.Condition()
@@ -220,6 +224,12 @@ class BridgeSession:
     def poll_observations(self) -> int:
         """按 Core Profile 串行读取全部 Probe，返回成功更新数量。"""
         updated = 0
+        if self.hello and self.hello["capabilities"] & message.CAP_FAULTS:
+            try:
+                self.poll_faults()
+            except (RuntimeError, ValueError, struct.error) as exc:
+                with self._condition:
+                    self._fault_error = str(exc)
         for entry in self._id_map:
             if entry["kind"] != "PROBE" or not self.running:
                 continue
@@ -241,6 +251,70 @@ class BridgeSession:
             except (RuntimeError, struct.error, IndexError) as exc:
                 self._log(f"Probe 轮询失败 0x{entry['id']:08x}: {exc}")
         return updated
+
+    def poll_faults(self) -> list[dict[str, Any]]:
+        """所有端点统一分页查询；只在身份匹配时绑定到本工程实例。"""
+        if not self.identity_verified:
+            raise RuntimeError("Bridge 图身份不匹配，不能映射组件错误")
+        if self._fault_names is None:
+            names = []
+            while True:
+                response = self.call(message.ROUTE_FAULT_NAMES, struct.pack("<2I", len(names), 64))
+                self._check_ok(response, "FAULT NAMES")
+                page = message.decode_fault_names(response["payload"])
+                if page["start"] != len(names):
+                    raise RuntimeError("实例名称分页起点不匹配")
+                names.extend(page["names"])
+                if len(names) == page["total"]:
+                    break
+                if not page["names"]:
+                    raise RuntimeError("实例名称分页没有前进")
+            self._fault_names = names
+        # 稀疏传输仍能重建全图：从未出错的记录视为零，历史错误不被省略。
+        entries = [{"index": index, "instance_index": index, "node": name,
+                    "flags": 0, "last_flags": 0, "code": 0, "count": 0,
+                    "generation": 0, "frame_index": 0, "epoch": 0}
+                   for index, name in enumerate(self._fault_names)]
+        start = 0
+        while True:
+            response = self.call(message.ROUTE_FAULTS, struct.pack("<2I", start, 64 | message.FAULT_SPARSE))
+            self._check_ok(response, "FAULTS")
+            page = message.decode_fault_page(response["payload"])
+            if page["start"] != start or page["total"] != len(entries):
+                raise RuntimeError("错误地图分页范围与实例名称不匹配")
+            previous = start-1
+            for entry in page["entries"]:
+                index = entry["instance_index"]
+                if index <= previous or index >= page["next"]:
+                    raise RuntimeError("错误地图实例索引不匹配")
+                previous = index
+                entry["index"] = index
+                entry["node"] = self._fault_names[index]
+                entries[index] = entry
+            start = page["next"]
+            if start == page["total"]:
+                break
+            if start <= page["start"]:
+                raise RuntimeError("错误地图分页没有前进")
+        with self._condition:
+            self._faults=entries
+            self._faults_ready=True
+            self._fault_error=None
+        return entries
+
+    def execution_state(self) -> int:
+        response=self.call(message.ROUTE_EXECUTION)
+        self._check_ok(response,"EXECUTION")
+        if len(response["payload"])!=4: raise RuntimeError("执行状态长度无效")
+        state=struct.unpack("<I",response["payload"])[0]
+        if state>2: raise RuntimeError("执行状态值无效")
+        return state
+
+    def clear_fault(self,index: int,generation: int,mask: int = 0xFFFFFFFF) -> None:
+        """清除请求在所属执行流下次进入时生效；保留历史记录。"""
+        self._require_write_access()
+        response=self.call(message.ROUTE_FAULTS,struct.pack("<4I",index,generation,mask,0))
+        self._check_ok(response,"FAULTS CLEAR")
 
     def _next_call_id(self) -> int:
         with self._call_id_lock:
@@ -362,13 +436,16 @@ class BridgeSession:
         self._check_ok(identity_response, "IDENTITY")
         identity = message.decode_identity(identity_response["payload"])
         self.hello = hello
+        self._fault_names=None
+        self._faults_ready=False
+        self._faults=[]
         self.identity = identity
         self.identity_verified = (
             expected_id_map_hash is None
             or identity["id_map_hash"] == expected_id_map_hash
         )
         if (self._probe_thread is None and self._probe_interval > 0
-                and not self.capabilities.unsolicited):
+                and (not self.capabilities.unsolicited or capability_bits & message.CAP_FAULTS)):
             self._probe_thread = threading.Thread(target=self._poll_loop, daemon=True)
             self._probe_thread.start()
         return {"hello": hello, "identity": identity,
@@ -597,12 +674,20 @@ class BridgeSession:
         with self._condition:
             logs = list(self._logs)[-max_logs:]
             probes = {node: dict(values) for node, values in self._probes.items()}
+            faults = [dict(entry) for entry in self._faults]
+            fault_error = self._fault_error
+            fault_ready = self._faults_ready
         return {
             "running": self.running,
             "exit_code": None,
             "started_at": self.started_at,
             "logs": logs,
             "probes": probes,
+            "faults": faults,
+            "fault_query_error": fault_error,
+            "fault_ready": fault_ready,
+            "endpoint_faulted": bool(self.identity and self.identity["flags"] & 2),
+            "fault_supported": bool(self.hello and self.hello["capabilities"] & message.CAP_FAULTS),
             "bridge": {
                 "duplex": self.capabilities.duplex.value,
                 "pipelined_calls": self.capabilities.pipelined_calls,

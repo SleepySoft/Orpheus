@@ -112,3 +112,10 @@ test('异步操作未结束时防止重复触发，完成后恢复', async () =>
   await act(async () => { finish(); });
   expect(button('▶ 运行').disabled).toBe(false);
 });
+
+test('初始化失败仅在线时显示诊断连接，批处理结束后不冒充在线', () => {
+  render({execution:{...base.execution,running:true,faulted:true}});
+  expect(container.querySelector('.header-run-state').textContent).toContain('诊断连接');
+  render({execution:{...base.execution,running:false,faulted:true}});
+  expect(container.querySelector('.header-run-state').textContent).toContain('待机');
+});

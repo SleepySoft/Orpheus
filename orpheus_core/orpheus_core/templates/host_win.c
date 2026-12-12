@@ -166,10 +166,10 @@ static void host_data_callback(ma_device* dev, void* p_out, const void* p_in,
                    (size_t)n * HOST_IN_CH * sizeof(float));
             h->in_buf->frame_count = n;
         }
-        if (orpheus_generated_process(n) != ORPHEUS_OK) {
-            /* 实时线程内不打印（红线）；保持音频连续，错误由调用方在块边界自查 */
-        }
-        if (h->out_buf && out) {
+        (void)orpheus_generated_process(n);
+        if (!orpheus_host_device_out_valid() && out) {
+            memset(out + (size_t)done * HOST_OUT_CH, 0, (size_t)n * HOST_OUT_CH * sizeof(float));
+        } else if (h->out_buf && out) {
             memcpy(out + (size_t)done * HOST_OUT_CH, h->out_buf->data,
                    (size_t)n * HOST_OUT_CH * sizeof(float));
         } else if (out) {
@@ -218,10 +218,10 @@ static void host_rb_playback_callback(ma_device* dev, void* p_out, const void* p
             }
             h->in_buf->frame_count = n;
         }
-        if (orpheus_generated_process(n) != ORPHEUS_OK) {
-            /* 同上：实时线程内不打印 */
-        }
-        if (h->out_buf && out) {
+        (void)orpheus_generated_process(n);
+        if (!orpheus_host_device_out_valid() && out) {
+            memset(out + (size_t)done * HOST_OUT_CH, 0, (size_t)n * HOST_OUT_CH * sizeof(float));
+        } else if (h->out_buf && out) {
             memcpy(out + (size_t)done * HOST_OUT_CH, h->out_buf->data,
                    (size_t)n * HOST_OUT_CH * sizeof(float));
         } else if (out) {
@@ -276,8 +276,10 @@ int main(int argc, char** argv) {
     }
 
     if (orpheus_generated_init(HOST_SR, HOST_BS) != ORPHEUS_OK) {
-        fprintf(stderr, "init failed\n");
-        return 1;
+        fprintf(stderr, "init failed，保留 Bridge 故障查询\n");
+        orpheus_generated_bridge_init_diagnostics();
+        char endpoint[512];
+        return orpheus_generated_bridge_serve(&bridge,endpoint,sizeof(endpoint));
     }
 
     HostContext host;

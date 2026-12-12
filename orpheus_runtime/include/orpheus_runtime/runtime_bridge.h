@@ -11,7 +11,7 @@ namespace orpheus {
 
 class RuntimeBridgeEndpoint {
 public:
-    RuntimeBridgeEndpoint(Runtime& runtime, const Plan& plan, std::atomic<bool>& running);
+    RuntimeBridgeEndpoint(Runtime& runtime, const Plan& plan, std::atomic<bool>& running, std::atomic<bool>* completed = nullptr);
     ~RuntimeBridgeEndpoint();
     RuntimeBridgeEndpoint(const RuntimeBridgeEndpoint&) = delete;
     RuntimeBridgeEndpoint& operator=(const RuntimeBridgeEndpoint&) = delete;
@@ -24,6 +24,7 @@ private:
         Runtime* runtime;
         const Plan* plan;
         std::atomic<bool>* running;
+        std::atomic<bool>* completed;
     } context_;
     OrpheusBridgeEndpoint endpoint_{};
 

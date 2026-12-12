@@ -1044,3 +1044,10 @@ add_test(NAME bridge_endpoint_smoke COMMAND bridge_endpoint_smoke)
 # OLINK 帧级 CLI（供 pytest 跨语言互测驱动）
 add_executable(olink_cli olink_cli.c)
 target_link_libraries(olink_cli PRIVATE orpheus_olink)
+
+add_executable(fault_snapshot_smoke fault_snapshot_smoke.cpp)
+target_include_directories(fault_snapshot_smoke PRIVATE ${CMAKE_SOURCE_DIR}/orpheus_abi/include)
+if(UNIX)
+    target_link_libraries(fault_snapshot_smoke PRIVATE pthread)
+endif()
+add_test(NAME fault_snapshot_smoke COMMAND fault_snapshot_smoke)

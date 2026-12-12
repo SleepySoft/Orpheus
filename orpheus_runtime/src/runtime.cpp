@@ -80,6 +80,11 @@ Runtime::~Runtime() {
 
 int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
     plan_ = plan;
+    ready_ = false;
+    fault_index_.clear();
+    faults_.clear();
+    for(const auto& id : plan.execution_order) faults_[id] = OrpheusFaultSlot{};
+    for(auto& entry : faults_) fault_index_.push_back({&entry.first,&entry.second});
     block_counter_ = 0;
     task_counters_.clear();
     frame_index_ = 0;
@@ -119,6 +124,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         }
         const OrpheusComponentInterface* iface = loader_.load(lib_path);
         if (!iface) {
+            orpheus_fault_update(&faults_.at(node_id),ORPHEUS_FAULT_INITIALIZE,0,ORPHEUS_ERR_PROCESSING,0,timeline_epoch_);
             std::cerr << "[Runtime] failed to load " << lib_path << std::endl;
             return -1;
         }
@@ -252,6 +258,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
 
         auto inst = std::unique_ptr<Instance>(new Instance());
         inst->node_id = node_id;
+        inst->fault = &faults_.at(node_id);
         inst->interface_ = iface;
         inst->state = nullptr;
         inst->state_size = desc->state_size;
@@ -262,7 +269,11 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                                 : nullptr;
 
         int result = initialize_instance(*inst, cfg, state_block);
-        if (result != ORPHEUS_OK) return result;
+        if (result != ORPHEUS_OK) {
+            orpheus_fault_update(inst->fault,ORPHEUS_FAULT_INITIALIZE,0,result,0,timeline_epoch_);
+            if(inst->state && iface->destroy) iface->destroy(inst->state);
+            return result;
+        }
 
         // 槽维度和初值可能由 prepare 决定，注册与影子初始化必须在其后。
         // v2 主动注册：组件把槽（地址/类型/说明）注册进实例槽表。
@@ -306,6 +317,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
             reg.update = nullptr;
             result = iface->register_slots(inst->state, &reg);
             if (result != ORPHEUS_OK) {
+                orpheus_fault_update(inst->fault,ORPHEUS_FAULT_INITIALIZE,0,result,0,timeline_epoch_);
                 std::cerr << "[Runtime] register_slots failed for node " << node_id
                           << ": " << result << std::endl;
                 iface->destroy(inst->state);
@@ -668,6 +680,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         return ORPHEUS_ERR_INVALID_ARG;
     }
 
+    device_outputs_.clear();
     int result = build_chain(global_chain_, plan_.execution_order);
     if (result != ORPHEUS_OK) return result;
     task_chains_.clear();
@@ -676,6 +689,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                              &task.periods, &task.phases);
         if (result != ORPHEUS_OK) return result;
     }
+    ready_ = true;
     return ORPHEUS_OK;
 }
 
@@ -1507,6 +1521,20 @@ int Runtime::build_chain(ChainScope& scope, const std::vector<std::string>& node
         const auto& cfg = *binding.config;
         auto& node = binding.node;
         node.user = &binding;
+        node.fault = binding.instance->fault;
+        node.fault_reporting = true;
+        if (&scope==&global_chain_ && cfg.component=="orpheus.builtin.device_out") {
+            device_outputs_.push_back(&node);
+            auto& inst=*binding.instance;
+            if(!inst.inputs.empty() && inst.inputs[0]) {
+                inst.device_output.reset(new DeviceOutputSnapshot());
+                auto& output=*inst.device_output;
+                output.buffer=*inst.inputs[0];
+                output.samples.resize((size_t)output.buffer.frame_capacity*output.buffer.channels);
+                output.buffer.data=output.samples.data();
+                output.buffer.frame_count=0;
+            }
+        }
         node.invoke = invoke_chain;
         node.publish = publish_chain;
         node.publish_outlet = publish_outlet;
@@ -1548,20 +1576,40 @@ int Runtime::build_chain(ChainScope& scope, const std::vector<std::string>& node
     return ORPHEUS_OK;
 }
 
+OrpheusBuffer* Runtime::device_output_buffer(const std::string& id) {
+    auto it=instances_.find(id);
+    return it==instances_.end() || !it->second->device_output?nullptr:&it->second->device_output->buffer;
+}
+const OrpheusChainNode* Runtime::output_status(const std::string& id) const {
+    auto it=global_chain_.bindings.find(id);
+    return it==global_chain_.bindings.end()?nullptr:&it->second.node;
+}
+int Runtime::fault_get(size_t index, OrpheusFaultRecord* out) const {
+    if (!out || index >= fault_index_.size()) return ORPHEUS_ERR_NOT_FOUND;
+    return orpheus_fault_read(fault_index_[index].second,static_cast<uint32_t>(index),out);
+}
+const char* Runtime::fault_name(size_t index) const {
+    if(index>=fault_index_.size()) return nullptr;
+    return fault_index_[index].first->c_str();
+}
+int Runtime::fault_clear(size_t index,uint32_t generation,uint32_t mask) {
+    if(index >= fault_index_.size() || !ready_) return ORPHEUS_ERR_NOT_FOUND;
+    return orpheus_fault_request_clear(fault_index_[index].second,generation,mask);
+}
+
 int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
     auto& binding = *static_cast<ChainBinding*>(node->user);
     Runtime& runtime = *binding.runtime;
     const std::string& node_id = binding.instance->node_id;
     const NodeConfig& cfg = *binding.config;
     if (cfg.timeline_from_delivery && !run->delivery) {
-        std::cerr << "[Runtime] 接口消费者缺少交付时间：" << node_id << std::endl;
         return ORPHEUS_ERR_INVALID_ARG;
     }
     OrpheusProcessContext ctx{};
     OrpheusChainCall call{node, run};
-    OrpheusContinuation continuation{
-        &call, orpheus_chain_continue, node->child_count, orpheus_chain_emit};
-    ctx.continuation = &continuation;
+    OrpheusFaultContinuation continuation{
+        {&call, orpheus_chain_continue, node->child_count, orpheus_chain_emit}, orpheus_chain_report_fault};
+    ctx.continuation = &continuation.base;
     ctx.scratch = nullptr;
     ctx.scratch_size = 0;
     auto reads = runtime.task_bridge_reads_.find(node_id);
@@ -1571,8 +1619,6 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
                 runtime.task_bridge_pop(*bridge);
                 const int result = runtime.update_task_bridge_probes(*bridge);
                 if (result != ORPHEUS_OK) {
-                    std::cerr << "[Runtime] 任务桥统计更新失败：" << node_id
-                              << "，错误码=" << result << std::endl;
                     return result;
                 }
             }
@@ -1634,9 +1680,14 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
         const int result = runtime.control_tick_for_task(nullptr, &node_id);
         if (result != ORPHEUS_OK) return result;
     }
+    node->fault_frame=ctx.frame_index; node->fault_epoch=ctx.epoch;
     int result = inst.interface_->process(inst.state, &ctx);
+    if(result==ORPHEUS_OK && inst.device_output && !orpheus_fault_load(&inst.fault->words[1])) {
+        auto& output=*inst.device_output;
+        std::memcpy(output.samples.data(),ctx.inputs[0]->data,(size_t)ctx.frame_count*output.buffer.channels*sizeof(float));
+        output.buffer.frame_count=ctx.frame_count;
+    }
     if (result != ORPHEUS_OK) {
-        std::cerr << "[Runtime] 链式调用失败：" << node_id << "，错误码=" << result << std::endl;
         return result;
     }
     return ORPHEUS_OK;
@@ -1713,15 +1764,18 @@ int Runtime::publish_outlet(OrpheusChainNode* node, const OrpheusChainRun* run,
 }
 
 int Runtime::process_chain(ChainScope& scope, const OrpheusChainRun& run) {
+    int first_error=ORPHEUS_OK;
     for (auto* entry : scope.entries) {
         if (!orpheus_chain_due(entry, &run)) continue;
         const int result = orpheus_chain_enter(entry, &run);
-        if (result != ORPHEUS_OK) return result;
+        if (result != ORPHEUS_OK && !first_error) first_error=result;
     }
-    return ORPHEUS_OK;
+    return first_error;
 }
 
 int Runtime::process_block(uint32_t frame_count) {
+    for(auto* output : device_outputs_) output->succeeded=false;
+    if(!ready_) return ORPHEUS_ERR_PROCESSING;
     commit_bulk();
     orpheus_bridge_bulk_service(bulk_bridge_.load(std::memory_order_acquire), nullptr);
     const uint32_t advance = frame_count > 0
@@ -1730,15 +1784,15 @@ int Runtime::process_block(uint32_t frame_count) {
     const OrpheusChainRun run{block_counter_, frame_count, timeline_flags_,
                               timeline_epoch_, nullptr, false};
     const int result = process_chain(global_chain_, run);
-    if (result != 0) return result;
     const int control_result = control_tick();
     block_counter_++;
     frame_index_ += advance;
     timeline_flags_ = ORPHEUS_TIMELINE_NONE;
-    return control_result;
+    return result != ORPHEUS_OK ? result : control_result;
 }
 
 int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
+    if(!ready_) return ORPHEUS_ERR_PROCESSING;
     const TaskConfig* task = nullptr;
     for (const auto& candidate : plan_.tasks) {
         if (candidate.id == task_id) {
@@ -1759,12 +1813,11 @@ int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
     const OrpheusChainRun run{counter, frame_count, timeline_flags,
                               timeline_epoch_, nullptr, true};
     const int result = process_chain(task_chains_.at(task_id), run);
-    if (result != 0) return result;
     const int control_result = control_tick_for_task(&task_id);
     counter++;
     frame_index += advance;
     timeline_flags = ORPHEUS_TIMELINE_NONE;
-    return control_result;
+    return result != ORPHEUS_OK ? result : control_result;
 }
 
 OrpheusBuffer* Runtime::get_input_buffer(const std::string& node_id, const std::string& port_id) {

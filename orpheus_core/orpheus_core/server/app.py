@@ -21,7 +21,7 @@ import jsonschema
 from fastapi import Body, FastAPI, Header, HTTPException, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, StrictInt
+from pydantic import BaseModel, StrictInt, Field
 from starlette.convertors import Convertor, register_url_convertor
 
 from orpheus_core.bridge import (
@@ -168,6 +168,12 @@ class CanvasPosition(BaseModel):
 class CanvasPositionPatch(BaseModel):
     view: str
     nodes: dict[str, CanvasPosition]
+
+
+class RtFaultClearRequest(BaseModel):
+    index: int = Field(ge=0, le=0xFFFFFFFF)
+    generation: int = Field(ge=0, le=0xFFFFFFFF)
+    mask: int = Field(default=0xFFFFFFFF, ge=0, le=0xFFFFFFFF)
 
 
 class RtParamRequest(BaseModel):
@@ -331,6 +337,35 @@ def create_app(project_root: Path, *,
             session.close()
             raise
         return session
+
+    def run_bridge_batch(rec: ProjectRecord, argv: list[str], plan: ExecutionPlan, log_name: str):
+        """全速处理结束后经同一Bridge读取状态，再STOP收尾落盘。"""
+        session = ProcessBridgeSession(argv, rec.directory, plan.id_map,
+            expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+            log_path=_session_log_path(rec, log_name), probe_interval=0)
+        try:
+            deadline = time.monotonic() + RUN_TIMEOUT_SECONDS
+            state = session.execution_state()
+            while state == 0:
+                if time.monotonic() > deadline:
+                    raise RuntimeError("批处理等待完成超时")
+                time.sleep(0.02)
+                state = session.execution_state()
+            session.poll_faults()
+            if state != 2:
+                session.poll_observations()
+            snapshot = session.snapshot()
+        except Exception:
+            session.stop(timeout=1)
+            raise
+        session.stop(timeout=RUN_TIMEOUT_SECONDS)
+        snapshot = session.snapshot()
+        failed = snapshot["endpoint_faulted"] or any(entry["flags"] for entry in snapshot["faults"])
+        code = session.proc.returncode or (1 if failed else 0)
+        result = subprocess.CompletedProcess(argv,code,"", "\n".join(snapshot["logs"]))
+        probes = [{"node":node,"param":key,"value":value}
+                  for node,values in snapshot["probes"].items() for key,value in values.items()]
+        return result, snapshot, probes
 
     def flattened_project(rec: ProjectRecord):
         try:
@@ -1071,17 +1106,11 @@ def create_app(project_root: Path, *,
         project_dir = rec.directory
         (project_dir / "outputs").mkdir(exist_ok=True)
         try:
-            result = subprocess.run(
-                [str(exe), str(plan_path), str(root / "build" / "components")],
-                cwd=project_dir, capture_output=True, text=True,
-                encoding="utf-8", errors="replace",
-                timeout=RUN_TIMEOUT_SECONDS,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise HTTPException(
-                status_code=500,
-                detail=f"runtime timed out after {RUN_TIMEOUT_SECONDS}s",
-            ) from exc
+            result, fault_snapshot, batch_probes = run_bridge_batch(rec,
+                [str(exe), str(plan_path), str(root / "build" / "components"), "--bridge-stdio"],
+                plan, "dynamic-batch")
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
 
         outputs = sorted(
             p.relative_to(project_dir).as_posix()
@@ -1102,7 +1131,11 @@ def create_app(project_root: Path, *,
             "ignored_nodes": plan.ignored_nodes,
             "warnings": plan.warnings,
             "outputs": outputs,
-            "probes": _parse_probe_lines(result.stdout),
+            "probes": batch_probes,
+            "faults": fault_snapshot["faults"],
+            "fault_supported": fault_snapshot["fault_supported"],
+            "fault_ready": fault_snapshot["fault_ready"],
+            "endpoint_faulted": fault_snapshot["endpoint_faulted"],
         }
 
     @app.post("/api/projects/{name:project_name}/run_generated")
@@ -1166,6 +1199,10 @@ def create_app(project_root: Path, *,
             }
 
         # match the offline host's duration: blocks = ceil(wav_in frames / tick)
+        exe = build_dir / f"orpheus_generated_cli{suffix}"
+        if not exe.is_file():
+            raise HTTPException(status_code=400, detail="该目标没有PC Bridge宿主，请生成工程后由目标平台运行")
+
         # 静态调度：宿主按主步长 tick 推进（无 schedule 的旧 plan 回退 block_size）
         tick = int((plan.schedule or {}).get("tick", 0)) or plan.block_size
         blocks = 1000
@@ -1186,15 +1223,10 @@ def create_app(project_root: Path, *,
         project_dir = rec.directory
         (project_dir / "outputs").mkdir(exist_ok=True)
         try:
-            result = subprocess.run(
-                [str(exe), str(blocks)], cwd=project_dir, capture_output=True, text=True,
-                encoding="utf-8", errors="replace",
-                timeout=RUN_TIMEOUT_SECONDS,
-            )
-        except subprocess.TimeoutExpired as exc:
-            raise HTTPException(
-                status_code=500, detail=f"generated app timed out after {RUN_TIMEOUT_SECONDS}s"
-            ) from exc
+            result, fault_snapshot, batch_probes = run_bridge_batch(rec,
+                [str(exe), str(blocks), "--bridge-stdio", "--bridge-batch"], plan, "generated-batch")
+        except RuntimeError as exc:
+            raise HTTPException(status_code=500, detail=str(exc)) from exc
 
         outputs = sorted(
             p.relative_to(project_dir).as_posix()
@@ -1206,6 +1238,11 @@ def create_app(project_root: Path, *,
         )
         return {
             "mode": "generated",
+            "probes": batch_probes,
+            "faults": fault_snapshot["faults"],
+            "fault_supported": fault_snapshot["fault_supported"],
+            "fault_ready": fault_snapshot["fault_ready"],
+            "endpoint_faulted": fault_snapshot["endpoint_faulted"],
             "status": "ok" if result.returncode == 0 else "error",
             "returncode": result.returncode,
             "stdout": result.stdout,
@@ -1451,6 +1488,27 @@ def create_app(project_root: Path, *,
         if session is None:
             return {"running": False, "logs": [], "probes": {}}
         return session.snapshot()
+
+    @app.get("/api/projects/{name:project_name}/rt/faults")
+    def rt_faults(name: str) -> dict[str, Any]:
+        session = rt_sessions.get(name)
+        if session is None:
+            raise HTTPException(status_code=400, detail="当前没有运行会话")
+        try:
+            return {"faults": session.poll_faults()}
+        except (RuntimeError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/projects/{name:project_name}/rt/faults/clear")
+    def rt_clear_fault(name: str, req: RtFaultClearRequest) -> dict[str, Any]:
+        session = rt_sessions.get(name)
+        if session is None:
+            raise HTTPException(status_code=400, detail="当前没有运行会话")
+        try:
+            session.clear_fault(req.index, req.generation, req.mask)
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "queued"}
 
     @app.post("/api/projects/{name:project_name}/rt/param")
     def rt_set_param(name: str, req: RtParamRequest) -> dict[str, Any]:

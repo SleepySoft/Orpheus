@@ -153,3 +153,5 @@ export const downloadGeneratedUrl = (name) =>
 /** Extract a readable message from an axios error. */
 export const errorDetail = (e) =>
   e?.response?.data?.detail || e?.message || String(e);
+
+export const rtClearFault = (name, index, generation) => unwrap(api.post(`${projectPath(name)}/rt/faults/clear`, { index, generation }));

@@ -367,7 +367,10 @@ def test_resolve_and_map_local(session):
 def test_snapshot_shape(session):
     s, _ = session
     snap = s.snapshot()
-    assert set(snap) == {"running", "exit_code", "started_at", "logs", "probes", "bridge"}
+    assert set(snap) == {"running", "exit_code", "started_at", "logs", "probes", "bridge",
+                         "faults", "fault_ready", "fault_supported", "fault_query_error", "endpoint_faulted"}
+    assert snap["faults"] == [] and not snap["fault_ready"]
+    assert not snap["fault_supported"] and snap["fault_query_error"] is None
     assert snap["running"] is True and snap["exit_code"] is None
     assert snap["bridge"]["duplex"] == "half"
     assert snap["bridge"]["pipelined_calls"] is False

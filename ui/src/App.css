@@ -3005,3 +3005,16 @@ pre {
   color: #185a93;
 }
 .signal-inspector-label { overflow-wrap: anywhere; }
+
+/* 运行期故障只做装饰；固定高度与绝对定位避免状态变化挤动画布。 */
+.runtime-node-fault { outline: 2px solid #ee6262; outline-offset: 2px; }
+.runtime-node-fault-badge { position:absolute; right:-8px; top:-8px; z-index:10; width:18px; height:18px; border-radius:50%; background:#b72338; color:white; text-align:center; line-height:18px; font-weight:bold; }
+.runtime-fault-panel { height:112px; min-height:112px; overflow:hidden; border:1px solid #72505a; border-radius:4px; margin:6px 0; padding:6px; box-sizing:border-box; font-variant-numeric:tabular-nums; }
+.runtime-fault-summary { height:22px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.runtime-fault-list { height:72px; overflow:auto; }
+.runtime-fault-row { display:flex; align-items:center; gap:8px; min-height:36px; }
+.runtime-fault-copy { flex:1; min-width:0; }
+.runtime-fault-name, .runtime-fault-detail { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.runtime-fault-detail { font-size:11px; line-height:16px; }
+.runtime-fault-active { color:#b4233a; }
+.runtime-fault-list button { flex:none; margin-left:8px; }

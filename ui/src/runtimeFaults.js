@@ -1,0 +1,38 @@
+export const EMPTY_FAULTS = Object.freeze([]);
+export const faultHex = (flags) => `0x${(Number(flags) >>> 0).toString(16).padStart(8, '0').toUpperCase()}`;
+export function nodeFaults(faults, id, viewKey, path, includeChildren = false) {
+  const entered = viewKey === 'main' || (path[0]?.viewKey === 'main'
+    && path[path.length - 1]?.viewKey === viewKey && path.slice(1).every((step) => step.nodeId));
+  if (!entered) return [];
+  const instance = [...path.slice(1).map((step) => step.nodeId), id].join('__');
+  return (faults || []).filter((fault) => fault.flags && fault.node
+    && (fault.node === instance || (includeChildren && fault.node.startsWith(`${instance}__`))));
+}
+
+export function faultDescription(fault) {
+  const flags = Number(fault.flags || fault.last_flags) >>> 0;
+  const codes = { '-1': '参数或接口无效', '-2': '不支持的操作', '-3': '内存或容量不足', '-4': 'ABI 不匹配', '-5': '处理失败', '-6': '资源不存在' };
+  const parts = [];
+  if (flags & 0x20000000) parts.push('组件初始化失败');
+  if (flags & 0x80000000) parts.push('处理或交付失败');
+  const bits = Array.from({length:28}, (_, bit) => bit).filter((bit) => flags & (1 << bit));
+  if (bits.length) parts.push(`组件自报错误（位 ${bits.join('、')}）`);
+  if (fault.code && !(fault.code === -5 && (flags & 0x80000000))) parts.push(codes[fault.code] || `返回码 ${fault.code}`);
+  return parts.join(' · ') || '组件故障';
+}
+
+export function faultInstanceLabel(views, flatId, viewKey = 'main') {
+  if (!flatId) return '';
+  const nodes = views[viewKey]?.nodes || [];
+  const direct = nodes.find((node) => node.id === flatId);
+  if (direct) return direct.data.label || direct.id;
+  const parent = nodes.filter((node) => node.id && flatId.startsWith(`${node.id}__`))
+    .sort((a, b) => b.id.length - a.id.length).find((node) => {
+      const component = node.data.component || '';
+      return views[component] || views[`sub:${component.replace(/^sub:/, '')}`];
+    });
+  if (!parent) return flatId;
+  const component = parent.data.component;
+  const childView = views[component] ? component : `sub:${component.replace(/^sub:/, '')}`;
+  return `${parent.data.label || parent.id} / ${faultInstanceLabel(views, flatId.slice(parent.id.length + 2), childView)}`;
+}

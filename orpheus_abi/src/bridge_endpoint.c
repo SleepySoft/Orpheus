@@ -83,6 +83,66 @@ static int bridge_map_response(
         response, response_cap, response_len);
 }
 
+/* 固定记录分页；繁忙快照明确返回错误，下次轮询重试。 */
+static int bridge_fault_response(OrpheusBridgeEndpoint* e,const OrpheusMessageHeader* request,
+ const uint8_t* payload,size_t size,uint8_t* response,size_t cap,size_t* length) {
+    uint32_t args[4]={0,0,0,0},page[4],count=0,total,start,limit;
+    uint8_t out[ORPHEUS_BRIDGE_MAX_MESSAGE-sizeof(OrpheusMessageHeader)];
+    int rc=ORPHEUS_OK;
+    if(!e->backend.fault_count || !e->backend.fault_get || (size!=8 && size!=16))
+        return bridge_response(request,ORPHEUS_MSG_FLAG_ERROR,NULL,0,response,cap,length);
+    memcpy(args,payload,size);
+    if(size==16) {
+        rc=e->backend.fault_clear ? e->backend.fault_clear(e->backend.context,args[0],args[1],args[2]) : ORPHEUS_ERR_INVALID_ARG;
+        return bridge_response(request,rc?ORPHEUS_MSG_FLAG_ERROR:0,NULL,0,response,cap,length);
+    }
+    total=(uint32_t)e->backend.fault_count(e->backend.context);
+    start=args[0]>total?total:args[0];
+    limit=cap>24?(uint32_t)((cap-24)/sizeof(OrpheusFaultRecord)):0;
+    {
+        uint32_t requested=args[1]&~ORPHEUS_BRIDGE_FAULT_SPARSE;
+        uint32_t next=start;
+        if(requested && requested<limit) limit=requested;
+        while(next<total && count<limit) {
+            OrpheusFaultRecord record;
+            rc=e->backend.fault_get(e->backend.context,next,&record);
+            if(rc) break;
+            next++;
+            if((args[1]&ORPHEUS_BRIDGE_FAULT_SPARSE) && !record.count && !record.flags) continue;
+            memcpy(out+16+count*sizeof(record),&record,sizeof(record));
+            count++;
+        }
+        if(rc || (next<total && !limit))
+            return bridge_response(request,ORPHEUS_MSG_FLAG_ERROR,NULL,0,response,cap,length);
+        page[0]=start;page[1]=total;page[2]=count;page[3]=next;memcpy(out,page,16);
+    }
+    return bridge_response(request,0,out,16+count*sizeof(OrpheusFaultRecord),response,cap,length);
+}
+
+static int bridge_fault_names(OrpheusBridgeEndpoint* e,const OrpheusMessageHeader* request,
+ const uint8_t* payload,size_t size,uint8_t* response,size_t cap,size_t* length) {
+    uint32_t args[2], page[4],start,total,count=0;
+    size_t used=16;
+    uint8_t out[ORPHEUS_BRIDGE_MAX_MESSAGE-8];
+    if(size!=8 || !e->backend.fault_name || !e->backend.fault_count)
+        return bridge_response(request,ORPHEUS_MSG_FLAG_ERROR,NULL,0,response,cap,length);
+    memcpy(args,payload,8);total=(uint32_t)e->backend.fault_count(e->backend.context);
+    start=args[0]>total?total:args[0];
+    while(start+count<total && (!args[1] || count<args[1])) {
+        const char* name=e->backend.fault_name(e->backend.context,start+count);
+        uint32_t item[2];size_t n,padded;
+        if(!name) return bridge_response(request,ORPHEUS_MSG_FLAG_ERROR,NULL,0,response,cap,length);
+        n=strlen(name);padded=(n+3)&~(size_t)3;
+        if(used+8+padded+8>cap) break;
+        item[0]=start+count;item[1]=(uint32_t)n;
+        memcpy(out+used,item,8);memset(out+used+8,0,padded);memcpy(out+used+8,name,n);
+        used+=8+padded;count++;
+    }
+    if(start<total && !count) return bridge_response(request,ORPHEUS_MSG_FLAG_ERROR,NULL,0,response,cap,length);
+    page[0]=start;page[1]=total;page[2]=count;page[3]=0;memcpy(out,page,16);
+    return bridge_response(request,0,out,used,response,cap,length);
+}
+
 void orpheus_bridge_endpoint_init(
     OrpheusBridgeEndpoint* endpoint,
     const OrpheusBridgeBackend* backend,
@@ -100,6 +160,7 @@ void orpheus_bridge_endpoint_init(
         endpoint->hello.max_message = ORPHEUS_BRIDGE_MAX_MESSAGE;
     }
     endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_HALF_DUPLEX;
+    if(endpoint->backend.fault_count && endpoint->backend.fault_get && endpoint->backend.fault_name) endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_FAULTS;
     if (endpoint->backend.map_count != NULL && endpoint->backend.map_get != NULL) {
         endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_MAP;
         endpoint->identity.id_count = (uint32_t)endpoint->backend.map_count(
@@ -189,6 +250,17 @@ int orpheus_bridge_endpoint_process(
         case ORPHEUS_BRIDGE_ROUTE_STATS:
             result = bridge_response(&request, 0u, &endpoint->stats,
                 sizeof(endpoint->stats), response, response_cap, response_len);
+            break;
+        case ORPHEUS_BRIDGE_ROUTE_EXECUTION: {
+            uint32_t state=endpoint->backend.execution_state ? endpoint->backend.execution_state(endpoint->backend.context) : 0;
+            result=bridge_response(&request,0,&state,sizeof(state),response,response_cap,response_len);
+            break;
+        }
+        case ORPHEUS_BRIDGE_ROUTE_FAULT_NAMES:
+            result=bridge_fault_names(endpoint,&request,payload,payload_len,response,response_cap,response_len);
+            break;
+        case ORPHEUS_BRIDGE_ROUTE_FAULTS:
+            result=bridge_fault_response(endpoint,&request,payload,payload_len,response,response_cap,response_len);
             break;
         case ORPHEUS_BRIDGE_ROUTE_MAP:
             result = bridge_map_response(endpoint, &request, payload, payload_len,

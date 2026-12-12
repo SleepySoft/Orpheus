@@ -1,3 +1,5 @@
+import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS } from './runtimeFaults';
+import RuntimeFaultPanel from './RuntimeFaultPanel';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
   Background,
@@ -552,7 +554,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             })
             .catch(() => {});
         }
-        setRt({ running: s.running, logs: s.logs || [], probes: s.probes || {} });
+        setRt({ running: s.running, logs: s.logs || [], probes: s.probes || {}, faults: s.faults || [], faultSupported: s.fault_supported, faultReady: s.fault_ready, endpointFaulted: s.endpoint_faulted, faultError: s.fault_query_error });
         if (Object.keys(s.probes || {}).length > 0) {
           setViews((prev) => {
             const next = {};
@@ -1910,6 +1912,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       }
       setStatus(r.status === 'ok' ? `运行成功${ignoredSuffix}` : `运行失败 (exit ${r.returncode})`);
       setOutputs(r.outputs || []);
+      if (r.faults) setRt({ running: false, logs: [], probes: {}, faults: r.faults,
+        faultSupported: r.fault_supported, faultReady: r.fault_ready, endpointFaulted: r.endpoint_faulted });
       // inject probe readback values into node bodies (e.g. level meters)
       if (r.probes?.length) {
         const byNode = {};
@@ -1971,6 +1975,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           : `编译后运行失败 (exit ${r.returncode})`
       );
       setOutputs(r.outputs || []);
+      if (r.faults) setRt({ running: false, logs: [], probes: {}, faults: r.faults,
+        faultSupported: r.fault_supported, faultReady: r.fault_ready, endpointFaulted: r.endpoint_faulted });
       setLog({
         title: '编译后运行输出',
         lines: [
@@ -2183,6 +2189,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const viewMemberships = useMemo(() => driveMembershipsForViews(views, flowMode),
     [views, flowMode]);
   const memberships = viewMemberships[activeView] || {};
+  const activeRuntimeFaults = useMemo(() => {
+    const active = rt.running ? (rt.faults || []).filter((fault) => fault.flags) : [];
+    return active.length ? active : EMPTY_FAULTS;
+  }, [rt.running, rt.faults]);
   const displayNodes = useMemo(() => {
     const focusedExport = highlightedExport && activeSub && highlightedExport.subId === activeSub.id
       ? (highlightedExport.kind === 'audio' ? activeSub.ports : activeSub.public_parameters || [])
@@ -2208,6 +2218,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         data: {
           ...node.data,
           editorReadOnly: !canEdit,
+          runtimeFaults: nodeFaults(activeRuntimeFaults, node.id, activeView, viewPath,
+            catalogById[node.data.component]?.package_type === 'composite' || node.data.packageType === 'composite' || node.data.component?.startsWith('sub:')),
           componentName: catalogById[node.data.component]?.name,
           componentOrigin: componentTone(catalogById[node.data.component], catalogById),
           componentDescription: catalogById[node.data.component]?.description,
@@ -2225,7 +2237,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;
     });
-  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById]);
+  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath]);
 
   const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
     ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
@@ -2350,7 +2362,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         canvas={{ selectedCount: selectedIds.length, nodeCount: view.nodes.length,
           hasAlters: selectedIds.some((id) => (view.nodes.find((node) => node.id === id)?.data.alters || []).length > 0),
           ready: nodesInitialized && !loading, arranging, flowMode, driveDisplay, showControlLinks }}
-        execution={{ running: rt.running, buildingComponents, target: rtTarget, ports: serialPorts,
+        execution={{ running: rt.running, faulted: rt.endpointFaulted, buildingComponents, target: rtTarget, ports: serialPorts,
           baud: serialBaud, pace: paceRun, debugMode: !!doc?.debug_mode }}
         hasLesson={!!doc?.lesson} status={status}
         resolving={!!(current && interfaceDocument && !portInterfaces)} diagnostics={portInterfaces?.diagnostics || []}
@@ -2638,7 +2650,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
         initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
         onClose={() => setNodeReading(null)} />}
-      {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running) && (
+      {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || rt.faults?.some((f) => f.flags || f.count)) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div
             className="bottombar-header"
@@ -2656,9 +2668,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </div>
           {!logCollapsed && (
             <div className="bottombar-body" style={{ height: logHeight }}>
-              {(rt.running || rt.logs.length > 0) && (
+              {(rt.running || rt.logs.length > 0 || rt.faults?.some((f) => f.flags || f.count)) && (
                 <div className="log">
                   <strong>实时日志</strong>
+                  <RuntimeFaultPanel labelFor={(fault) => faultInstanceLabel(views, fault.node)} connected={rt.running} startFailed={rt.endpointFaulted} supported={rt.faultSupported} ready={rt.faultReady} error={rt.faultError} faults={rt.faults}
+                    onClear={canEdit && !rt.endpointFaulted ? (fault) => api.rtClearFault(current, fault.index, fault.generation)
+                      .then(() => setStatus('已请求清除错误，下次处理时按版本校验；历史记录保留'))
+                      .catch((error) => setStatus(`清除请求失败：${error.message}`)) : undefined} />
                   {(() => {
                     const rb = rt.probes && rt.probes["__host__"] && rt.probes["__host__"].rb;
                     if (!rb) return null;
