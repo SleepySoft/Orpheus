@@ -47,6 +47,7 @@
 ### 处理调用 Wrapper 与调用统计树（设计记录，暂不实现）
 
 2026-11-10：[讨论细化与案例推演](reference/process-wrapper-design.md) 已记录。
+2026-12-12：[组件错误地图与统一上报契约](reference/component-fault-map-design.md)补充预分配实例状态、组件主动报告、wrapper 根因归属和 Bridge 快照设计，尚未实现；不以异常捕获或隐式补跑替代错误协议。
 范围是 Task 驱动链上的全部组件 `process`，不包括生命周期、参数或通信接口；
 Task 建立共享上下文，Runtime 和生成 C 复用统一处理边界，不改变组件自主续调。
 
