@@ -1,0 +1,82 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: 左
+    params:
+      elements: 3
+      values: 1,2,3
+    position:
+      x: 370
+      y: 120
+  - id: data1
+    component: orpheus.builtin.bulk_constant
+    label: 右
+    params:
+      elements: 3
+      values: 10,20,30
+    position:
+      x: 660
+      y: 120
+  - id: join
+    component: orpheus.builtin.bulk_interleave
+    label: 先备齐两路再显式调用
+    params:
+      channels: 2
+      elements: 3
+    position:
+      x: 950
+      y: 120
+  - id: split
+    component: orpheus.builtin.bulk_deinterleave
+    label: 拆回左、右数组
+    params:
+      channels: 2
+      elements: 3
+    position:
+      x: 1240
+      y: 120
+  - id: observe
+    component: example.s07.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 3
+      channels: 1
+    position:
+      x: 1530
+      y: 120
+  connections:
+  - from: data0:out
+    to: join:in0
+    propagate_drive: false
+  - from: data1:out
+    to: join:in1
+    propagate_drive: false
+  - from: join:out
+    to: split:in
+  - from: split:out1
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: data1:tick
+- from: clock:out
+  to: join:tick
+metadata:
+  name: 数组交错拆合与调用次数
+  description: 数组交错拆合与调用次数。
+imports:
+- components/inspect/component.yaml

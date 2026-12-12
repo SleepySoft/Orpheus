@@ -10,8 +10,8 @@
 ID 前缀不再意味着全局安装，使用者必须显式导入 manifest。
 `shared-components.yaml` 给此归档中的历史工程提供导出表。
 
-耳机播放示例已改为 `examples/headphone_music_player/project.yaml` 目录工程，
-携带自己的平衡组件依赖，可独立导入或复制。
+旧耳机示例及其专用依赖保存在 `examples/recycled/legacy-2026-12/headphone_music_player/`。
+推荐使用新的 `examples/01_music_player/project.yaml`，其播放、音调与平衡均由公用组件组合。
 
 ## 运行归档回归
 

@@ -61,7 +61,7 @@ python scripts\generate_component.py components\orpheus\builtin\loudness_normali
 
 ## 拆解学习
 
-保留本组件用于紧凑生产链，同时提供 `examples/video_loudness_voice_decomposed.yaml`：
+保留本组件用于紧凑生产链，同时提供 `examples/03_program_leveler/recipe_decomposed.yaml`：
 
 ```text
 probe_rms -> loudness_gain_control -> gain
@@ -71,9 +71,9 @@ probe_rms -> loudness_gain_control -> gain
 
 - `probe_rms`：块 RMS 测量；
 - `loudness_gain_control`：能量平滑、线性转 dB、静音门、目标误差、增益限幅、快压慢抬；
-- `gain(smoothing_ms=0)`：把控制器输出的 dB 增益施加到样本。
+- `gain`（平滑按配方配置）：把控制器输出的 dB 增益施加到样本。
 
-分解版经两条控制链多出两块固定响应延迟，但稳态计算与本组件一致。完整推导见 `examples/video_loudness_voice_decomposed.notes.md`。
+新分解版使用 task_sequence 的 before_call 控制交付，不能沿用旧 dataflow 的固定两块延迟结论；检测与应用平滑仍需分别比较。操作见 `examples/03_program_leveler/README.md`。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

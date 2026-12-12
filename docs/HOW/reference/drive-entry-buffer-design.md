@@ -160,10 +160,10 @@ Runtime 与生成代码使用同一份派生调用图，组件仍通过续接接
 
 | 示例 | 用途 |
 |---|---|
-| [音频驱动源预览](../../../examples/drive_source_preview.yaml) | 无需外部 PCM，信号源直接运行并写 WAV，另分支每 4 拍执行无音频控制链 |
-| [纯驱动源](../../../examples/trigger_source_demo.yaml) | 紫色纯触发标记，分别驱动每拍与每 4 拍的控制分支 |
-| [宿主 Buffer 音频驱动源](../../../examples/buffer_source_demo.yaml) | 查看 Buffer＋触发入口；需宿主交付 PCM，不能当作已经接通声卡的工程 |
-| [双驱动域与异步 Buffer](../../../examples/trigger_async_buffer_demo.yaml) | 生产侧 32 帧、消费侧 48 帧；数据跨域但驱动不跨域，各 Task 单独推进 |
+| [音频驱动源与观察](../../../examples/06_measurement_workbench/recipe_sine.yaml) | 无需外部 PCM，正弦源直接驱动波形、频谱与文件输出 |
+| [纯驱动源](../../../examples/09_control_envelope/recipe_relay.yaml) | 100 Hz 纯触发源、数组控制交付与显式二分频，音频不是前提 |
+| [宿主 Buffer 音频驱动源](../../../examples/11_host_multitask/recipe_buffer_source.yaml) | 查看 Buffer＋触发入口；需宿主交付 PCM，不能当作已经接通声卡的工程 |
+| [双驱动域与异步 Buffer](../../../examples/11_host_multitask/project.yaml) | 生产/消费侧各 32 帧；数据跨域但驱动不跨域，附可执行的双 Task 宿主 |
 
 实施边界：
 

@@ -306,6 +306,8 @@ add_executable(task_flow_runner task_flow_runner.cpp)
 target_link_libraries(task_flow_runner PRIVATE orpheus_runtime_lib)
 add_executable(host_audio_runner host_audio_runner.cpp)
 target_link_libraries(host_audio_runner PRIVATE orpheus_runtime_lib)
+add_executable(example_series_runner example_series_runner.cpp)
+target_link_libraries(example_series_runner PRIVATE orpheus_runtime_lib)
 add_executable(host_audio_smoke host_audio_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/host_audio/generated/component_shell.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/host_audio/user/algorithm.c)

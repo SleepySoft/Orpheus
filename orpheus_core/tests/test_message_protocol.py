@@ -70,7 +70,7 @@ def _cleanup_projects():
 
 def _plan_of(client, name: str, double_bank: str = "auto") -> tuple[Path, dict]:
     resp = client.post(
-        "/api/projects", json={"name": name, "from_example": "dsp_model_reference"}
+        "/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/dsp_model_reference"}
     )
     assert resp.status_code == 201, resp.text
     if double_bank != "auto":

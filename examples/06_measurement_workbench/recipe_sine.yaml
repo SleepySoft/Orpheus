@@ -1,0 +1,52 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.signal_gen
+    label: 1 kHz、幅值 0.2
+    params:
+      channels: 2
+      frequency: 1000.0
+      amplitude: 0.2
+    position:
+      x: 80
+      y: 120
+  - id: scope
+    component: orpheus.builtin.probe_waveform
+    label: 周期约 48 帧
+    params:
+      channels: 2
+    position:
+      x: 370
+      y: 120
+  - id: spectrum
+    component: orpheus.builtin.probe_spectrum
+    label: 检查主峰与泄漏
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/sine.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: scope:in
+  - from: scope:out
+    to: spectrum:in
+  - from: spectrum:out
+    to: output:in
+metadata:
+  name: 正弦的波形与频谱
+  description: 48 kHz 下周期约 48 帧，峰值约 0.2、RMS 约 0.1414；改变窗长比较频谱分辨率。

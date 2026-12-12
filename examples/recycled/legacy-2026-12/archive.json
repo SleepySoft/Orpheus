@@ -1,0 +1,270 @@
+{
+  "source_commit": "b9f43823fa613c82298618a8b058f0d3e31d5fef",
+  "files": [
+    {
+      "original": "examples/adsp21593_sport_gain.yaml",
+      "archived": "examples/recycled/legacy-2026-12/adsp21593_sport_gain.yaml",
+      "sha256": "aff7d1ca1cff78d1a25a79b1e1483ffec3dc28fa28937d0f9d4ff9e82f18fb8f"
+    },
+    {
+      "original": "examples/anc_fxlms_decomposed.yaml",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_decomposed.yaml",
+      "sha256": "889974bbae4e1ff17f0cf043c93eeca27d390d9326ad17c5cc274d66b4f9dbc3"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/README.md",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/README.md",
+      "sha256": "05c05901da08f478dc9eb685fe5fd10414de6cb496cc0378be2b1434d8402936"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/CMakeLists.txt",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/CMakeLists.txt",
+      "sha256": "b885e6ed015ce003e361bb1e71183d13c03a4538f701131868b41fcd2de3547f"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/README.md",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/README.md",
+      "sha256": "dbe9e30a3774be1b5595a138ddfead4532b0dfe14ef3a8a835928ae2a99bdb0b"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/component.yaml",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/component.yaml",
+      "sha256": "533a0eb791562869e533e8ed4d57fa19fea7d3e00f73843de0b37a5a2b66b594"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/generated/component_api.h",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/generated/component_api.h",
+      "sha256": "246ec0a4460be1d778b30619b1f75a204022060c725d9b4fdb4ef31c092d0a40"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/generated/component_codegen.json",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/generated/component_codegen.json",
+      "sha256": "5ad464ace419ac26336473a2e465a04e6d5e582e453a11760024b0bd938c39d4"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/generated/component_shell.c",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/generated/component_shell.c",
+      "sha256": "9a972a5b881dda90c751b1510204c56a215897c9600788e75d7e18ea710b014a"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/generated/component_sources.cmake",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/generated/component_sources.cmake",
+      "sha256": "396ececfdef8638d495b23e7a4ddd1a2bf6c1bc245fc6e9ddce4dc511e1a6871"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/generated/component_state.h",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/generated/component_state.h",
+      "sha256": "c3a2f23125d13cfefcadc870c433bcef394932f5b9fbf7034c14b072a6a0a1da"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/user/algorithm.c",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/user/algorithm.c",
+      "sha256": "187e40e9301b98223ebb1b26322c695cebc486ff0961b888388ab1273c1a6ce2"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/components/anc_fxlms/user/algorithm.h",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/components/anc_fxlms/user/algorithm.h",
+      "sha256": "a922f5553ae01e941c447f4c08a8a28eb645b853060dfc2fd0e874163192be43"
+    },
+    {
+      "original": "examples/anc_fxlms_teaching/project.yaml",
+      "archived": "examples/recycled/legacy-2026-12/anc_fxlms_teaching/project.yaml",
+      "sha256": "399e71af5d64c904455d2caf3e097c5cc5cc06f3111c73dedb718a1de9f41abc"
+    },
+    {
+      "original": "examples/buffer_source_demo.yaml",
+      "archived": "examples/recycled/legacy-2026-12/buffer_source_demo.yaml",
+      "sha256": "5802873e5b429e375c4a7ca753c3e6fc670b8a23fbc6310fccf6e4cab544c0fb"
+    },
+    {
+      "original": "examples/control_link_demo.yaml",
+      "archived": "examples/recycled/legacy-2026-12/control_link_demo.yaml",
+      "sha256": "fafd5a201e56ba2bf10e1504f149b3084e2dcd2145f9ebe0b73cf2e049ae5329"
+    },
+    {
+      "original": "examples/device_gain_biquad.yaml",
+      "archived": "examples/recycled/legacy-2026-12/device_gain_biquad.yaml",
+      "sha256": "919734ace2406097c9cff26afe38e1e25cd63bb3f7ea15c983303be7ec3312df"
+    },
+    {
+      "original": "examples/drive_source_preview.yaml",
+      "archived": "examples/recycled/legacy-2026-12/drive_source_preview.yaml",
+      "sha256": "37e7c5ae39792682d852140493026e40101b28666ab7a1f6a539116b6c666fdf"
+    },
+    {
+      "original": "examples/dsp_model_reference.yaml",
+      "archived": "examples/recycled/legacy-2026-12/dsp_model_reference.yaml",
+      "sha256": "6e18311857e45cfa3e5cd2da53f254c6d087134d928213ddfafd7fdda0aa03e7"
+    },
+    {
+      "original": "examples/embed_chain.yaml",
+      "archived": "examples/recycled/legacy-2026-12/embed_chain.yaml",
+      "sha256": "d3dad2f9f69ff2ad25c73cbed8b4da6d8d1a7acd4c38479c120d3ad0bc6f995d"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/CMakeLists.txt",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/CMakeLists.txt",
+      "sha256": "d14483f517ce4db33aa2a73de9d239ae99bbd486063c55c5d062060c3c958c63"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/README.md",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/README.md",
+      "sha256": "bb2ed7387b0016eb32d9ce015705bb88bf6c3c1659def66ec0d748d104f1b97b"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/component.yaml",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/component.yaml",
+      "sha256": "73943ebd1124d15f5776136e835b3e2596950d930f7c79d8b037e0ce6b67d8b9"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/generated/component_api.h",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/generated/component_api.h",
+      "sha256": "27fa1ee0a9c64aaae8a0fb9c75bc12a52357a04cf630952dc0a71fbaed61e178"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/generated/component_codegen.json",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/generated/component_codegen.json",
+      "sha256": "de969e0346d478786cec259ea2a74dec874f568d662c3bc958460179f4bfdc47"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/generated/component_shell.c",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/generated/component_shell.c",
+      "sha256": "f02e9d08dcd7f63a94bae6a8f78eb7b863a1ce4afaabff4ae54e27cfdf951279"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/generated/component_sources.cmake",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/generated/component_sources.cmake",
+      "sha256": "396ececfdef8638d495b23e7a4ddd1a2bf6c1bc245fc6e9ddce4dc511e1a6871"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/generated/component_state.h",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/generated/component_state.h",
+      "sha256": "f3526ae979e9b318e6dd4316525a365a45e8725099f15b665db45625433d9c6e"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/user/algorithm.c",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/user/algorithm.c",
+      "sha256": "18a4b60ad51e873038441a40aa77aefba62e1c9d554160296f4e99878cf984fc"
+    },
+    {
+      "original": "examples/headphone_music_player/components/sleeping_beauty/user/algorithm.h",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/components/sleeping_beauty/user/algorithm.h",
+      "sha256": "ca5ad1b94941c162f46fa4acae02da3959d859afa1622a33acd131e5301d31ca"
+    },
+    {
+      "original": "examples/headphone_music_player/project.yaml",
+      "archived": "examples/recycled/legacy-2026-12/headphone_music_player/project.yaml",
+      "sha256": "604f5cd867091adb0572bfa167c8fba49842ddf7801b6cadb53f9016ebe26a58"
+    },
+    {
+      "original": "examples/interface_delivery_demo.yaml",
+      "archived": "examples/recycled/legacy-2026-12/interface_delivery_demo.yaml",
+      "sha256": "40f6817077cda72680a5c7835ab67e7de85d1a1c1614db0d11d6a7eae549cd57"
+    },
+    {
+      "original": "examples/mux_ab_compare.yaml",
+      "archived": "examples/recycled/legacy-2026-12/mux_ab_compare.yaml",
+      "sha256": "d825237bfa596668f39d64a6ef2a8a2a1896b84b20cb699c59b12a2a2ba5fae9"
+    },
+    {
+      "original": "examples/pc_dsp_dual_target.yaml",
+      "archived": "examples/recycled/legacy-2026-12/pc_dsp_dual_target.yaml",
+      "sha256": "200850efcb9262885751cbb88b9866e594d59cc687b4633765c62fe482761a44"
+    },
+    {
+      "original": "examples/placeholder_demo.yaml",
+      "archived": "examples/recycled/legacy-2026-12/placeholder_demo.yaml",
+      "sha256": "57d0f4e603085c733f8e88298475c9cdfa5330016239ee631672c34b273a7cc6"
+    },
+    {
+      "original": "examples/probe_waveform_scope.yaml",
+      "archived": "examples/recycled/legacy-2026-12/probe_waveform_scope.yaml",
+      "sha256": "bdbb11ba09c64eb070f4e55997b1814f044fab6afa90d26e9bc01ef7842d263d"
+    },
+    {
+      "original": "examples/same_tick_mux.yaml",
+      "archived": "examples/recycled/legacy-2026-12/same_tick_mux.yaml",
+      "sha256": "8933d925d0e492a2a85338139206b0fb3b542c3c4c71fd6b3930a31b5e164b59"
+    },
+    {
+      "original": "examples/signal_probe_wav.yaml",
+      "archived": "examples/recycled/legacy-2026-12/signal_probe_wav.yaml",
+      "sha256": "75a50923630c1c0b1a5562f48adb3b00bc20f8fa8a8d2e360ad5ac5852194956"
+    },
+    {
+      "original": "examples/spectral_roundtrip.yaml",
+      "archived": "examples/recycled/legacy-2026-12/spectral_roundtrip.yaml",
+      "sha256": "193d0c3e6b88bcb662b3596cb0ac8a2a9ef6853ddfa4c22bd400e4424f04ef88"
+    },
+    {
+      "original": "examples/sweep_record_plot.yaml",
+      "archived": "examples/recycled/legacy-2026-12/sweep_record_plot.yaml",
+      "sha256": "4f3ff77ccb947d82c5c6ffc1c677f209389e3037eb86820de9ceba63e2cc8a9f"
+    },
+    {
+      "original": "examples/sweep_spectrum.yaml",
+      "archived": "examples/recycled/legacy-2026-12/sweep_spectrum.yaml",
+      "sha256": "ad99bf510b7c1fe7015cdfcefeedd5776860fe91fb7bd438d3a513c5cdf46ec3"
+    },
+    {
+      "original": "examples/task_sequence_demo.yaml",
+      "archived": "examples/recycled/legacy-2026-12/task_sequence_demo.yaml",
+      "sha256": "39fb3aa9b1a5a5567c18e4708eaa9c09ab605af8311cacfb4ab8ba2bd3ed26e8"
+    },
+    {
+      "original": "examples/trigger_async_buffer_demo.yaml",
+      "archived": "examples/recycled/legacy-2026-12/trigger_async_buffer_demo.yaml",
+      "sha256": "7c4ca4705fd4025122c6c179e4330daca86b504ae33026c7cc9392a067fedc38"
+    },
+    {
+      "original": "examples/trigger_source_demo.yaml",
+      "archived": "examples/recycled/legacy-2026-12/trigger_source_demo.yaml",
+      "sha256": "bf1a9b35d6e7f2b82bf1cff555af63af6202259822b23d249890b66e61aa5a6f"
+    },
+    {
+      "original": "examples/video_loudness_voice.yaml",
+      "archived": "examples/recycled/legacy-2026-12/video_loudness_voice.yaml",
+      "sha256": "fc50dfe41d47cad95647fa960b4458484e1fee8e5ee78072d5bd77add4180e2d"
+    },
+    {
+      "original": "examples/video_loudness_voice_decomposed.notes.md",
+      "archived": "examples/recycled/legacy-2026-12/video_loudness_voice_decomposed.notes.md",
+      "sha256": "dd63cadfa6c965a2b2898dc62bc2bd534f6cb1baf5c772ca228ed6b28492be31"
+    },
+    {
+      "original": "examples/video_loudness_voice_decomposed.yaml",
+      "archived": "examples/recycled/legacy-2026-12/video_loudness_voice_decomposed.yaml",
+      "sha256": "dc3537bcef574ca3ee99a5a1b139dfe73a8e6a2e11d53cfe4a5f03af1bb391ea"
+    },
+    {
+      "original": "examples/wav_channel_map.yaml",
+      "archived": "examples/recycled/legacy-2026-12/wav_channel_map.yaml",
+      "sha256": "8dd0bd07159cdbba588b71df642e3193ce3ab96379ba06bea722d5d65d938f24"
+    },
+    {
+      "original": "examples/wav_gain_biquad.yaml",
+      "archived": "examples/recycled/legacy-2026-12/wav_gain_biquad.yaml",
+      "sha256": "6878a2ec2b8924b258e6996afeab35a34f3a3c5b568f6007cffc54af22ffad0e"
+    },
+    {
+      "original": "examples/wav_reblock_24_to_32.yaml",
+      "archived": "examples/recycled/legacy-2026-12/wav_reblock_24_to_32.yaml",
+      "sha256": "64d41be9c0c3b929aa492716a4e4626ff694ce10d6637650d4682a64724373c1"
+    },
+    {
+      "original": "examples/wav_resample.yaml",
+      "archived": "examples/recycled/legacy-2026-12/wav_resample.yaml",
+      "sha256": "a15d7a72e5b68b40161759066f7e11348526b0582d8f6a1c8beacc4cce7953f6"
+    },
+    {
+      "original": "examples/test_input.wav",
+      "archived": "examples/recycled/legacy-2026-12/test_input.wav",
+      "sha256": "aef943fea0e556b68a03e0db54dc05926d109c349d9385dee612232d6195c494"
+    },
+    {
+      "original": "examples/test_input.mp3",
+      "archived": "examples/recycled/legacy-2026-12/test_input.mp3",
+      "sha256": "351455add58bea2ff62c28def7fc6ca285fec84d3736ff023f1bf0ef4bf6654a"
+    }
+  ]
+}

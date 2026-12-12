@@ -83,7 +83,7 @@ def test_rt_session_lifecycle(client):
 
     name = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "device_gain_biquad"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/device_gain_biquad"})
         assert resp.status_code == 201, resp.text
 
         # /run auto-dispatches device graphs to a realtime session
@@ -140,7 +140,7 @@ def test_generated_run_matches_dynamic_run(client):
     """Design principle: codegen mode and dynamic mode must produce identical audio."""
     name = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "wav_gain_biquad"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/wav_gain_biquad"})
         assert resp.status_code == 201, resp.text
         out = ROOT / "workspace" / name / "outputs" / "test_output.wav"
 
@@ -216,7 +216,7 @@ def test_generated_run_matches_dynamic_run_with_control_link(client):
     name = f"test_{uuid.uuid4().hex[:8]}"
     base = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "control_link_demo"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/control_link_demo"})
         assert resp.status_code == 201, resp.text
         out = ROOT / "workspace" / name / "outputs" / "test_output.wav"
 
@@ -237,7 +237,7 @@ def test_generated_run_matches_dynamic_run_with_control_link(client):
         assert generated_bytes == dynamic_bytes, "含控制链的生成路径与动态路径输出不一致"
 
         # 无链基线：同图去掉 control_connections，增益保持 -96dB → 输出必须不同
-        resp = client.post("/api/projects", json={"name": base, "from_example": "control_link_demo"})
+        resp = client.post("/api/projects", json={"name": base, "from_example": "recycled/legacy-2026-12/control_link_demo"})
         assert resp.status_code == 201, resp.text
         doc = client.get(f"/api/projects/{base}").json()  # GET 直接返回文档本体
         doc.pop("control_connections", None)
@@ -261,7 +261,7 @@ def test_run_returns_probe_readback(client):
     """signal_gen(0.5 sine) -> probe_rms -> wav_out: run response carries RMS value."""
     name = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "signal_probe_wav"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/signal_probe_wav"})
         assert resp.status_code == 201, resp.text
         resp = client.post(f"/api/projects/{name}/run")
         assert resp.status_code == 200, resp.text

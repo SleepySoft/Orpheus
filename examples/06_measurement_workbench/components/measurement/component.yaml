@@ -1,0 +1,52 @@
+id: example.s06.measurement
+name: 看时域、频域与扫频曲线
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in:
+    direction: input
+    type: audio
+    maps_to: wave:in
+    process: true
+  out:
+    direction: output
+    type: audio
+    maps_to: record:out
+graph:
+  nodes:
+  - id: wave
+    component: orpheus.builtin.probe_waveform
+    label: 波形
+    params:
+      channels: 2
+    position:
+      x: 80
+      y: 120
+  - id: spectrum
+    component: orpheus.builtin.probe_spectrum
+    label: 频谱
+    params:
+      channels: 2
+      window_size: 1024
+    position:
+      x: 370
+      y: 120
+  - id: record
+    component: orpheus.builtin.sweep_record
+    label: 扫频 RMS 曲线
+    params:
+      channels: 2
+      start_freq: 40.0
+      end_freq: 16000.0
+      duration_s: 4.0
+      log_scale: true
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: wave:out
+    to: spectrum:in
+  - from: spectrum:out
+    to: record:in

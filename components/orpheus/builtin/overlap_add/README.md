@@ -31,10 +31,10 @@ DISCONTINUITY不自动清空算法历史；reset清空历史并保留配置。
 非法候选保留现有配置，分配失败清理后可重试。
 输入/输出及与State/历史存储重叠明确拒绝。
 
-[频域往返示例](../../../../examples/spectral_roundtrip.yaml) 使用
-256帧长、128帧移、每次3帧及显式0.5归一化；
+[频域往返示例](../../../../examples/07_spectral_processing/recipe_roundtrip.yaml) 使用
+256帧长、128帧移、每次1帧及显式0.5归一化；
 矩形窗口往返产生128帧算法延迟，不靠修改Delivery时间戳掩盖。
-真实WAV回归验证动态/生成代码、global/Task四个入口逐字节一致，
+本系列真实WAV回归验证动态/生成代码逐字节一致；组件另有global/Task四入口回归。
 相对独立延迟预期误差不超过2个PCM16量化单位。
 
 [component.yaml](component.yaml) 为事实源，算法在 [user/algorithm.c](user/algorithm.c)：

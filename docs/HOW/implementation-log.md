@@ -2872,7 +2872,7 @@
 2. SKILL 增加模型蒸馏说明；
 3. 蒸馏文件（树形、标注滤波器类型与参数）可一键导入。
 
-### A. 复杂嵌套参考模型 `examples/dsp_model_reference.yaml`
+### A. 复杂嵌套参考模型 `examples/recycled/legacy-2026-12/dsp_model_reference.yaml`
 
 - 三层嵌套：主图 → `front`（前置处理）→ `eq_bank`；主图 → `crossover`（二分频）→ `low_band`/`high_band`；`post`（后处理）。
 - 覆盖组件面：wav_in/out、gain、mute、biquad_bank（运行期 BULK 槽）、biquad（lowpass/highpass/highshelf）、fir（`kind: bulk` 系数）、delay、deinterleave/interleave、probe_rms、probe_waveform。
@@ -2899,7 +2899,7 @@
 
 ### 验证
 
-- `pytest` 64 passed（新增 7 项）；`npm run build` 通过；`python scripts/parameter_layout.py examples/dsp_model_reference.yaml` 布局树/导出/回写全部通过。
+- `pytest` 64 passed（新增 7 项）；`npm run build` 通过；`python scripts/parameter_layout.py examples/recycled/legacy-2026-12/dsp_model_reference.yaml` 布局树/导出/回写全部通过。
 
 ## 2026-08-07（第十九次讨论：参数预设/快照——保存-应用-删除）
 
@@ -3529,3 +3529,12 @@ L1-L3（OLINK 双实现）→ L4（后端 SerialSession + UI 目标选择）→ 
 
 ### 踩坑记录
 - plan.h 新增字段后 ninja 增量编译混用新旧目标文件（结构体布局不一致）导致运行时 "vector too long"；删除 build/orpheus_runtime 对象目录全量重编恢复。改 plan.h/runtime.h 后若运行异常先清对象重编。
+
+
+## 2026-12-12 — 场景化示例系列落地
+
+将 29 个旧推荐入口原样移入 `examples/recycled/legacy-2026-12/`，新建 12 个场景系列及 54 个系列内配方。推荐图按用途组织可展开模块，补齐确定性素材、公开旋钮、滤波预设、数值观察器、README 与笔记；内置目录不新增模型专用实现。
+
+补充构建、独立导入验证、双路径软件运行、双 Task/部署模拟宿主和完整配方复制工具。66 张图可导入、双后端编译并生成 C 工程；59 个软件配方双路径实际执行，3 个宿主检查与新建/展开 UI 用例通过。旧示例精确结构测试改读归档，53 个归档文件有提交及 SHA-256 清单。
+
+定向旧回归 43 通过、7 失败；旧 UI 回归 3 失败，均用修改前测试和原入口复现。没有将这些失败隐藏为通过，也未修改研究工程。范围、独立数值预期与设备边界见 [实施验证记录](reference/example-series-validation.md)。

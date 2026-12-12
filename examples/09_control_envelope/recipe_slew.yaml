@@ -1,0 +1,60 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: 目标
+    params:
+      elements: 1
+      values: '1'
+    position:
+      x: 370
+      y: 120
+  - id: slew
+    component: orpheus.builtin.bulk_guarded_slew
+    label: 每次最多上升 0.1
+    params:
+      channels: 1
+      elements: 1
+      attack: 0.1
+      decay: -0.2
+      threshold: 0.0
+    position:
+      x: 660
+      y: 120
+  - id: observe
+    component: example.s09.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 1
+      channels: 1
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: data0:out
+    to: slew:in
+    propagate_drive: false
+  - from: slew:out
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: slew:in
+metadata:
+  name: 每次调用的方向保持限速
+  description: 每次调用的方向保持限速。
+imports:
+- components/inspect/component.yaml

@@ -1,4 +1,4 @@
-"""数据点 layout 测试：复杂嵌套模型（examples/dsp_model_reference.yaml）的
+"""数据点 layout 测试：复杂嵌套模型（examples/recycled/legacy-2026-12/dsp_model_reference.yaml）的
 树形编目、数据类型分类、导出可读性与回写往返。"""
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ def registry() -> Registry:
 
 @pytest.fixture(scope="module")
 def model(registry: Registry):
-    return ProjectLoader().load(ROOT / "examples" / "dsp_model_reference.yaml")
+    return ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "dsp_model_reference.yaml")
 
 
 def test_model_loads_and_flattens(model) -> None:

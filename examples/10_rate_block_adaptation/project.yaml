@@ -1,0 +1,49 @@
+version: 0.1.0
+metadata:
+  name: 10 · 块长与采样率适配
+  description: 24→32 帧重分块，0111 选拍，每四次写入交付三块。
+flow_mode: task_sequence
+sample_rate: 48000
+block_size: 24
+imports:
+- component: orpheus.builtin.audio_reblock
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 每拍写入 24 帧
+    params:
+      file_path: assets/markers.wav
+      channels: 2
+    position:
+      x: 100
+      y: 120
+  - id: reblock
+    component: orpheus.builtin.audio_reblock
+    label: 24 → 32 帧 · 拍型 0111
+    params:
+      channels: 2
+      input_frames: 24
+      output_frames: 32
+      capacity_frames: 48
+      pattern: '0111'
+    position:
+      x: 420
+      y: 120
+  - id: sink
+    component: orpheus.builtin.wav_out
+    label: 每个选中拍写出 32 帧
+    params:
+      file_path: outputs/reblocked.wav
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 760
+      y: 120
+  connections:
+  - from: source:out
+    to: reblock:in
+  - from: source:tick
+    to: reblock:tick
+  - from: reblock:out
+    to: sink:in

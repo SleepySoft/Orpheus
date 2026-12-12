@@ -1,0 +1,102 @@
+version: 0.1.0
+metadata:
+  name: 访问桥与平台资源声明
+  description: 访问桥默认禁用，先设置端口、协议与实际设备；无音频端口，不承担音频传输。
+target: auto
+sample_rate: 48000
+block_size: 128
+tasks:
+- id: default
+  name: Default
+  sample_rate: 48000
+  block_size: 128
+  priority: 0
+graph:
+  nodes:
+  - id: in_pc
+    component: orpheus.builtin.device_in
+    alters:
+    - in_dsp
+    params:
+      channels: 2
+    position:
+      x: 80
+      y: 120
+    label: PC 线路输入
+  - id: in_dsp
+    component: orpheus.builtin.embed_in
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 80
+      y: 320
+    label: DSP 采集边界
+  - id: gain
+    component: orpheus.builtin.gain
+    params:
+      gain_db: -6.0
+      channels: 2
+      smoothing_ms: 0.0
+    position:
+      x: 370
+      y: 120
+    label: 可调净空
+  - id: eq
+    component: orpheus.builtin.biquad_bank
+    label: 两段参数/BULK 均衡
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 部署侧输出电平
+    params:
+      channels: 2
+    position:
+      x: 950
+      y: 120
+  - id: out_pc
+    component: orpheus.builtin.device_out
+    alters:
+    - out_dsp
+    params:
+      channels: 2
+    position:
+      x: 1240
+      y: 120
+    label: PC 耳机输出
+  - id: out_dsp
+    component: orpheus.builtin.embed_out
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 1240
+      y: 320
+    label: DSP 播放边界
+  - id: access
+    component: orpheus.builtin.access_bridge
+    label: 设备参数访问（非音频）
+    params:
+      enabled: false
+      resource: uart0
+  - id: hook
+    component: orpheus.builtin.platform_hook
+    label: 待适配的板级资源
+    params:
+      hook_name: board_controls
+      interface: generic
+      note: 实现板级初始化与资源读写后才能部署
+  connections:
+  - from: in_pc:out
+    to: gain:in
+  - from: gain:out
+    to: eq:in
+  - from: eq:out
+    to: rms:in
+  - from: rms:out
+    to: out_pc:in
+flow_mode: task_sequence

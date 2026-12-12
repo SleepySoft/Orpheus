@@ -1,0 +1,60 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: 四个顺序批次
+    params:
+      elements: 4
+      values: 0,1,1,0
+    position:
+      x: 370
+      y: 120
+  - id: smooth
+    component: orpheus.builtin.dual_trapezoid_smooth
+    label: 快慢两条历史
+    params:
+      channels: 1
+      bins: 1
+      batches: 4
+      fast_alpha: 0.5
+      slow_alpha: 0.9
+    position:
+      x: 660
+      y: 120
+  - id: observe
+    component: example.s09.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 4
+      channels: 1
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: data0:out
+    to: smooth:in
+    propagate_drive: false
+  - from: smooth:fast
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: smooth:tick
+metadata:
+  name: 双梯形平滑的首批与历史
+  description: 双梯形平滑的首批与历史。
+imports:
+- components/inspect/component.yaml

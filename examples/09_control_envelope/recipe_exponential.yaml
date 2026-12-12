@@ -1,0 +1,45 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: ramp
+    component: orpheus.builtin.exponential_gain
+    label: 1→0.25，约 100 ms
+    params:
+      channels: 2
+      initial_gain: 1.0
+      target_gain: 0.25
+      ramp_coefficient: 0.9997150294356099
+      remaining_blocks: 38.0
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/exponential.wav
+      sample_rate: 48000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: ramp:in
+  - from: ramp:out
+    to: output:in
+metadata:
+  name: 显式指数斜坡请求
+  description: 38 次 ×128 帧 =4864 帧，指数乘数预先计算。

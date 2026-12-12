@@ -28,7 +28,7 @@ def test_project_components_are_absent_from_global_registry():
 
 def test_headphone_example_carries_its_private_component(tmp_path):
     destination = tmp_path / "headphone"
-    shutil.copytree(ROOT / "examples/headphone_music_player", destination)
+    shutil.copytree(ROOT / "examples/recycled/legacy-2026-12/headphone_music_player", destination)
     registry = Registry([ROOT / "components"])
     registry.scan()
     project = ProjectLoader(registry).load(destination)

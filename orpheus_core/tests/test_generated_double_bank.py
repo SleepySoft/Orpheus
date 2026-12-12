@@ -39,7 +39,7 @@ def _cleanup_projects():
 
 def _make_project(client, name: str, double_bank: str) -> Path:
     resp = client.post(
-        "/api/projects", json={"name": name, "from_example": "dsp_model_reference"}
+        "/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/dsp_model_reference"}
     )
     assert resp.status_code == 201, resp.text
     doc = client.get(f"/api/projects/{name}").json()

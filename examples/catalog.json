@@ -1,0 +1,473 @@
+{
+  "version": 1,
+  "series": [
+    {
+      "id": "01_music_player",
+      "name": "单文件可调播放器",
+      "cases": [
+        {
+          "family": "01_music_player",
+          "file": "project.yaml",
+          "title": "01 · 单文件可调播放器",
+          "mode": "device"
+        },
+        {
+          "family": "01_music_player",
+          "file": "recipe_offline.yaml",
+          "title": "播放器的文件验证",
+          "mode": "offline"
+        },
+        {
+          "family": "01_music_player",
+          "file": "recipe_decoder.yaml",
+          "title": "解码源替换",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "02_system_equalizer",
+      "name": "系统音频调音台",
+      "cases": [
+        {
+          "family": "02_system_equalizer",
+          "file": "project.yaml",
+          "title": "02 · 系统音频调音台",
+          "mode": "device"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_offline.yaml",
+          "title": "同一 EQ 的文件验证",
+          "mode": "offline"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_biquad.yaml",
+          "title": "单段高通：去除超低频",
+          "mode": "offline"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_biquad_bank.yaml",
+          "title": "固定双段：整组系数槽",
+          "mode": "offline"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_fir.yaml",
+          "title": "五点移动平均：观察高频衰减和两帧延迟",
+          "mode": "offline"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_fir_bank.yaml",
+          "title": "共享短 FIR 系数库",
+          "mode": "offline"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_iir.yaml",
+          "title": "一阶低通的直接型对照",
+          "mode": "offline"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_fir_banks.yaml",
+          "title": "逐通道选择 FIR 系数集",
+          "mode": "offline"
+        },
+        {
+          "family": "02_system_equalizer",
+          "file": "recipe_iir_channels.yaml",
+          "title": "逐通道 SOS 与异构级数",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "03_program_leveler",
+      "name": "节目音量均衡",
+      "cases": [
+        {
+          "family": "03_program_leveler",
+          "file": "project.yaml",
+          "title": "03 · 节目音量均衡",
+          "mode": "offline"
+        },
+        {
+          "family": "03_program_leveler",
+          "file": "recipe_detector.yaml",
+          "title": "峰值与平滑 RMS 对照",
+          "mode": "offline"
+        },
+        {
+          "family": "03_program_leveler",
+          "file": "recipe_decomposed.yaml",
+          "title": "展开控制链与调用时机",
+          "mode": "offline"
+        },
+        {
+          "family": "03_program_leveler",
+          "file": "recipe_mapping.yaml",
+          "title": "参数表的目标映射",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "04_speaker_management",
+      "name": "多声道与音箱管理",
+      "cases": [
+        {
+          "family": "04_speaker_management",
+          "file": "project.yaml",
+          "title": "04 · 多声道与音箱管理",
+          "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_routing.yaml",
+          "title": "索引复制与矩阵混音的区别",
+          "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_width.yaml",
+          "title": "双声道 M/S 宽度",
+          "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_pool.yaml",
+          "title": "共享延迟池的存储约束",
+          "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_split_join.yaml",
+          "title": "拆合声道的显式顺序",
+          "mode": "offline"
+        },
+        {
+          "family": "04_speaker_management",
+          "file": "recipe_selector.yaml",
+          "title": "双源逻辑通道选择",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "05_effects_workbench",
+      "name": "效果试听台",
+      "cases": [
+        {
+          "family": "05_effects_workbench",
+          "file": "project.yaml",
+          "title": "05 · 效果试听台",
+          "mode": "offline"
+        },
+        {
+          "family": "05_effects_workbench",
+          "file": "recipe_saturation.yaml",
+          "title": "硬软削波对照",
+          "mode": "offline"
+        },
+        {
+          "family": "05_effects_workbench",
+          "file": "recipe_soft_clipper.yaml",
+          "title": "drive 的谐波代价",
+          "mode": "offline"
+        },
+        {
+          "family": "05_effects_workbench",
+          "file": "recipe_noise_slew.yaml",
+          "title": "限制变化斜率的代价",
+          "mode": "offline"
+        },
+        {
+          "family": "05_effects_workbench",
+          "file": "recipe_switch.yaml",
+          "title": "平滑开关不是连续音量",
+          "mode": "offline"
+        },
+        {
+          "family": "05_effects_workbench",
+          "file": "recipe_linear_gain.yaml",
+          "title": "线性 0.5 与约 -6 dB",
+          "mode": "offline"
+        },
+        {
+          "family": "05_effects_workbench",
+          "file": "recipe_mix.yaml",
+          "title": "加权混音与触发次数",
+          "mode": "offline"
+        },
+        {
+          "family": "05_effects_workbench",
+          "file": "recipe_arrival.yaml",
+          "title": "普通选择器的逐到达语义",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "06_measurement_workbench",
+      "name": "信号与测量工作台",
+      "cases": [
+        {
+          "family": "06_measurement_workbench",
+          "file": "project.yaml",
+          "title": "06 · 信号与测量工作台",
+          "mode": "observation"
+        },
+        {
+          "family": "06_measurement_workbench",
+          "file": "recipe_sine.yaml",
+          "title": "正弦的波形与频谱",
+          "mode": "offline"
+        },
+        {
+          "family": "06_measurement_workbench",
+          "file": "recipe_noise.yaml",
+          "title": "宽带与通道相干性",
+          "mode": "offline"
+        },
+        {
+          "family": "06_measurement_workbench",
+          "file": "recipe_energy.yaml",
+          "title": "幅值、平方与帧能量",
+          "mode": "observation"
+        },
+        {
+          "family": "06_measurement_workbench",
+          "file": "recipe_residual.yaml",
+          "title": "双端相干残差",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "07_spectral_processing",
+      "name": "可展开频域处理",
+      "cases": [
+        {
+          "family": "07_spectral_processing",
+          "file": "project.yaml",
+          "title": "07 · 可展开频域处理",
+          "mode": "offline"
+        },
+        {
+          "family": "07_spectral_processing",
+          "file": "recipe_roundtrip.yaml",
+          "title": "单位权重与群延迟基线",
+          "mode": "offline"
+        },
+        {
+          "family": "07_spectral_processing",
+          "file": "recipe_band_energy.yaml",
+          "title": "复功率、频带和 dB",
+          "mode": "observation"
+        },
+        {
+          "family": "07_spectral_processing",
+          "file": "recipe_weights.yaml",
+          "title": "数组权重、缩放与互补",
+          "mode": "observation"
+        },
+        {
+          "family": "07_spectral_processing",
+          "file": "recipe_history.yaml",
+          "title": "EMA 与整批历史",
+          "mode": "observation"
+        },
+        {
+          "family": "07_spectral_processing",
+          "file": "recipe_array_layout.yaml",
+          "title": "数组交错拆合与调用次数",
+          "mode": "observation"
+        }
+      ]
+    },
+    {
+      "id": "08_adaptive_filter_lab",
+      "name": "自适应滤波实验室",
+      "cases": [
+        {
+          "family": "08_adaptive_filter_lab",
+          "file": "project.yaml",
+          "title": "08 · 自适应滤波实验室",
+          "mode": "offline"
+        },
+        {
+          "family": "08_adaptive_filter_lab",
+          "file": "recipe_cancel.yaml",
+          "title": "已知路径的符号对照",
+          "mode": "offline"
+        },
+        {
+          "family": "08_adaptive_filter_lab",
+          "file": "recipe_adaptive.yaml",
+          "title": "目标 d 与滤波参考的区别",
+          "mode": "offline"
+        },
+        {
+          "family": "08_adaptive_filter_lab",
+          "file": "recipe_nlms_frozen.yaml",
+          "title": "外部误差 NLMS 的冻结边界",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "09_control_envelope",
+      "name": "控制与包络工作台",
+      "cases": [
+        {
+          "family": "09_control_envelope",
+          "file": "project.yaml",
+          "title": "09 · 控制与包络工作台",
+          "mode": "offline"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_relay.yaml",
+          "title": "数组控制交付与二分频",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_formula.yaml",
+          "title": "标量公式与侧输入",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_lookup.yaml",
+          "title": "数据表与越界行为",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_slew.yaml",
+          "title": "每次调用的方向保持限速",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_trapezoid.yaml",
+          "title": "双梯形平滑的首批与历史",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_ratio.yaml",
+          "title": "先平滑再求比",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_delta.yaml",
+          "title": "正向增量与批次保持",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_snapshot.yaml",
+          "title": "同次音频快照",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_sample.yaml",
+          "title": "指定帧取样不是 RMS",
+          "mode": "observation"
+        },
+        {
+          "family": "09_control_envelope",
+          "file": "recipe_exponential.yaml",
+          "title": "显式指数斜坡请求",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "10_rate_block_adaptation",
+      "name": "块长与采样率适配",
+      "cases": [
+        {
+          "family": "10_rate_block_adaptation",
+          "file": "project.yaml",
+          "title": "10 · 块长与采样率适配",
+          "mode": "offline"
+        },
+        {
+          "family": "10_rate_block_adaptation",
+          "file": "recipe_resample.yaml",
+          "title": "多相 FIR 的 48→16 kHz",
+          "mode": "offline"
+        },
+        {
+          "family": "10_rate_block_adaptation",
+          "file": "recipe_integer.yaml",
+          "title": "整数平均与独立读取",
+          "mode": "offline"
+        },
+        {
+          "family": "10_rate_block_adaptation",
+          "file": "recipe_lcm.yaml",
+          "title": "旧调度路径的 LCM 合流",
+          "mode": "offline"
+        }
+      ]
+    },
+    {
+      "id": "11_host_multitask",
+      "name": "宿主与双任务管线",
+      "cases": [
+        {
+          "family": "11_host_multitask",
+          "file": "project.yaml",
+          "title": "11 · 宿主与双任务管线",
+          "mode": "host"
+        },
+        {
+          "family": "11_host_multitask",
+          "file": "recipe_buffer_source.yaml",
+          "title": "源组件与纯 Buffer 的区别",
+          "mode": "host"
+        }
+      ]
+    },
+    {
+      "id": "12_platform_deployment",
+      "name": "同图部署与设备调音",
+      "cases": [
+        {
+          "family": "12_platform_deployment",
+          "file": "project.yaml",
+          "title": "12 · 同图部署与设备调音",
+          "mode": "platform"
+        },
+        {
+          "family": "12_platform_deployment",
+          "file": "recipe_sport.yaml",
+          "title": "SPORT TDM 硬件扩展",
+          "mode": "hardware"
+        },
+        {
+          "family": "12_platform_deployment",
+          "file": "recipe_placeholder.yaml",
+          "title": "保留接口后逐块替换实现",
+          "mode": "observation"
+        },
+        {
+          "family": "12_platform_deployment",
+          "file": "recipe_access.yaml",
+          "title": "访问桥与平台资源声明",
+          "mode": "platform"
+        }
+      ]
+    }
+  ]
+}

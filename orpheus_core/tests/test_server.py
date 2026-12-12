@@ -175,7 +175,7 @@ def test_duplicate_project_rejected(client, project):
 def test_import_example_and_compile(client):
     name = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "wav_gain_biquad"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/wav_gain_biquad"})
         assert resp.status_code == 201, resp.text
         doc = resp.json()["document"]
         assert len(doc["graph"]["nodes"]) == 4
@@ -205,7 +205,7 @@ def test_import_example_and_compile(client):
 def test_delete_running_project_stops_bridge_process(client):
     name = f"test_{uuid.uuid4().hex[:8]}"
     response = client.post(
-        "/api/projects", json={"name": name, "from_example": "sweep_record_plot"}
+        "/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/sweep_record_plot"}
     )
     assert response.status_code == 201, response.text
     response = client.post(f"/api/projects/{name}/run?pace=1")
@@ -276,7 +276,7 @@ def test_compile_returns_control_links(client):
     """合法控制连接：compile 响应携带 control_links 摘要（类型/形状/count 已求值）。"""
     name = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "control_link_demo"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/control_link_demo"})
         assert resp.status_code == 201, resp.text
         resp = client.post(f"/api/projects/{name}/compile")
         assert resp.status_code == 200, resp.text
@@ -330,7 +330,7 @@ def test_compile_rejects_invalid_control_link(client):
 def test_run_example_end_to_end(client):
     name = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "wav_gain_biquad"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/wav_gain_biquad"})
         assert resp.status_code == 201, resp.text
 
         resp = client.post(f"/api/projects/{name}/run")
@@ -368,7 +368,7 @@ def test_probe_waveform_readback_offline(client):
     """Probe waveform component reports a 1023-sample JSON array via PROBE_JSON."""
     name = f"test_{uuid.uuid4().hex[:8]}"
     try:
-        resp = client.post("/api/projects", json={"name": name, "from_example": "probe_waveform_scope"})
+        resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/probe_waveform_scope"})
         assert resp.status_code == 201, resp.text
 
         resp = client.post(f"/api/projects/{name}/run")

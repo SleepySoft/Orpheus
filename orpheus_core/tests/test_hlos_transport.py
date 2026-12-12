@@ -182,7 +182,7 @@ def test_tcp_rest_session_lifecycle() -> None:
             try:
                 response = client.post(
                     "/api/projects",
-                    json={"name": name, "from_example": "control_link_demo"},
+                    json={"name": name, "from_example": "recycled/legacy-2026-12/control_link_demo"},
                 )
                 assert response.status_code == 201
                 response = client.post(
@@ -218,7 +218,7 @@ def test_local_pipe_rest_session_lifecycle(tmp_path) -> None:
             try:
                 response = client.post(
                     "/api/projects",
-                    json={"name": name, "from_example": "control_link_demo"},
+                    json={"name": name, "from_example": "recycled/legacy-2026-12/control_link_demo"},
                 )
                 assert response.status_code == 201
                 response = client.post(

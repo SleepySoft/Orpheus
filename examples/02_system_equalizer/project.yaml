@@ -1,0 +1,53 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.device_in
+    label: 系统播放采集（先配置路由）
+    params:
+      channels: 2
+      sample_rate: 48000
+      source: loopback
+    position:
+      x: 80
+      y: 120
+  - id: equalizer
+    component: example.s02.equalizer
+    label: 三段 EQ
+    params: {}
+    position:
+      x: 370
+      y: 120
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 输出电平
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.device_out
+    label: 独立播放设备
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: equalizer:in
+  - from: equalizer:out
+    to: rms:in
+  - from: rms:out
+    to: output:in
+target: win
+metadata:
+  name: 02 · 系统音频调音台
+  description: 系统播放采集后做三段温和 EQ，保留输入净空。
+imports:
+- components/equalizer/component.yaml

@@ -113,7 +113,7 @@ def test_api_run_channel_map_example():
     name = f"test_{uuid.uuid4().hex[:8]}"
     with TestClient(create_app(ROOT)) as client:
         try:
-            resp = client.post("/api/projects", json={"name": name, "from_example": "wav_channel_map"})
+            resp = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/wav_channel_map"})
             assert resp.status_code == 201, resp.text
             resp = client.post(f"/api/projects/{name}/run")
             assert resp.status_code == 200, resp.text

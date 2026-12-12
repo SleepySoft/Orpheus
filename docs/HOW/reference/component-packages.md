@@ -253,7 +253,7 @@ input_frames须整除output_frames×factor，批次输入起点须对齐factor�
 输出绝对帧位置除以factor，保留epoch并聚合质量标志。
 WAV源在音频out子树成功后发出2号纯触发tick，可经触发分频器驱动读取。
 参考[整数抽取契约](../../../components/orpheus/builtin/resample/README.md)及
-[WAV示例](../../../examples/wav_resample.yaml)；采样率表达式不替代真实触发。
+[WAV示例](../../../examples/10_rate_block_adaptation/recipe_integer.yaml)；采样率表达式不替代真实触发。
 
 rational_resample则在每次in接收完整input_frames后直接转换并显式交付1号out，
 没有独立tick或水位等待。输出长度为input_frames×up/down，须精确为正整数；
@@ -427,7 +427,7 @@ circular_buffer与overlap_add也通过显式载荷表达窗口/帧移：
 窗口展开是批次数据，保留输入Delivery时间锚点，不能当连续音频槽位反推时间。
 参考[重叠分帧](../../../components/orpheus/builtin/circular_buffer/README.md)、
 [重叠相加](../../../components/orpheus/builtin/overlap_add/README.md)与
-[实际频域往返工程](../../../examples/spectral_roundtrip.yaml)。
+[实际频域往返工程](../../../examples/07_spectral_processing/recipe_roundtrip.yaml)。
 
 ## 接口化通道选择与索引资源
 

@@ -1,44 +1,24 @@
-# Orpheus examples
+# 场景化示例
 
-顶层只保留具有独立用户价值、教学价值或架构参考意义的工程。纯 smoke、测试 fixture、重复链路放入 [`recycled/`](recycled/README.md)，不会出现在 UI 示例列表中。
+12 个系列，按用途学习；每个系列只有一个推荐入口。所有示例均为自包含目录，创建后不依赖原 examples 路径。
 
-下一版的[场景化系列设计](../docs/HOW/reference/example-series-plan.md)和[逐组件覆盖规划](../docs/HOW/reference/example-series-coverage.md)已完成：拟将现有 29 个入口整理为 12 个系列。该方案尚未替换本页列出的实际示例；包含现状问题、完整旧例去向和分批验收条件。
+01. [单文件可调播放器](01_music_player/README.md)
+02. [系统音频调音台](02_system_equalizer/README.md)
+03. [节目音量均衡](03_program_leveler/README.md)
+04. [多声道与音箱管理](04_speaker_management/README.md)
+05. [效果试听台](05_effects_workbench/README.md)
+06. [信号与测量工作台](06_measurement_workbench/README.md)
+07. [可展开频域处理](07_spectral_processing/README.md)
+08. [自适应滤波实验室](08_adaptive_filter_lab/README.md)
+09. [控制与包络工作台](09_control_envelope/README.md)
+10. [块长与采样率适配](10_rate_block_adaptation/README.md)
+11. [宿主与双任务管线](11_host_multitask/README.md)
+12. [同图部署与设备调音](12_platform_deployment/README.md)
 
-## 产品工作流
+01–03 从播放、EQ、节目电平入门；04–08 学习通道、效果、测量、频域和自适应；09–12 学习控制、节拍、宿主和部署。
 
-- `headphone_music_player/`：系统音频到耳机的完整调音链。
-- `video_loudness_voice.yaml`：视频响度均衡与人声增强。
-- `wav_gain_biquad.yaml`：最小文件效果链。
-- `device_gain_biquad.yaml`：最小设备实时效果链。
+每个系列的 README 给出操作、预期与限制。recipe_*.yaml 是有独立目标的替换实验，不增加新建菜单项目。用 [配方复制工具](../scripts/materialize_example_recipe.py) 创建完整 workspace 工程后可在界面打开；不要单独上传依赖素材/本地组件的裸 YAML。设备采集/播放需配置路由；宿主例必须使用配套程序，硬件边界不承诺自动接通。
 
-## 教学与功能
+素材和预设由 [构建脚本](../scripts/build_example_series.py) 生成；[验证脚本](../scripts/validate_example_series.py) 检查迁入独立工程后的完整性。
 
-- [`anc_fxlms_teaching/`](anc_fxlms_teaching/README.md)：自带私有组件的简化 FxLMS 数值教学，明确次路模型边界。
-- `anc_fxlms_decomposed.yaml`：可展开的 FxLMS 教学图。
-- `video_loudness_voice_decomposed.yaml`：响度控制链分解。
-- `control_link_demo.yaml`：非音频控制连接。
-- `mux_ab_compare.yaml`：平滑 A/B 对比。
-- `probe_waveform_scope.yaml`、`signal_probe_wav.yaml`：观测组件。
-- `sweep_record_plot.yaml`、`sweep_spectrum.yaml`：扫频测量。
-- `wav_channel_map.yaml`：通道拆分、映射与合并。
-- `wav_resample.yaml`：多速率与分频调度。
-- [`wav_reblock_24_to_32.yaml`](wav_reblock_24_to_32.yaml)：展开「选拍重分块」查看选拍器与 FIFO；每拍写入 24 帧，按 `0111` 交付 32 帧，输出 WAV 仍为 48 kHz。
-
-## 平台与架构
-
-- `pc_dsp_dual_target.yaml`：Win/DSP alter 双目标。
-- `adsp21593_sport_gain.yaml`：SPORT/TDM 外部触发。
-- `embed_chain.yaml`：嵌入式平台 IO 骨架。
-- `dsp_model_reference.yaml`：复杂递归复合与参数布局参考。
-
-## 外部模型
-
-- `external_model_asm.yaml`：ASM/EHC/RNC 多 Task 参考。
-- `external_model_heq/`：仅覆盖 Headrest/Overhead 默认 FIR 支路的研究切片，不代表双 Runtime、2→22、Big6 或完整空间算法；全量结构以 `../recycled/baf/examples/external_model_structural_reference/algorithm-index.yaml` 为准。
-- `external_model_full/`：由全量 Algorithm IR 生成的双 Runtime 递归研究图；完整展示 66 个算法定义，跨 Runtime bus 保存在工程关系区，待蒸馏叶节点不可执行。
-
-外部模型全局结构调查底稿已归档到 `recycled/external_model_structural_reference.*`，后续由可执行目录切片逐步替代。
-
-## 收录准则
-
-新增顶层示例至少满足一项：完整用户工作流、唯一平台能力、可执行教学内容、复杂模型事实来源。只验证单一组件或编译器行为的工程应进入自动测试；仍有历史参考价值时放入 `recycled/`。
+旧 29 个入口在 [recycled/legacy-2026-12](recycled/legacy-2026-12/README.md) 原样保留；已有 recycled 内容保持原位。根目录 test_input.* 是兼容回归资产。

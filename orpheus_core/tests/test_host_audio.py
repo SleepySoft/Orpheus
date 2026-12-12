@@ -267,7 +267,7 @@ def test_host_audio_bulk_commit_four_entries(tmp_path, channels):
 def test_buffer_source_bulk_commit_four_entries(tmp_path):
     registry = Registry([ROOT / "components"])
     registry.scan()
-    project = ProjectLoader(registry).load(ROOT / "examples/buffer_source_demo.yaml")
+    project = ProjectLoader(registry).load(ROOT / "examples/recycled/legacy-2026-12/buffer_source_demo.yaml")
     plan = GraphCompiler(registry).compile(project)
     assert plan.tasks[0]["source"] == "source"
     assert plan.node_configs["source"]["input_ports"] == []
@@ -281,7 +281,7 @@ def test_buffer_source_bulk_commit_four_entries(tmp_path):
 def test_buffer_source_does_not_match_consumer_cadence():
     registry = Registry([ROOT / "components"])
     registry.scan()
-    project = ProjectLoader(registry).load(ROOT / "examples/buffer_source_demo.yaml")
+    project = ProjectLoader(registry).load(ROOT / "examples/recycled/legacy-2026-12/buffer_source_demo.yaml")
     project.drive_connections = [DriveConnection(PortRef("source", "out"), PortRef("gain", "in"), 4, 2)]
     with pytest.raises(CompileError, match="连接不能再次分频"):
         GraphCompiler(registry).compile(project)

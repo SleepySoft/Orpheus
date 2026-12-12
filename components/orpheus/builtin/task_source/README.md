@@ -26,7 +26,7 @@ PC 宿主可全速推进；按现实时间等待取决于宿主 pacing。
 
 对应示例：[纯触发分频与扇出](../../../../examples/trigger_source_demo.yaml)、
 [Task 参数链](../../../../examples/task_sequence_demo.yaml)、
-[独立触发异步缓冲](../../../../examples/trigger_async_buffer_demo.yaml)。
+[独立触发异步缓冲](../../../../examples/11_host_multitask/project.yaml)。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

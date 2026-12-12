@@ -60,7 +60,7 @@ def registry() -> Registry:
 
 @pytest.fixture(scope="module")
 def plan(registry: Registry):
-    proj = ProjectLoader().load(ROOT / "examples" / "dsp_model_reference.yaml")
+    proj = ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "dsp_model_reference.yaml")
     return GraphCompiler(registry).compile(flatten_project(proj))
 
 
@@ -78,14 +78,14 @@ def test_module_layout_stable_and_contiguous(plan) -> None:
 
 
 def test_module_layout_deterministic(registry: Registry, plan) -> None:
-    proj = ProjectLoader().load(ROOT / "examples" / "dsp_model_reference.yaml")
+    proj = ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "dsp_model_reference.yaml")
     plan2 = GraphCompiler(registry).compile(flatten_project(proj))
     assert [m["path"] for m in plan.modules] == [m["path"] for m in plan2.modules]
     assert [m["id"] for m in plan.modules] == [m["id"] for m in plan2.modules]
 
 
 def test_waveform_probe_fits_one_bridge_message(registry: Registry) -> None:
-    project = ProjectLoader().load(ROOT / "examples" / "probe_waveform_scope.yaml")
+    project = ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "probe_waveform_scope.yaml")
     waveform_plan = GraphCompiler(registry).compile(flatten_project(project))
     waveform = next(
         entry for entry in waveform_plan.id_map
@@ -100,7 +100,7 @@ def test_waveform_probe_fits_one_bridge_message(registry: Registry) -> None:
 
 
 def test_spectrum_probe_fits_one_bridge_message(registry: Registry) -> None:
-    project = ProjectLoader().load(ROOT / "examples" / "sweep_spectrum.yaml")
+    project = ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "sweep_spectrum.yaml")
     spectrum_plan = GraphCompiler(registry).compile(flatten_project(project))
     spectrum = next(
         entry for entry in spectrum_plan.id_map
@@ -152,7 +152,7 @@ def test_archived_psd_probe_fits_one_bridge_message(registry: Registry) -> None:
 
 
 def test_sweep_record_probe_fits_one_bridge_message(registry: Registry) -> None:
-    project = ProjectLoader().load(ROOT / "examples" / "sweep_spectrum.yaml")
+    project = ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "sweep_spectrum.yaml")
     sweep_plan = GraphCompiler(registry).compile(flatten_project(project))
     sweep = next(
         entry for entry in sweep_plan.id_map
@@ -227,7 +227,7 @@ def test_oversized_bulk_slots_require_bridge_fragmentation(registry: Registry) -
 def test_dynamic_bridge_polls_waveform_array(
     tmp_path: Path, registry: Registry,
 ) -> None:
-    project = ProjectLoader().load(ROOT / "examples" / "probe_waveform_scope.yaml")
+    project = ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "probe_waveform_scope.yaml")
     waveform_plan = GraphCompiler(registry).compile(flatten_project(project))
     plan_path = tmp_path / "waveform.plan.json"
     plan_path.write_text(
@@ -266,7 +266,7 @@ def test_dynamic_bridge_polls_waveform_array(
 def test_dynamic_bridge_reads_spectrum_array(
     tmp_path: Path, registry: Registry,
 ) -> None:
-    project = ProjectLoader().load(ROOT / "examples" / "sweep_spectrum.yaml")
+    project = ProjectLoader().load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "sweep_spectrum.yaml")
     spectrum_plan = GraphCompiler(registry).compile(flatten_project(project))
     plan_path = tmp_path / "spectrum.plan.json"
     plan_path.write_text(
@@ -356,7 +356,7 @@ def test_generated_nested_arena_runs() -> None:
     name = _new_name()
     with TestClient(create_app(ROOT)) as client:
         resp = client.post(
-            "/api/projects", json={"name": name, "from_example": "dsp_model_reference"}
+            "/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/dsp_model_reference"}
         )
         assert resp.status_code == 201, resp.text
         shutil.copy2(ROOT / "examples" / "test_input.wav", ROOT / "workspace" / name / "test_input.wav")

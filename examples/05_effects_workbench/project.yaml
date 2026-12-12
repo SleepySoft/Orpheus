@@ -1,0 +1,69 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: effect
+    component: example.s05.effect
+    label: 处理分支
+    params: {}
+    position:
+      x: 370
+      y: 120
+  - id: ab
+    component: orpheus.builtin.same_tick_mux
+    label: 1 原声 / 2 效果
+    params:
+      channels: 2
+      inputs: 2
+      frames: 128
+      select: 2
+    position:
+      x: 660
+      y: 120
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 对照电平
+    params:
+      channels: 2
+    position:
+      x: 950
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/result.wav
+      sample_rate: 48000
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: source:out
+    to: ab:in0
+  - from: source:out
+    to: effect:in
+  - from: effect:out
+    to: ab:in1
+  - from: source:tick
+    to: ab:tick
+  - from: ab:out
+    to: rms:in
+  - from: rms:out
+    to: output:in
+metadata:
+  name: 05 · 效果试听台
+  description: 同一音乐块的原声/效果候选先存块，源 tick 再提交一次。
+imports:
+- components/effect/component.yaml

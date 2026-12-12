@@ -1,0 +1,43 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/markers.wav
+    position:
+      x: 80
+      y: 120
+  - id: route
+    component: orpheus.builtin.channel_router
+    label: 交换左右并复制后组
+    params:
+      channels_in: 2
+      channels_out: 4
+      indices: 1,0,1,0
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 4
+      file_path: outputs/routing.wav
+      sample_rate: 48000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: route:in
+  - from: route:out
+    to: output:in
+metadata:
+  name: 索引复制与矩阵混音的区别
+  description: 索引路由只选择/复制，不相加；和主图的矩阵增益比较冲激位置与幅值。

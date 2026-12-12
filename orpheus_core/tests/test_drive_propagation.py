@@ -131,7 +131,7 @@ def test_composite_entry_and_boundary_survive_flattening(registry):
 
 
 def test_async_buffer_domains_are_separate_and_read_chain_propagates(registry):
-    source = ProjectLoader(registry).load(ROOT / "examples/trigger_async_buffer_demo.yaml")
+    source = ProjectLoader(registry).load(ROOT / "examples/recycled/legacy-2026-12/trigger_async_buffer_demo.yaml")
     plan = GraphCompiler(registry).compile(flatten_project(source))
     assert plan.call_graph["writer"] == []
     assert plan.call_graph["consumer"] == [{"node": "buffer", "every": 1, "phase": 0}]
@@ -179,7 +179,7 @@ def test_debug_prunes_undriven_nodes_beyond_declared_boundary(registry):
 
 
 def test_async_buffer_never_pumps_consumer_and_matches_generated(registry, tmp_path):
-    source = ProjectLoader(registry).load(ROOT / "examples/trigger_async_buffer_demo.yaml")
+    source = ProjectLoader(registry).load(ROOT / "examples/recycled/legacy-2026-12/trigger_async_buffer_demo.yaml")
     source.graph.nodes["output"].params["file_path"] = "out.wav"
     plan = GraphCompiler(registry).compile(flatten_project(source))
     plan_path = tmp_path / "plan.json"

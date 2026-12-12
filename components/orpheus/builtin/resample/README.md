@@ -64,17 +64,17 @@
 
 ## 实际工程
 
-[WAV降采样示例](../../../../examples/wav_resample.yaml)：
+[WAV降采样示例](../../../../examples/10_rate_block_adaptation/recipe_integer.yaml)：
 
 ```text
 wav_in.out ───────────────► resample.in
-wav_in.tick ─► 分频选拍器（01）─► resample.tick
-resample.out ─────────────► wav_out（24kHz）
+wav_in.tick ──────────────► resample.tick
+resample.out ─────────────► wav_out（16kHz）
 ```
 
 WAV源先完成音频发布子树，再发出纯触发；
-第二次发布后读取128帧低速音频。这里的分频由触发分频器算法实际执行，
-不是由采样率声明、水位或绘图注记自动产生。
+本配方每次写384帧，再读取128帧低速音频，factor=3。
+若改变写入/读取比例需要明确的选拍组件，不能由采样率声明、水位或绘图注记自动产生。
 
 ## 生成与资源
 

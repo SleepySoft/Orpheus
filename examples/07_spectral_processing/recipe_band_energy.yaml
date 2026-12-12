@@ -1,0 +1,97 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: (3+4i)、(1+0i)、(0+2i)
+    params:
+      elements: 6
+      values: 3,4,1,0,0,2
+    position:
+      x: 370
+      y: 120
+  - id: power
+    component: orpheus.builtin.complex_power
+    label: 三个已知复数
+    params:
+      channels: 1
+      bins: 3
+      batches: 1
+    position:
+      x: 660
+      y: 120
+  - id: slice
+    component: orpheus.builtin.bulk_slice
+    label: 取前两点功率
+    params:
+      input_channels: 1
+      input_elements: 3
+      channels: 1
+      elements: 2
+      offset: 0
+      stride: 1
+    position:
+      x: 950
+      y: 120
+  - id: sum
+    component: orpheus.builtin.bulk_sum
+    label: 频带能量求和
+    params:
+      channels: 1
+      elements: 2
+    position:
+      x: 1240
+      y: 120
+  - id: db
+    component: orpheus.builtin.bulk_db
+    label: 功率 10log10
+    params:
+      channels: 1
+      elements: 1
+      mode: 0
+      quantity: 0
+    position:
+      x: 1530
+      y: 120
+  - id: observe
+    component: example.s07.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 1
+      channels: 1
+    position:
+      x: 80
+      y: 360
+  connections:
+  - from: data0:out
+    to: power:in
+    propagate_drive: false
+  - from: power:power
+    to: slice:in
+  - from: slice:out
+    to: sum:in
+  - from: sum:out
+    to: db:in
+  - from: db:out
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: power:tick
+metadata:
+  name: 复功率、频带和 dB
+  description: 复功率、频带和 dB。
+imports:
+- components/inspect/component.yaml

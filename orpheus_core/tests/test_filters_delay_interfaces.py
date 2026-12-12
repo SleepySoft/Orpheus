@@ -406,7 +406,7 @@ def test_five_component_chain_generated_matches_dynamic_bytes():
     name = f"filters_delay_{uuid.uuid4().hex[:8]}"
     with EditorClient(create_app(ROOT)) as client:
         try:
-            response = client.post("/api/projects", json={"name": name, "from_example": "wav_gain_biquad"})
+            response = client.post("/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/wav_gain_biquad"})
             assert response.status_code == 201, response.text
             doc = client.get(f"/api/projects/{name}").json()
             nodes = doc["graph"]["nodes"]

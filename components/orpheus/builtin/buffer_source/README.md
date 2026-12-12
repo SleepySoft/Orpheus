@@ -32,7 +32,7 @@ samples外部资源绑定audio_storage私有存储，形状为
 连接上的every/phase不参与接口调用，非默认值明确拒绝；
 需要分频时使用真实触发分频组件及算法调用点，不隐式跳过数据。
 
-对应示例：`examples/buffer_source_demo.yaml`。它是宿主供数入口示例，
+对应示例：`examples/11_host_multitask/recipe_buffer_source.yaml`。它是宿主供数入口示例，
 不是无需宿主即可播放的声卡/WAV 工程。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->

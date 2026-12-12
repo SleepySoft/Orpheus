@@ -68,7 +68,7 @@ def _write_wav(pdir: Path, fname: str, samples: list[float], ch: int = 1) -> Non
 def test_decomposed_anc_flattens_to_visible_chain() -> None:
     """子组件被展开为可见原子链：【x -> gain_src -> sdelay -> sgain -> core -> neg -> -y】。"""
     loader = ProjectLoader()
-    proj = loader.load(ROOT / "examples" / "anc_fxlms_decomposed.yaml")
+    proj = loader.load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "anc_fxlms_decomposed.yaml")
     assert [s.id for s in proj.subcomponents] == ["anc_fxlms"]
     flat = flatten_project(proj)
     ids = sorted(flat.graph.nodes.keys())
@@ -97,7 +97,7 @@ def test_decomposed_anc_converges(client) -> None:
     x = _sine(200.0, 48000)
     _write_wav(pdir, "noise_x.wav", x, 1)
     _write_wav(pdir, "noise_d.wav", x, 1)
-    doc = yaml.safe_load((ROOT / "examples" / "anc_fxlms_decomposed.yaml").read_text(encoding="utf-8"))
+    doc = yaml.safe_load((ROOT / "examples" / "recycled" / "legacy-2026-12" / "anc_fxlms_decomposed.yaml").read_text(encoding="utf-8"))
     for nd in doc["graph"]["nodes"]:
         p = nd.get("params", {})
         if nd["component"] == "orpheus.builtin.wav_in":

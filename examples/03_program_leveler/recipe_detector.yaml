@@ -1,0 +1,41 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/levels.wav
+    position:
+      x: 80
+      y: 120
+  - id: detect
+    component: orpheus.builtin.level_detect
+    label: 观察统计 dB
+    params:
+      channels: 2
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/detector.wav
+      sample_rate: 48000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: detect:in
+  - from: detect:out
+    to: output:in
+metadata:
+  name: 峰值与平滑 RMS 对照
+  description: 用同一阶跃电平素材观察 level_detect 的统计量。

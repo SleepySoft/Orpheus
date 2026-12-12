@@ -1,0 +1,88 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: mono
+    component: orpheus.builtin.channel_router
+    label: 左声道包络实验
+    params:
+      channels_in: 2
+      channels_out: 1
+      indices: '0'
+    position:
+      x: 370
+      y: 120
+  - id: control
+    component: example.s09.control_state
+    label: 目标与状态
+    params: {}
+    position:
+      x: 660
+      y: 120
+  - id: envelope
+    component: orpheus.builtin.one_pole_envelope
+    label: 逐样本向目标靠近
+    params:
+      channels: 1
+    position:
+      x: 950
+      y: 120
+  - id: product
+    component: orpheus.builtin.sample_product
+    label: 音频乘包络
+    params:
+      channels: 1
+    position:
+      x: 1240
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 1
+      file_path: outputs/result.wav
+      sample_rate: 48000
+    position:
+      x: 1530
+      y: 120
+  connections:
+  - from: source:out
+    to: mono:in
+  - from: mono:out
+    to: envelope:in
+    propagate_drive: false
+  - from: source:tick
+    to: control:tick
+  - from: control:target
+    to: envelope:target
+  - from: control:alpha
+    to: envelope:alpha
+  - from: control:freeze
+    to: envelope:freeze
+  - from: control:start
+    to: envelope:start
+  - from: envelope:gains
+    to: control:next
+  - from: envelope:out
+    to: product:gain
+    propagate_drive: false
+  - from: envelope:audio
+    to: product:in
+  - from: product:out
+    to: output:in
+metadata:
+  name: 09 · 控制与包络工作台
+  description: 显式保存每块末值，生成逐样本平滑包络再施加到音频。
+imports:
+- components/control_state/component.yaml

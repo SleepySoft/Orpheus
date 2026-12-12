@@ -8,8 +8,8 @@ from orpheus_core.project import ProjectLoader
 from orpheus_core.registry import Registry
 
 ROOT = Path(__file__).resolve().parents[2]
-EXAMPLE = ROOT / "examples" / "video_loudness_voice.yaml"
-DECOMPOSED_EXAMPLE = ROOT / "examples" / "video_loudness_voice_decomposed.yaml"
+EXAMPLE = ROOT / "examples" / "recycled" / "legacy-2026-12" / "video_loudness_voice.yaml"
+DECOMPOSED_EXAMPLE = ROOT / "examples" / "recycled" / "legacy-2026-12" / "video_loudness_voice_decomposed.yaml"
 
 
 def test_video_loudness_example_compiles_and_generates(tmp_path) -> None:

@@ -3,7 +3,7 @@ const { test, expect } = require('./editor-test');
 const name = `e2e_placeholder_${Date.now()}`;
 
 test.beforeAll(async ({ request }) => {
-  expect((await request.post('/api/projects', { data: { name, from_example: 'placeholder_demo' } })).ok()).toBeTruthy();
+  expect((await request.post('/api/projects', { data: { name, from_example: 'recycled/legacy-2026-12/placeholder_demo' } })).ok()).toBeTruthy();
   const doc = await (await request.get(`/api/projects/${name}`)).json();
   doc.subcomponents = [{
     id: 'unused', name: '未实例化模块', ports: [],

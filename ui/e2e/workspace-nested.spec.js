@@ -11,7 +11,7 @@ const url = (project) => `/api/projects/${encodeURIComponent(project.replace(/\/
 
 test.beforeAll(async ({ request }) => {
   const response = await request.post('/api/projects', {
-    data: { name: source, from_example: 'placeholder_demo' },
+    data: { name: source, from_example: 'recycled/legacy-2026-12/placeholder_demo' },
   });
   expect(response.ok()).toBeTruthy();
   fs.cpSync(path.join(workspace, source), path.join(workspace, ...name.split('/')), { recursive: true });

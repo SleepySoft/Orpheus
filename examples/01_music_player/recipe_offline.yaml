@@ -1,0 +1,62 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: tone
+    component: example.s01.tone
+    label: 音色与平衡
+    params: {}
+    position:
+      x: 370
+      y: 120
+  - id: playback
+    component: example.s01.playback
+    label: 播放控制
+    params: {}
+    position:
+      x: 660
+      y: 120
+  - id: meter
+    component: example.s01.meter
+    label: 输出观测
+    params: {}
+    position:
+      x: 950
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/result.wav
+      sample_rate: 48000
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: source:out
+    to: tone:in
+  - from: tone:out
+    to: playback:in
+  - from: playback:out
+    to: meter:in
+  - from: meter:out
+    to: output:in
+metadata:
+  name: 播放器的文件验证
+  description: 复用完全相同的音色与播放模块，导出 outputs/result.wav。
+imports:
+- components/tone/component.yaml
+- components/playback/component.yaml
+- components/meter/component.yaml

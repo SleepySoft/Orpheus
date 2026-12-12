@@ -1,0 +1,109 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: a
+    params:
+      elements: 3
+      values: 0.2,0.4,0.6
+    position:
+      x: 370
+      y: 120
+  - id: data1
+    component: orpheus.builtin.bulk_constant
+    label: b
+    params:
+      elements: 3
+      values: 1,0.5,0
+    position:
+      x: 660
+      y: 120
+  - id: data2
+    component: orpheus.builtin.bulk_constant
+    label: 缩放
+    params:
+      elements: 1
+      values: '0.5'
+    position:
+      x: 950
+      y: 120
+  - id: math
+    component: orpheus.builtin.bulk_math
+    label: 两组权重相乘
+    params:
+      channels: 1
+      elements: 3
+      operation: 2
+    position:
+      x: 1240
+      y: 120
+  - id: scale
+    component: orpheus.builtin.bulk_scale
+    label: 缩放一半
+    params:
+      channels: 1
+      elements: 3
+    position:
+      x: 1530
+      y: 120
+  - id: complement
+    component: orpheus.builtin.complementary_coefficients
+    label: 保留与 1-保留
+    params:
+      channels: 1
+      elements: 3
+      total: 1.0
+    position:
+      x: 80
+      y: 360
+  - id: observe
+    component: example.s07.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 3
+      channels: 2
+    position:
+      x: 370
+      y: 360
+  connections:
+  - from: data0:out
+    to: math:a
+    propagate_drive: false
+  - from: data1:out
+    to: math:b
+    propagate_drive: false
+  - from: data2:out
+    to: scale:gain
+    propagate_drive: false
+  - from: math:out
+    to: scale:in
+  - from: scale:out
+    to: complement:in
+  - from: complement:out
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: data1:tick
+- from: clock:out
+  to: data2:tick
+- from: clock:out
+  to: math:tick
+metadata:
+  name: 数组权重、缩放与互补
+  description: 数组权重、缩放与互补。
+imports:
+- components/inspect/component.yaml

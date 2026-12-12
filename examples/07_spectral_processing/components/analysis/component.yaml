@@ -1,0 +1,65 @@
+id: example.s07.analysis
+name: 分帧、窗与频谱布局
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in:
+    direction: input
+    type: audio
+    maps_to: frames:in
+    process: true
+  out:
+    direction: output
+    type: bulk
+    maps_to: decode:out
+graph:
+  nodes:
+  - id: frames
+    component: orpheus.builtin.circular_buffer
+    label: 256 点、128 帧移
+    params:
+      channels: 1
+      frame_size: 256
+      hop_size: 128
+      num_frames: 1
+    position:
+      x: 80
+      y: 120
+  - id: window
+    component: orpheus.builtin.window
+    label: 矩形分析窗（256 项全 1）
+    params:
+      channels: 1
+      window_size: 256
+      coefficients: 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+    position:
+      x: 370
+      y: 120
+  - id: fft
+    component: orpheus.builtin.rfft
+    label: 实数 FFT
+    params:
+      channels: 1
+      fft_size: 256
+      batches: 1
+      output_mode: halfcomplex
+    position:
+      x: 660
+      y: 120
+  - id: decode
+    component: orpheus.builtin.halfcomplex_decode
+    label: 129 个 Re/Im 点
+    params:
+      channels: 1
+      fft_size: 256
+      batches: 1
+      bins: 129
+  connections:
+  - from: frames:out
+    to: window:in
+  - from: window:out
+    to: fft:in
+  - from: fft:spectrum
+    to: decode:spectrum

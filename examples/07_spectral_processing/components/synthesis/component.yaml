@@ -1,0 +1,67 @@
+id: example.s07.synthesis
+name: 频谱重建与 OLA
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in:
+    direction: input
+    type: bulk
+    maps_to: encode:in
+    process: true
+  out:
+    direction: output
+    type: audio
+    maps_to: normalize:out
+graph:
+  nodes:
+  - id: encode
+    component: orpheus.builtin.halfcomplex_encode
+    label: 打包半复数
+    params:
+      channels: 1
+      fft_size: 256
+      batches: 1
+      bins: 129
+    position:
+      x: 80
+      y: 120
+  - id: ifft
+    component: orpheus.builtin.ifft
+    label: IFFT 内含 1/N
+    params:
+      channels: 1
+      fft_size: 256
+      batches: 1
+    position:
+      x: 370
+      y: 120
+  - id: ola
+    component: orpheus.builtin.overlap_add
+    label: 重叠相加
+    params:
+      channels: 1
+      frame_size: 256
+      hop_size: 128
+      num_frames: 1
+    position:
+      x: 660
+      y: 120
+  - id: normalize
+    component: orpheus.builtin.gain
+    label: 矩形窗重叠归一化
+    params:
+      channels: 1
+      gain_db: -6.020599913279624
+      smoothing_ms: 0.0
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: encode:spectrum
+    to: ifft:spectrum
+  - from: ifft:out
+    to: ola:in
+  - from: ola:out
+    to: normalize:in

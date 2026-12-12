@@ -36,7 +36,7 @@ def _cleanup_projects():
 
 def test_distill_import_roundtrip_and_extra_fields() -> None:
     name = _new_name()
-    text = (ROOT / "examples" / "dsp_model_reference.yaml").read_text(encoding="utf-8")
+    text = (ROOT / "examples" / "recycled" / "legacy-2026-12" / "dsp_model_reference.yaml").read_text(encoding="utf-8")
     with TestClient(create_app(ROOT)) as client:
         resp = client.post(f"/api/projects/{name}/distill", json={"yaml": text})
         assert resp.status_code == 200, resp.text
@@ -166,7 +166,7 @@ def test_distill_external_sas_topology_expansion() -> None:
 def test_distilled_model_runs_end_to_end() -> None:
     """蒸馏导入的复杂嵌套模型离线运行：输出 WAV，且嵌套层探针以 flatId 上报。"""
     name = _new_name()
-    text = (ROOT / "examples" / "dsp_model_reference.yaml").read_text(encoding="utf-8")
+    text = (ROOT / "examples" / "recycled" / "legacy-2026-12" / "dsp_model_reference.yaml").read_text(encoding="utf-8")
     with TestClient(create_app(ROOT)) as client:
         assert client.post(f"/api/projects/{name}/distill", json={"yaml": text}).status_code == 200
         pdir = ROOT / "workspace" / name

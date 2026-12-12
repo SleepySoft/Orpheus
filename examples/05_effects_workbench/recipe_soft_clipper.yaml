@@ -1,0 +1,42 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: effect
+    component: orpheus.builtin.soft_clipper
+    label: drive 的谐波代价
+    params:
+      channels: 2
+      drive_db: 12.0
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/soft_clipper.wav
+      sample_rate: 48000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: effect:in
+  - from: effect:out
+    to: output:in
+metadata:
+  name: drive 的谐波代价
+  description: drive 的谐波代价。

@@ -348,7 +348,7 @@ def test_real_component_demo_compiles():
 
     registry = Registry([ROOT / "components"])
     registry.scan()
-    project = ProjectLoader(registry).load(ROOT / "examples" / "interface_delivery_demo.yaml")
+    project = ProjectLoader(registry).load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "interface_delivery_demo.yaml")
     plan = GraphCompiler(registry).compile(project)
     assert plan.entry_nodes == ["source"]
     assert plan.call_graph["source"][0]["output_port"] == 1
@@ -380,7 +380,7 @@ def test_unready_latest_marks_shared_fanout_empty_without_changing_capacity():
                 {"from": "memory:out", "to": "held:in"},
             ],
         },
-    }, ROOT / "examples" / "interface_delivery_demo.yaml")
+    }, ROOT / "examples" / "recycled" / "legacy-2026-12" / "interface_delivery_demo.yaml")
     plan = GraphCompiler(project.registry).compile(project)
     assert {buf["to"]: (buf["frame_count"], buf.get("initially_empty", False))
             for buf in plan.buffers.values()} == {

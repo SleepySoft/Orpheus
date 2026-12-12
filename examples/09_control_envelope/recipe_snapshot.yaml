@@ -1,0 +1,43 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/markers.wav
+    position:
+      x: 80
+      y: 120
+  - id: read
+    component: orpheus.builtin.audio_bulk_snapshot
+    label: 同次音频快照
+    params:
+      channels: 2
+      elements: 128
+    position:
+      x: 370
+      y: 120
+  - id: observe
+    component: example.s09.inspect
+    label: 观察取样
+    params:
+      channels: 2
+      elements: 128
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: read:in
+  - from: read:out
+    to: observe:in
+metadata:
+  name: 同次音频快照
+  description: 同次音频快照。
+imports:
+- components/inspect/component.yaml

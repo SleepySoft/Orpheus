@@ -1,0 +1,51 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 32
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: input
+    component: orpheus.builtin.buffer_source
+    label: 宿主提交 32 帧后触发
+    params:
+      channels: 2
+    position:
+      x: 370
+      y: 120
+  - id: bridge
+    component: orpheus.builtin.async_bridge
+    label: SPSC：容量 128 帧
+    params:
+      channels: 2
+      capacity_frames: 128
+    position:
+      x: 660
+      y: 120
+  - id: consumer
+    component: orpheus.builtin.task_source
+    label: 消费 Task：1500 Hz
+    params:
+      frequency_hz: 1500
+    position:
+      x: 950
+      y: 120
+  - id: output
+    component: orpheus.builtin.host_audio
+    label: 读取一次有效输出
+    params:
+      channels: 2
+      mode: 1
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: input:out
+    to: bridge:in
+  - from: bridge:out
+    to: output:in
+drive_connections:
+- from: consumer:out
+  to: bridge:tick
+metadata:
+  name: 源组件与纯 Buffer 的区别
+  description: buffer_source 自己是源：写 samples、置 ready，再推进它自己的 Task。

@@ -169,7 +169,7 @@ def test_fft_size_zero_is_not_an_implicit_task_quantum(compiler):
 
 
 def test_spectral_example_uses_declared_parameters(compiler):
-    project = ProjectLoader(compiler.registry).load(ROOT / "examples" / "spectral_roundtrip.yaml")
+    project = ProjectLoader(compiler.registry).load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "spectral_roundtrip.yaml")
     for node in project.graph.nodes.values():
         declared = {param["id"] for param in compiler.registry.get(node.component).manifest["parameters"]}
         assert node.params.keys() <= declared

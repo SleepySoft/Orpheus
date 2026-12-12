@@ -693,7 +693,7 @@ orpheus_platform_memory_section_bind(...);
 - **可变引脚（Variable Pins）**：manifest 端口支持 `count: <expr>`（如 `param:channels`），编译时展开为 `<id>0..<id>N-1`；前端 `resolvePorts()` 做同样展开，**修改 channels 参数会即时刷新引脚数量**并清理悬挂连线。
 - **端口精确绑定**：plan 的 node_configs 携带 `input_ports`/`output_ports` 有序端口列表，Runtime 按端口 ID 建立索引映射绑定 Buffer（替代早期按连接顺序的绑定），未连接引脚为 nullptr，组件需判空。
 - **初始参数**：组件在 `prepare` 时从 `OrpheusConfig.param_ids/param_values` 读取初始参数；Runtime 按「纯数字→FLOAT，否则→STRING」转换参数值（修复了 gain_db 初始值不生效、字符串参数被 atof 吞掉的问题）。
-- 示例：`examples/wav_channel_map.yaml`（交换左右声道 + 单通道增益，数值验证通过）。
+- 示例：`examples/recycled/legacy-2026-12/wav_channel_map.yaml`（交换左右声道 + 单通道增益，数值验证通过）。
 
 ---
 
@@ -918,7 +918,7 @@ orpheus_platform_memory_section_bind(...);
 ---
 
 ## 33. 电脑耳机音乐播放器工程（已实现）
-- 工程：`examples/headphone_music_player/project.yaml`。用法：在第一个“框架执行”大卡的“库/工程导入”勾选导入该 YAML，然后“▶ 运行”即可直接听到系统声音经本链路的效果。
+- 工程：`examples/recycled/legacy-2026-12/headphone_music_player/project.yaml`。用法：在第一个“框架执行”大卡的“库/工程导入”勾选导入该 YAML，然后“▶ 运行”即可直接听到系统声音经本链路的效果。
 - 实例链路：`device_in(loopback 2ch) → eq_shelf(biquad) → bass → midrange → treble → saturation → channel_router → delay(7ms/22%) → sleeping_beauty(响度补偿) → soft_clipper → limiter(净空保护) → device_out(phones)`；前后各接 `probe_rms` / `probe_peak` 观测。
 - 说明：该工程是《电脑耳机音乐播放》的参考级链路，可作为“元组件组合”的参考模板；只改参数、不改结构即可适应不同耳机偏好。
 

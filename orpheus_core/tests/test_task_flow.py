@@ -375,7 +375,7 @@ def test_timer_frequency_must_be_exact(registry):
 
 
 def test_task_sequence_example(registry):
-    source = ProjectLoader(registry).load(ROOT / "examples" / "task_sequence_demo.yaml")
+    source = ProjectLoader(registry).load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "task_sequence_demo.yaml")
     plan = GraphCompiler(registry).compile(flatten_project(source))
     assert plan.tasks[0]["frequency_hz"] == 100
     assert plan.execution_order == ["clock", "values", "divide", "consumer"]

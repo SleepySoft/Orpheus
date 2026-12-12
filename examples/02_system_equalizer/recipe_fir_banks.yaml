@@ -1,0 +1,46 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: filter
+    component: orpheus.builtin.fir_bank
+    label: 左路直通、右路五点平均
+    params:
+      channels: 2
+      num_taps: 5
+      num_filters: 2
+      coefs_mode: banked
+      initial_coefs_banked: 1,0,0,0,0,0.2,0.2,0.2,0.2,0.2
+      filter_indices: 0,1
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/banks.wav
+      sample_rate: 48000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: filter:in
+  - from: filter:out
+    to: output:in
+metadata:
+  name: 逐通道选择 FIR 系数集
+  description: 左声道选择单位响应，右声道选择五点移动平均；比较右路两帧群延迟和高频衰减。

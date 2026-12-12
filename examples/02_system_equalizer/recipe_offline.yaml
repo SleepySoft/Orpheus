@@ -1,0 +1,52 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: equalizer
+    component: example.s02.equalizer
+    label: 三段 EQ
+    params: {}
+    position:
+      x: 370
+      y: 120
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 输出电平
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/result.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: equalizer:in
+  - from: equalizer:out
+    to: rms:in
+  - from: rms:out
+    to: output:in
+metadata:
+  name: 同一 EQ 的文件验证
+  description: 不用声卡路由，复用同一 EQ 模块，导出文件比较频响和净空。
+imports:
+- components/equalizer/component.yaml

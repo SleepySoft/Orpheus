@@ -1,0 +1,56 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: quiet
+    component: orpheus.builtin.linear_gain
+    label: B 路一半幅值
+    params:
+      channels: 2
+      gain: 0.5
+    position:
+      x: 370
+      y: 120
+  - id: select
+    component: orpheus.builtin.n_way_mux
+    label: 每次到达执行（对照）
+    params:
+      channels: 2
+      inputs: 2
+      select: 1
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/arrival.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: select:in0
+  - from: source:out
+    to: quiet:in
+  - from: quiet:out
+    to: select:in1
+  - from: select:out
+    to: output:in
+metadata:
+  name: 普通选择器的逐到达语义
+  description: 有意保留两路驱动：每源块产生两次下游调用，导出长度应为源的两倍。

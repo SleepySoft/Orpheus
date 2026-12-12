@@ -59,7 +59,7 @@ def test_runtime_map_tracks_registered_gain_mode(tmp_path, gain_mode):
     registry = Registry([ROOT / "components"])
     registry.scan()
     project = flatten_project(
-        ProjectLoader(registry).load(ROOT / "examples" / "dsp_model_reference.yaml")
+        ProjectLoader(registry).load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "dsp_model_reference.yaml")
     )
     for node in project.graph.nodes.values():
         if node.component == "orpheus.builtin.gain":
@@ -100,7 +100,7 @@ def test_runtime_resolve_and_map() -> None:
     name = _new_name()
     with TestClient(create_app(ROOT)) as client:
         resp = client.post(
-            "/api/projects", json={"name": name, "from_example": "dsp_model_reference"}
+            "/api/projects", json={"name": name, "from_example": "recycled/legacy-2026-12/dsp_model_reference"}
         )
         assert resp.status_code == 201, resp.text
         compiled = client.post(f"/api/projects/{name}/compile")
@@ -227,7 +227,7 @@ def test_runtime_resolve_and_map() -> None:
     name2 = _new_name()
     with TestClient(create_app(ROOT)) as client:
         resp2 = client.post(
-            "/api/projects", json={"name": name2, "from_example": "dsp_model_reference"}
+            "/api/projects", json={"name": name2, "from_example": "recycled/legacy-2026-12/dsp_model_reference"}
         )
         assert resp2.status_code == 201, resp2.text
         doc2 = client.get(f"/api/projects/{name2}").json()

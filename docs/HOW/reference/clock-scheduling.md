@@ -415,10 +415,10 @@ DC/Nyquist只保存实部，其输入虚部不参与实频谱打包；一般复�
   长度、布局和分帧；输入尺寸继承不再依赖处理量子。声明规则见
   [组件模型](../03-component-model.md#数据布局分帧与互斥输入)。
 
-[可运行示例](../../../examples/spectral_roundtrip.yaml)使用矩形分析窗（不乘窗口）：
-`circular_buffer → rfft.spectrum → ifft.spectrum → overlap_add → gain(0.5)`。
+[可运行示例](../../../examples/07_spectral_processing/recipe_roundtrip.yaml)使用矩形分析窗（不乘窗口）：
+`circular_buffer → window(1) → rfft → decode → 单位权重 → encode → ifft → overlap_add → gain(0.5)`。
 256点、128帧移时重叠倍率为2，0.5由显式gain实现。组合的启动延迟为128帧，
-不是每批384帧；欲取完整尾部须继续输入零，当前EOS不会自动刷新所有算法状态。
+当前配方每次1帧；欲取完整尾部须继续输入零（配方自带128帧尾部静音），当前EOS不会自动刷新所有算法状态。
 OLA本身只将输入帧原点的首hop样本输出，没有另加一帧延迟。
 
 验收：
