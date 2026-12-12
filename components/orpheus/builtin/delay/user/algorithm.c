@@ -46,21 +46,28 @@ int orpheus_builtin_delay_reset(orpheus_builtin_delay_State* s) {
 }
 
 int orpheus_builtin_delay_algorithm(orpheus_builtin_delay_State* s, orpheus_builtin_delay_IO* io, const OrpheusProcessContext* ctx) {
-    if (!io->in.buffer || !io->out.buffer || !s->algorithm.buffer) return ORPHEUS_ERR_INVALID_ARG;
+    /* 未填写 valid_frames 的旧调用按本次量子；显式短尾只处理有效前缀。 */
+    const uint32_t frames = ctx->valid_frames && ctx->valid_frames < ctx->frame_count
+        ? ctx->valid_frames : ctx->frame_count;
+    if (!io->in.buffer || !io->out.buffer || !s->algorithm.buffer ||
+        io->in.buffer->frame_count < frames) return ORPHEUS_ERR_INVALID_ARG;
     uint32_t ch = (uint32_t)s->channels;
-    for (uint32_t n = 0; n < ctx->frame_count; ++n) {
+    const uint32_t distance = s->algorithm.delay_samples * ch;
+    for (uint32_t n = 0; n < frames; ++n) {
+        uint32_t idx = s->algorithm.write_pos >= distance
+            ? s->algorithm.write_pos - distance
+            : s->algorithm.capacity - (distance - s->algorithm.write_pos);
         for (uint32_t c = 0; c < ch; ++c) {
-            float x = io->in.samples[n * ch + c];
+            float x = io->in.samples[(size_t)n * ch + c];
             /* 零延迟先写后读，保留逐样本、逐通道的混合平滑顺序。 */
             s->algorithm.buffer[s->algorithm.write_pos + c] = x;
-            uint32_t idx = (s->algorithm.write_pos + s->algorithm.capacity - s->algorithm.delay_samples * ch) % s->algorithm.capacity;
             float delayed = s->algorithm.buffer[idx + c];
             s->algorithm.mix_smoothed += s->algorithm.mix_coeff * (s->mix - s->algorithm.mix_smoothed);
             float m = s->algorithm.mix_smoothed;
-            io->out.samples[n * ch + c] = (1.0f - m) * x + m * delayed;
+            io->out.samples[(size_t)n * ch + c] = (1.0f - m) * x + m * delayed;
         }
         s->algorithm.write_pos = (s->algorithm.write_pos + ch) % s->algorithm.capacity;
     }
-    io->out.buffer->frame_count = ctx->frame_count;
+    io->out.buffer->frame_count = frames;
     return orpheus_builtin_delay_emit_out(ctx, &io->out);
 }

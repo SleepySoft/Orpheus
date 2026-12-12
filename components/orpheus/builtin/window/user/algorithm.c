@@ -51,17 +51,21 @@ int orpheus_builtin_window_reset(orpheus_builtin_window_State* s) {
 int orpheus_builtin_window_algorithm(orpheus_builtin_window_State* s,
     orpheus_builtin_window_IO* io, const OrpheusProcessContext* ctx) {
     if (!ctx->frame_count) return ORPHEUS_OK;
-    if (!io->in.buffer || !io->out.buffer || io->in.buffer->frame_count < ctx->frame_count)
+    /* 未填写 valid_frames 的旧调用按本次量子；显式短尾只处理有效前缀。 */
+    const uint32_t frames = ctx->valid_frames && ctx->valid_frames < ctx->frame_count
+        ? ctx->valid_frames : ctx->frame_count;
+    if (!io->in.buffer || !io->out.buffer || io->in.buffer->frame_count < frames)
         return ORPHEUS_ERR_INVALID_ARG;
-    size_t bytes = (size_t)ctx->frame_count * s->channels * sizeof(float);
+    size_t bytes = (size_t)frames * s->channels * sizeof(float);
     uintptr_t x = (uintptr_t)io->in.samples, y = (uintptr_t)io->out.samples;
     if (x != y && (x >= y ? x - y < bytes : y - x < bytes)) return ORPHEUS_ERR_INVALID_ARG;
     bool repeat = !strcmp(s->mode, "repeat");
-    for (uint32_t f = 0; f < ctx->frame_count; ++f) {
+    for (uint32_t f = 0; f < frames; ++f) {
         float weight = repeat ? s->algorithm.coeffs[f % s->window_size]
             : f < (uint32_t)s->window_size ? s->algorithm.coeffs[f] : 1.0f;
         for (int32_t c = 0; c < s->channels; ++c)
             io->out.samples[(size_t)f * s->channels + c] = io->in.samples[(size_t)f * s->channels + c] * weight;
     }
+    io->out.buffer->frame_count = frames;
     return orpheus_builtin_window_emit_out(ctx, &io->out);
 }

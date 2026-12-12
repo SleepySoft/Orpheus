@@ -58,9 +58,16 @@ main_chain ──► mute ──► output
 `in` 为唯一驱动输入；保留原核按**交错样本**推进包络的顺序（不是每帧一次），
 整块计算后显式 `emit_out`，稳定出口编号为 `1`，通过 delivery 交付，不会合、不去重。
 prepare/reset 将当前增益直接对齐静音目标，运行期更新只改变目标。
+N 通道的实际一阶时间常数约为 `ramp_ms/N`，不是在 `ramp_ms` 到达精确静音。
+例如 48 kHz、20 ms 时，从全开切到静音，处理 960 帧后的增益约为单声道 0.368、双声道 0.135。
 
 参数按声明严格校验；越界、非有限值或错误类型返回 `ORPHEUS_ERR_INVALID_ARG`，
 不再隐式 clamp/类型转换；`mute` 必须传 float，不接受 bool/int。
+
+## 有效载荷
+
+`valid_frames` 为正且小于本次 `frame_count` 时，只处理并交付该前缀；未填时仍以本次 `frame_count` 为准。
+输入 `frame_count` 必须覆盖本次所需帧数，不能只看缓冲区容量。载荷不足返回 `ORPHEUS_ERR_INVALID_ARG`，不推进历史、不交付。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

@@ -14,6 +14,12 @@ width=1、air=0、mono_mix=1为常规M/S还原；width=0或mono_mix=0去掉Side�
 
 只接受2通道。三个旋钮逐样本平滑，修改air_fc需重新准备。高通保存跨样本历史，width放大后可接峰值保护；不含Haas延迟、HRTF、混响或独立声源分离，也不支持原地/部分重叠。
 
+## 低采样率与旧工程
+
+现有高通的反馈极点是 `(1−cos(w))/(1+sin(w))`，`w=2π·air_fc/Fs`。它在 `air_fc=3·Fs/8` 就达到 1，早于奈奎斯特频率。因此须使用本节点实际采样率，满足 `air_fc < 3·Fs/8` 且 f32 极点模严格小于 1。本修复不替换高通公式或自动改频。
+
+若不满足，`prepare` 在标准错误流报告 air_fc 和 Fs。非零 air 时启动失败；air=0 时跳过高通递归，width、mono_mix 仍可调节。此时热设非零 air 返回 `ORPHEUS_ERR_INVALID_ARG`，读回仍为 0。旧工程如 Fs=32 kHz、air_fc=14 kHz，须先保持 air=0，或把 air_fc 调到低于 12 kHz 并重新准备后再开启。
+
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 
 ## 完整接口与参数对照

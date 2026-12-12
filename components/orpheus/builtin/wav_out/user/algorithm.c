@@ -6,10 +6,10 @@
 #include <string.h>
 #ifdef _WIN32
 #include <direct.h>
-#define ORPHEUS_MKDIR(p) _mkdir(p)
+#include <wchar.h>
+#include <windows.h>
 #else
 #include <sys/stat.h>
-#define ORPHEUS_MKDIR(p) mkdir(p, 0755)
 #endif
 
 static void write_u16(uint8_t* p, uint16_t value) {
@@ -25,14 +25,31 @@ static int write_file(const orpheus_builtin_wav_out_State* s) {
     const char* slash = strrchr(s->file_path, '/');
     const char* backslash = strrchr(s->file_path, '\\');
     const char* separator = backslash && (!slash || backslash > slash) ? backslash : slash;
+#ifdef _WIN32
+    /* 组件路径是 UTF-8，不经过当前系统代码页。先校验完整路径，再创建直接父目录。 */
+    wchar_t path[sizeof(s->file_path)];
+    if (!MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s->file_path, -1,
+                             path, (int)(sizeof(path) / sizeof(path[0]))))
+        return ORPHEUS_ERR_INVALID_ARG;
+    if (separator && separator != s->file_path) {
+        /* UTF-8 字节偏移不是 UTF-16 下标，必须在宽字符串中重新定位。 */
+        wchar_t* cut = wcsrchr(path, (wchar_t)*separator);
+        if (!cut) return ORPHEUS_ERR_INVALID_ARG;
+        *cut = L'\0';
+        if (_wmkdir(path) && errno != EEXIST) return ORPHEUS_ERR_NOT_FOUND;
+        *cut = (wchar_t)*separator;
+    }
+    FILE* file = _wfopen(path, L"wb");
+#else
     if (separator && separator != s->file_path) {
         char directory[512];
         size_t length = (size_t)(separator - s->file_path);
         memcpy(directory, s->file_path, length);
         directory[length] = '\0';
-        if (ORPHEUS_MKDIR(directory) && errno != EEXIST) return ORPHEUS_ERR_NOT_FOUND;
+        if (mkdir(directory, 0755) && errno != EEXIST) return ORPHEUS_ERR_NOT_FOUND;
     }
     FILE* file = fopen(s->file_path, "wb");
+#endif
     if (!file) return ORPHEUS_ERR_NOT_FOUND;
     uint32_t size = s->algorithm.count * 2;
     uint8_t header[44];

@@ -94,12 +94,40 @@ static int update_parameter(orpheus_builtin_spatial_enhancer_Parameters* p, cons
     }
     return ORPHEUS_ERR_NOT_FOUND;
 }
+static int parameter_value(const orpheus_builtin_spatial_enhancer_Parameters* p, const char* key, OrpheusValue* value) {
+    (void)p; (void)key; (void)value;
+    if (strcmp(key, "width")==0) {
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->width; return ORPHEUS_OK;
+    }
+    if (strcmp(key, "air")==0) {
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->air; return ORPHEUS_OK;
+    }
+    if (strcmp(key, "mono_mix")==0) {
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->mono_mix; return ORPHEUS_OK;
+    }
+    if (strcmp(key, "air_fc")==0) {
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->air_fc; return ORPHEUS_OK;
+    }
+    if (strcmp(key, "channels")==0) {
+        value->type=ORPHEUS_VALUE_INT; value->value.i32=p->channels; return ORPHEUS_OK;
+    }
+    return ORPHEUS_ERR_NOT_FOUND;
+}
 static int set_parameter(void* state, const char* key, const OrpheusValue* value) {
     orpheus_builtin_spatial_enhancer_State* s=(orpheus_builtin_spatial_enhancer_State*)state;
     if (!s || !s->_orpheus_alive || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
     orpheus_builtin_spatial_enhancer_Parameters before, candidate; snapshot_parameters(s, &before); candidate=before;
     int result=update_parameter(&candidate, key, value);
     if (result!=ORPHEUS_OK) return result;
+    OrpheusValue checked; result=parameter_value(&candidate, key, &checked);
+    if (result!=ORPHEUS_OK) return result;
+    result=orpheus_builtin_spatial_enhancer_set_parameter(s, key, &checked);
+    if (result!=ORPHEUS_OK) { commit_parameters(s, &before); return result; }
+    orpheus_builtin_spatial_enhancer_Parameters after; snapshot_parameters(s, &after);
+    result=update_parameter(&after, key, &checked);
+    if (result!=ORPHEUS_OK) { commit_parameters(s, &before); return result; }
+    candidate=after;
+    s->_orpheus_cleanup_pending=true;
     commit_parameters(s, &candidate); return ORPHEUS_OK;
 }
 static int get_parameter(void* state, const char* key, OrpheusValue* value) {

@@ -38,7 +38,12 @@ fdp_signal ──► square ──► saturation(limit=0.5) ──► sink
 稳定出口编号为 `1`，通过 delivery 交付，不等待会合、不去重。支持原地计算。
 
 参数按声明严格校验；越界或错误类型返回 `ORPHEUS_ERR_INVALID_ARG`，
-不再隐式 clamp/类型转换。`channels` 是重启参数，不可运行期更新。
+不再隐式 clamp/类型转换。`channels` 是重启参数，不可运行期更新。`reset` 没有历史要清理，保留原通道数；旧版在复位后强制改回 2 的行为已修正。
+
+## 有效载荷
+
+`valid_frames` 为正且小于本次 `frame_count` 时，只处理并交付该前缀；未填时仍以本次 `frame_count` 为准。
+输入 `frame_count` 必须覆盖本次所需帧数，不能只看缓冲区容量。载荷不足返回 `ORPHEUS_ERR_INVALID_ARG`，不推进历史、不交付。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

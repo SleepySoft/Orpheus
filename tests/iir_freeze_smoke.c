@@ -15,7 +15,7 @@ static int create(const OrpheusComponentInterface* api, IirBankState* state, Orp
     return api->create(&handle,config);
 }
 
-typedef struct { unsigned calls,bulk; int failure; OrpheusSlotInfo slot; } Capture;
+typedef struct { unsigned calls,ready,bulk; int failure,ready_failure; OrpheusSlotInfo slot; } Capture;
 static OrpheusSlotId add(void* user, const OrpheusSlotInfo* slot) {
     Capture* capture=user;
     if (slot->kind==ORPHEUS_SLOT_BULK) { capture->slot=*slot; capture->bulk++; }
@@ -23,8 +23,18 @@ static OrpheusSlotId add(void* user, const OrpheusSlotInfo* slot) {
 }
 static int emit(void* user, uint32_t port, const OrpheusDelivery* delivery) {
     Capture* capture=user;
-    if (port!=1 || !delivery || !delivery->buffer || delivery->frame_index!=777 ||
-        delivery->epoch!=9 || delivery->buffer->frame_count!=3) return ORPHEUS_ERR_INVALID_ARG;
+    if (!delivery || delivery->frame_index!=777 || delivery->epoch!=9)
+        return ORPHEUS_ERR_INVALID_ARG;
+    /* The pure ready trigger must precede each audio delivery. */
+    if (port==2) {
+        if (delivery->buffer || capture->ready!=capture->calls)
+            return ORPHEUS_ERR_INVALID_ARG;
+        capture->ready++;
+        return capture->ready_failure;
+    }
+    if (port!=1 || capture->ready!=capture->calls+1 ||
+        !delivery->buffer || delivery->buffer->frame_count!=3)
+        return ORPHEUS_ERR_INVALID_ARG;
     capture->calls++;
     return capture->failure;
 }
@@ -57,7 +67,7 @@ static int check_delivery(const OrpheusComponentInterface* api) {
     float z1[64]={0},z2[64]={0};
     for (unsigned pass=0;pass<2;++pass) {
         capture.failure=pass ? 0 : ORPHEUS_ERR_PROCESSING;
-        CHECK(api->process(&state,&ctx)==capture.failure && capture.calls==pass+1);
+        CHECK(api->process(&state,&ctx)==capture.failure && capture.calls==pass+1 && capture.ready==pass+1);
         for (unsigned n=0;n<3;++n) for (unsigned c=0;c<64;++c) {
             float x=input[n*64+c],y=.5f*x+z1[c];
             z1[c]=.25f*x+z2[c]-(-.5f*y);z2[c]=0.0f*x-0.0f*y;
@@ -80,9 +90,14 @@ static int check_delivery(const OrpheusComponentInterface* api) {
     CHECK(api->process(&state,&ctx)==ORPHEUS_ERR_INVALID_ARG);
     out.data=state.algorithm.shared;
     CHECK(api->process(&state,&ctx)==ORPHEUS_ERR_INVALID_ARG &&
-        !memcmp(&saved,&state.algorithm,sizeof(saved)) && capture.calls==2);
+        !memcmp(&saved,&state.algorithm,sizeof(saved)) && capture.calls==2 && capture.ready==2);
     ctx.frame_count=0;outputs[0]=NULL;
-    CHECK(api->process(&state,&ctx)==0 && capture.calls==2);
+    CHECK(api->process(&state,&ctx)==0 && capture.calls==2 && capture.ready==2);
+    /* A failed ready delivery must not call out or swallow the status. */
+    ctx.frame_count=3;outputs[0]=&out;out.data=output;
+    capture.ready_failure=ORPHEUS_ERR_PROCESSING;
+    CHECK(api->process(&state,&ctx)==ORPHEUS_ERR_PROCESSING &&
+          capture.ready==3 && capture.calls==2);
     values[2].value.str="per_channel";
     CHECK(api->prepare(&state,&config)==0);
     capture.bulk=0;

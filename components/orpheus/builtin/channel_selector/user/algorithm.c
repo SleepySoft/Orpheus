@@ -67,26 +67,48 @@ int orpheus_builtin_channel_selector_reset(orpheus_builtin_channel_selector_Stat
     return ORPHEUS_OK;
 }
 
+static int64_t selected_index(const orpheus_builtin_channel_selector_State* s, int32_t c, int64_t total) {
+    int64_t index = (int64_t)s->algorithm.indices[c] - s->index_base;
+    return index >= total && s->high_index_policy ? total - 1 : index;
+}
+
 int orpheus_builtin_channel_selector_algorithm(orpheus_builtin_channel_selector_State* s,
     orpheus_builtin_channel_selector_IO* io, const OrpheusProcessContext* ctx) {
     if (!ctx->frame_count) return ORPHEUS_OK;
+    /* 未填写 valid_frames 的旧调用按本次量子；显式短尾只处理有效前缀。 */
+    const uint32_t frames = ctx->valid_frames && ctx->valid_frames < ctx->frame_count
+        ? ctx->valid_frames : ctx->frame_count;
     const OrpheusBuffer* inputs[] = {io->a.buffer, io->b.buffer, io->base.buffer};
-    for (unsigned i = 0; i < 3; ++i)
-        if (inputs[i] && (!inputs[i]->data || inputs[i]->frame_capacity < ctx->frame_count))
+    bool short_input[3] = {false};
+    for (unsigned i = 0; i < 3; ++i) {
+        if (!inputs[i]) continue;
+        if (!inputs[i]->data || inputs[i]->frame_capacity < frames)
             return ORPHEUS_ERR_INVALID_ARG;
+        /* 兼容旧式裸 ABI 调用：未传交付、有效帧和各输入长度时用容量。 */
+        bool unspecified = !ctx->delivery && !ctx->valid_frames && !inputs[i]->frame_count;
+        short_input[i] = !unspecified && inputs[i]->frame_count < frames;
+    }
     if (!io->out.buffer) return ORPHEUS_OK;
-    size_t bytes = (size_t)ctx->frame_count * s->channels_out * sizeof(float);
+    size_t bytes = (size_t)frames * s->channels_out * sizeof(float);
     for (unsigned i = 0; i < 3; ++i)
-        if (inputs[i] && overlap(inputs[i]->data, (size_t)ctx->frame_count * inputs[i]->channels * sizeof(float),
+        if (inputs[i] && overlap(inputs[i]->data, (size_t)frames * inputs[i]->channels * sizeof(float),
             io->out.samples, bytes)) return ORPHEUS_ERR_INVALID_ARG;
     int64_t total = (int64_t)s->channels_a + s->channels_b;
+    /* 先排查全部实际读取的支路再写首样本。未选中或禁用的支路无需等齐。 */
+    if (s->accumulate && short_input[2]) return ORPHEUS_ERR_INVALID_ARG;
+    if (s->enabled && (short_input[0] || short_input[1])) {
+        for (int32_t c = 0; c < s->channels_out; ++c) {
+            int64_t index = selected_index(s, c, total);
+            if (index >= 0 && index < total && short_input[index < s->channels_a ? 0 : 1])
+                return ORPHEUS_ERR_INVALID_ARG;
+        }
+    }
     for (int32_t c = 0; c < s->channels_out; ++c) {
-        int64_t index = (int64_t)s->algorithm.indices[c] - s->index_base;
-        if (index >= total && s->high_index_policy) index = total - 1;
+        int64_t index = selected_index(s, c, total);
         const OrpheusBuffer* input = !s->enabled || index < 0 || index >= total
             ? NULL : index < s->channels_a ? io->a.buffer : io->b.buffer;
         uint32_t channel = index < s->channels_a ? (uint32_t)index : (uint32_t)(index - s->channels_a);
-        for (uint32_t n = 0; n < ctx->frame_count; ++n) {
+        for (uint32_t n = 0; n < frames; ++n) {
             float* output = io->out.samples + (size_t)n * s->channels_out + c;
             const float* original = s->accumulate && io->base.buffer
                 ? io->base.samples + (size_t)n * s->channels_out + c : NULL;
@@ -103,5 +125,6 @@ int orpheus_builtin_channel_selector_algorithm(orpheus_builtin_channel_selector_
             }
         }
     }
+    io->out.buffer->frame_count = frames;
     return orpheus_builtin_channel_selector_emit_out(ctx, &io->out);
 }

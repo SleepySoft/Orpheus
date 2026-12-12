@@ -22,7 +22,7 @@ static const OrpheusComponentDescriptor descriptor = {
     .params=params, .param_count=6,
     .state_size=sizeof(orpheus_builtin_interp_lut_State), .alignment=_Alignof(orpheus_builtin_interp_lut_State),
     .scratch_size=0, .latency_samples=0,
-    .realtime_safe=true, .supports_inplace=true
+    .realtime_safe=false, .supports_inplace=true
 };
 static const OrpheusComponentDescriptor* get_descriptor(void) { return &descriptor; }
 

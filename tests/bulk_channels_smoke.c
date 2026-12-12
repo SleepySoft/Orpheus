@@ -27,16 +27,16 @@ static int wide(unsigned channels) {
     for(unsigned i=0;i<channels*5;++i) bus[i]=bits[i%8]^(i<<8);
     OrpheusBuffer input={.data=bus,.channels=channels,.frame_count=5,.frame_capacity=5,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
     OrpheusBuffer output={.data=packed,.channels=channels,.frame_capacity=5,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
-    OrpheusBuffer branches[128];OrpheusBuffer* outputs[128];const OrpheusBuffer* inputs[128];
+    OrpheusBuffer branches[128];OrpheusBuffer* outputs[128];const OrpheusBuffer* inputs[129]={0}; /* final slot: pure tick */
     for(unsigned c=0;c<channels;++c) {
         branches[c]=(OrpheusBuffer){.data=mono[c],.channels=1,.frame_capacity=5,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
         outputs[c]=branches+c;inputs[c]=branches+channels-1-c;
     }
-    const OrpheusBuffer* in[]={&input};OrpheusBuffer* out[]={&output};
-    OrpheusProcessContext context={.inputs=in,.outputs=outputs,.input_count=1,.output_count=channels,.frame_count=32};
+    const OrpheusBuffer* in[]={&input,NULL};OrpheusBuffer* out[]={&output};
+    OrpheusProcessContext context={.inputs=in,.outputs=outputs,.input_count=2,.output_count=channels,.frame_count=32};
     CHECK(apis[1]->process(states[1],&context)==ORPHEUS_OK);
     for(unsigned c=0;c<channels;++c) for(unsigned i=0;i<5;++i) CHECK(mono[c][i]==bus[i*channels+c]);
-    context.inputs=inputs;context.input_count=channels;context.outputs=out;context.output_count=1;
+    context.inputs=inputs;context.input_count=channels+1;context.outputs=out;context.output_count=1;
     CHECK(apis[0]->process(states[0],&context)==ORPHEUS_OK && output.frame_count==5);
     for(unsigned c=0;c<channels;++c) for(unsigned i=0;i<5;++i) CHECK(packed[i*channels+c]==bus[i*channels+channels-1-c]);
     values[0].value.i32=129;
@@ -68,8 +68,14 @@ int main(void) {
     OrpheusBuffer out={.data=packed,.channels=3,.frame_capacity=5,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
     OrpheusBuffer m[3];
     for(unsigned i=0;i<3;++i) m[i]=(OrpheusBuffer){.data=mono[i],.channels=1,.frame_capacity=5,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
-    const OrpheusBuffer* ins[]={&in};OrpheusBuffer* outs[]={m,m+1,m+2};
-    OrpheusProcessContext context={.inputs=ins,.outputs=outs,.input_count=1,.output_count=3,.frame_count=128};
+    const OrpheusBuffer* ins[]={&in,NULL};OrpheusBuffer* outs[]={m,m+1,m+2};
+    OrpheusProcessContext context={.inputs=ins,.outputs=outs,.input_count=2,.output_count=3,.frame_count=128};
+    /* The tick slot is part of the signature, but must never carry PCM. */
+    context.input_count=1;
+    CHECK(split->process(states[1],&context)==ORPHEUS_ERR_INVALID_ARG);
+    context.input_count=2;ins[1]=&in;
+    CHECK(split->process(states[1],&context)==ORPHEUS_ERR_INVALID_ARG);
+    ins[1]=NULL;
     memset(mono,0x5a,sizeof(mono));m[2].frame_capacity=4;
     CHECK(split->process(states[1],&context)==ORPHEUS_ERR_INVALID_ARG);
     for(unsigned i=0;i<sizeof(mono);++i) CHECK(((unsigned char*)mono)[i]==0x5a);
@@ -84,8 +90,8 @@ int main(void) {
         for(unsigned i=0;i<5;++i) CHECK(mono[c][i]==bus[i*3+c]);
     }
     outs[1]=NULL;CHECK(split->process(states[1],&context)==ORPHEUS_OK);outs[1]=m+1;
-    const OrpheusBuffer* branches[]={m+2,NULL,m};OrpheusBuffer* output[]={&out};
-    context.inputs=branches;context.input_count=3;context.outputs=output;context.output_count=1;
+    const OrpheusBuffer* branches[]={m+2,NULL,m,NULL};OrpheusBuffer* output[]={&out};
+    context.inputs=branches;context.input_count=4;context.outputs=output;context.output_count=1;
     out.frame_capacity=4;memset(packed,0x5a,sizeof(packed));
     CHECK(join->process(states[0],&context)==ORPHEUS_ERR_INVALID_ARG);out.frame_capacity=5;
     out.data=mono[0];CHECK(join->process(states[0],&context)==ORPHEUS_ERR_INVALID_ARG);out.data=packed;

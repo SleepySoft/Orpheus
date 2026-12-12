@@ -19,12 +19,13 @@ static const OrpheusParameter params[] = {
     {.id="db_epsilon", .name="dB统计正偏置", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=2.220446050e-16f}, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .readback=true, .persistent=true, .affects_signature=false},
     {.id="rms_db", .name="最大通道均方dB", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=0.000000000e+00f}, .update_policy=ORPHEUS_UPDATE_IMMEDIATE, .unit="", .readback=true, .persistent=false, .affects_signature=false},
     {.id="peak_db", .name="全块峰值dB", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=0.000000000e+00f}, .update_policy=ORPHEUS_UPDATE_IMMEDIATE, .unit="", .readback=true, .persistent=false, .affects_signature=false},
+    {.id="timing_mode", .name="包络计时（0 兼容，1 按真实毫秒）", .type=ORPHEUS_VALUE_INT, .default_value={.type=ORPHEUS_VALUE_INT, .value.i32=0}, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .readback=true, .persistent=true, .affects_signature=false, .min_i32=0, .max_i32=1},
 };
 
 static const OrpheusComponentDescriptor descriptor = {
-    .id="orpheus.builtin.level_detect", .version="1.1.0", .abi_version=7,
+    .id="orpheus.builtin.level_detect", .version="1.2.0", .abi_version=7,
     .ports=ports, .port_count=4,
-    .params=params, .param_count=9,
+    .params=params, .param_count=10,
     .state_size=sizeof(orpheus_builtin_level_detect_State), .alignment=_Alignof(orpheus_builtin_level_detect_State),
     .scratch_size=0, .latency_samples=0,
     .realtime_safe=true, .supports_inplace=true
@@ -42,6 +43,7 @@ static void snapshot_parameters(const orpheus_builtin_level_detect_State* s, orp
     p->db_epsilon=s->db_epsilon;
     p->rms_db=s->rms_db;
     p->peak_db=s->peak_db;
+    p->timing_mode=s->timing_mode;
 }
 static void commit_parameters(orpheus_builtin_level_detect_State* s, const orpheus_builtin_level_detect_Parameters* p) {
     (void)s; (void)p;
@@ -54,6 +56,7 @@ static void commit_parameters(orpheus_builtin_level_detect_State* s, const orphe
     s->db_epsilon=p->db_epsilon;
     s->rms_db=p->rms_db;
     s->peak_db=p->peak_db;
+    s->timing_mode=p->timing_mode;
 }
 static void default_parameters(orpheus_builtin_level_detect_Parameters* p) {
     memset(p, 0, sizeof(*p));
@@ -66,6 +69,7 @@ static void default_parameters(orpheus_builtin_level_detect_Parameters* p) {
     p->db_epsilon=2.220446050e-16f;
     p->rms_db=0.000000000e+00f;
     p->peak_db=0.000000000e+00f;
+    p->timing_mode=0;
 }
 static int update_parameter(orpheus_builtin_level_detect_Parameters* p, const char* key, const OrpheusValue* value) {
     if (!p || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
@@ -125,6 +129,12 @@ static int update_parameter(orpheus_builtin_level_detect_Parameters* p, const ch
         p->peak_db=value->value.f32;
         return ORPHEUS_OK;
     }
+    if (strcmp(key, "timing_mode") == 0) {
+        if (value->type!=ORPHEUS_VALUE_INT) return ORPHEUS_ERR_INVALID_ARG;
+        if (value->value.i32<0 || value->value.i32>1) return ORPHEUS_ERR_INVALID_ARG;
+        p->timing_mode=value->value.i32;
+        return ORPHEUS_OK;
+    }
     return ORPHEUS_ERR_NOT_FOUND;
 }
 static int parameter_value(const orpheus_builtin_level_detect_Parameters* p, const char* key, OrpheusValue* value) {
@@ -155,6 +165,9 @@ static int parameter_value(const orpheus_builtin_level_detect_Parameters* p, con
     }
     if (strcmp(key, "peak_db")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->peak_db; return ORPHEUS_OK;
+    }
+    if (strcmp(key, "timing_mode")==0) {
+        value->type=ORPHEUS_VALUE_INT; value->value.i32=p->timing_mode; return ORPHEUS_OK;
     }
     return ORPHEUS_ERR_NOT_FOUND;
 }
@@ -208,6 +221,9 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
     }
     if (strcmp(key, "peak_db")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->peak_db; return ORPHEUS_OK;
+    }
+    if (strcmp(key, "timing_mode")==0) {
+        value->type=ORPHEUS_VALUE_INT; value->value.i32=s->timing_mode; return ORPHEUS_OK;
     }
     return ORPHEUS_ERR_NOT_FOUND;
 }
@@ -292,6 +308,8 @@ static int register_slots(void* state, const OrpheusRegistry* reg) {
     if (ORPHEUS_REG_SLOT(reg, s, rms_db, ORPHEUS_SLOT_PROBE, "rms_db", "最大通道均方dB", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_IMMEDIATE, .unit="", .flags=ORPHEUS_SLOT_READBACK)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, peak_db, ORPHEUS_SLOT_PROBE, "peak_db", "全块峰值dB", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_IMMEDIATE, .unit="", .flags=ORPHEUS_SLOT_READBACK)==ORPHEUS_SLOT_ID_INVALID)
+        return ORPHEUS_ERR_PROCESSING;
+    if (ORPHEUS_REG_SLOT(reg, s, timing_mode, ORPHEUS_SLOT_SETTING, "timing_mode", "包络计时（0 兼容，1 按真实毫秒）", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_i32=0, .max_i32=1)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }

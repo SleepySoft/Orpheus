@@ -18,6 +18,8 @@
 
 示例：`file_path: "outputs/demo.wav"` 会在工程目录下创建 `outputs/` 目录并写入 `demo.wav`。
 
+Windows 上目录和文件名均按 UTF-8 解码，使用系统宽字符接口，支持中文路径。直接从 C 接口传入路径时请使用 UTF-8；无效字节在落盘时返回 `ORPHEUS_ERR_INVALID_ARG`，不会改用系统代码页重试。已有同名文件仍会被覆盖；导出后请确认目标文件或检查错误日志。
+
 ### 输出格式
 
 - 容器：RIFF/WAVE

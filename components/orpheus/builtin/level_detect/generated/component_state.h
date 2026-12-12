@@ -12,6 +12,7 @@ typedef struct orpheus_builtin_level_detect_Parameters {
     float db_epsilon;
     float rms_db;
     float peak_db;
+    int32_t timing_mode;
 } orpheus_builtin_level_detect_Parameters;
 
 /* validate 为非实时纯校验：候选参数有效后、任何既有 State 改动前调用。
@@ -27,6 +28,7 @@ typedef struct orpheus_builtin_level_detect_State {
     float db_epsilon;
     float rms_db;
     float peak_db;
+    int32_t timing_mode;
 #if defined(__cplusplus)
     alignas(8) bool _orpheus_alive;
 #else

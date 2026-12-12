@@ -27,6 +27,7 @@ int orpheus_builtin_spatial_enhancer_algorithm(orpheus_builtin_spatial_enhancer_
    reset 入口可更新运行状态；未声明时清空 algorithm（有 destroy 时先收尾）。 */
 int orpheus_builtin_spatial_enhancer_prepare(orpheus_builtin_spatial_enhancer_State* state, const OrpheusConfig* config);
 int orpheus_builtin_spatial_enhancer_reset(orpheus_builtin_spatial_enhancer_State* state);
+int orpheus_builtin_spatial_enhancer_set_parameter(orpheus_builtin_spatial_enhancer_State* state, const char* key, const OrpheusValue* value);
 #if defined(__cplusplus)
 }
 #endif

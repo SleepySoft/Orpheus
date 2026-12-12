@@ -8,8 +8,9 @@ description: >-
   按通道声明顺序以小于比较归约，输出10log10(最大通道均方+db_epsilon)及20log10(全块峰值+db_epsilon)。
   默认正偏置为2.22044605e-16（float32存储），不是噪声门；不做sqrt或全通道平均，保留NaN位置语义。
   rms0/peak0为1×1控制数据端口，经普通同步连接可供同周期下游读取；参数控制连接仍有一块延迟。
-  level在统计模式别名rms_db；音频out可不接，已接时逐字节直通。零帧不推进，reset恢复静音dB值。
-version: 1.1.0
+  level在统计模式别名rms_db；统计模式音频out可不接，已接时逐字节直通。零帧不推进，reset恢复静音dB值。
+  timing_mode=0 保留历史包络与参数缓存；1 仅限平滑模式，按实际采样率和帧数计算毫秒包络，热改在下次交付生效。
+version: 1.2.0
 abi_version: 7
 package_type: source
 algorithm:
@@ -70,6 +71,13 @@ interfaces:
   db_epsilon: {name: dB统计正偏置, type: float, default: 2.22044605e-16, update_policy: restart_required}
   rms_db: {name: 最大通道均方dB, type: float, default: 0.0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
   peak_db: {name: 全块峰值dB, type: float, default: 0.0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
+  timing_mode:
+    name: 包络计时（0 兼容，1 按真实毫秒）
+    type: int
+    default: 0
+    range: [0, 1]
+    update_policy: restart_required
+    description: 仅 execution_mode=0 可选 1；峰值按样本、RMS 按块时长，升降分别用 attack 和 release。统计模式须为 0。
 memory:
   state_size: 0
   scratch_size: 0

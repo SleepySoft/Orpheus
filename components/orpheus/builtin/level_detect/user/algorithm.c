@@ -4,7 +4,9 @@
 #include <string.h>
 
 int orpheus_builtin_level_detect_validate(const orpheus_builtin_level_detect_Parameters* p) {
-    return p->execution_mode==1 && p->db_epsilon<=0 ? ORPHEUS_ERR_INVALID_ARG : ORPHEUS_OK;
+    if(p->execution_mode==1 && (p->db_epsilon<=0 || p->timing_mode!=0))
+        return ORPHEUS_ERR_INVALID_ARG;
+    return ORPHEUS_OK;
 }
 
 int orpheus_builtin_level_detect_reset(orpheus_builtin_level_detect_State* s) {
@@ -26,6 +28,11 @@ static float coefficient(float ms,uint32_t rate) {
 }
 
 int orpheus_builtin_level_detect_prepare(orpheus_builtin_level_detect_State* s,const OrpheusConfig* config) {
+    if(s->timing_mode==1) {
+        if(!isfinite(config->sample_rate) || config->sample_rate<=0)
+            return ORPHEUS_ERR_INVALID_ARG;
+        return orpheus_builtin_level_detect_reset(s);
+    }
     s->algorithm.attack_coeff=coefficient(s->attack_ms,config->sample_rate);
     s->algorithm.release_coeff=coefficient(s->release_ms,config->sample_rate);
     return orpheus_builtin_level_detect_reset(s);
@@ -34,8 +41,14 @@ int orpheus_builtin_level_detect_prepare(orpheus_builtin_level_detect_State* s,c
 int orpheus_builtin_level_detect_set_parameter(orpheus_builtin_level_detect_State* s,
     const char* key,const OrpheusValue* value) {
     (void)value;
+    if(!strcmp(key,"timing_mode")) return ORPHEUS_ERR_UNSUPPORTED;
     if(s->execution_mode==1) return ORPHEUS_ERR_INVALID_ARG;
     return !strcmp(key,"attack_ms") || !strcmp(key,"release_ms") ? ORPHEUS_OK : ORPHEUS_ERR_NOT_FOUND;
+}
+
+/* 按实际交付的音频时长推进；小步长时直接作 1-exp 会损失精度。 */
+static float duration_step(float ms,double sample_rate,uint32_t frames) {
+    return (float)-expm1(-1000.0*(double)frames/(ms*sample_rate));
 }
 
 static bool overlap(const void* a,size_t na,const void* b,size_t nb) {
@@ -90,6 +103,17 @@ int orpheus_builtin_level_detect_algorithm(orpheus_builtin_level_detect_State* s
         }
     } else {
         float maximum=0.0f;
+        float attack,release;
+        if(s->timing_mode==1) {
+            if(!isfinite(ctx->sample_rate) || ctx->sample_rate<=0)
+                return ORPHEUS_ERR_INVALID_ARG;
+            uint32_t step_frames=s->mode==1 ? frames : 1;
+            attack=duration_step(s->attack_ms,ctx->sample_rate,step_frames);
+            release=duration_step(s->release_ms,ctx->sample_rate,step_frames);
+        } else {
+            attack=s->algorithm.attack_coeff;
+            release=s->algorithm.release_coeff;
+        }
         if(s->mode==1) {
             float power[32]={0};
             for(uint32_t n=0;n<frames;n++) for(uint32_t c=0;c<channels;c++) {
@@ -98,14 +122,16 @@ int orpheus_builtin_level_detect_algorithm(orpheus_builtin_level_detect_State* s
             }
             for(uint32_t c=0;c<channels;c++) {
                 float rms=sqrtf(power[c]/(float)frames);
-                s->algorithm.env[c]+=s->algorithm.attack_coeff*(rms-s->algorithm.env[c]);
+                /* 兼容路径无论升降都只推进一次旧 attack。 */
+                float rate=s->timing_mode==1 && rms<s->algorithm.env[c] ? release : attack;
+                s->algorithm.env[c]+=rate*(rms-s->algorithm.env[c]);
                 if(s->algorithm.env[c]>maximum) maximum=s->algorithm.env[c];
             }
         } else {
             for(size_t n=0;n<(size_t)frames*channels;n++) {
                 uint32_t c=(uint32_t)(n%channels);
                 float magnitude=values[n]>=0.0f ? values[n] : -values[n];
-                float rate=magnitude>s->algorithm.env[c] ? s->algorithm.attack_coeff : s->algorithm.release_coeff;
+                float rate=magnitude>s->algorithm.env[c] ? attack : release;
                 s->algorithm.env[c]+=rate*(magnitude-s->algorithm.env[c]);
                 if(s->algorithm.env[c]>maximum) maximum=s->algorithm.env[c];
             }

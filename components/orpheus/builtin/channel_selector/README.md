@@ -14,6 +14,11 @@ A有2路、B有1路且index_base=0时，索引0/1/2依次表示A0/A1/B0。indice
 
 越界默认静音，high_index_policy可将过高索引夹到末通道；负索引仍无效。enabled=false时不读取候选音频；累加模式保留base，非累加输出正零。每个入口到达都计算，不等待或合并；indices/gains文本需完整有效，输出与输入不重叠。
 
+## 有效载荷
+
+`valid_frames` 为正且小于本次 `frame_count` 时，只处理并交付该前缀；未填时仍以本次 `frame_count` 为准。
+仅对实际读取的候选输入和启用累加时的基底检查有效载荷；短载荷返回 `ORPHEUS_ERR_INVALID_ARG`，不部分交付。空指针仍表示未接。仅在旧式裸 ABI 调用没有 Delivery、`valid_frames` 及相应输入的 `frame_count` 时，沿用按容量读取。
+
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 
 ## 完整接口与参数对照

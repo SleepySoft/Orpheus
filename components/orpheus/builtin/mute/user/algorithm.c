@@ -31,12 +31,16 @@ int orpheus_builtin_mute_set_parameter(orpheus_builtin_mute_State* s,
 
 int orpheus_builtin_mute_algorithm(orpheus_builtin_mute_State* s,
         orpheus_builtin_mute_IO* io, const OrpheusProcessContext* ctx) {
-    if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
+    /* 未填写 valid_frames 的旧调用按本次量子；显式短尾只处理有效前缀。 */
+    const uint32_t frames = ctx->valid_frames && ctx->valid_frames < ctx->frame_count
+        ? ctx->valid_frames : ctx->frame_count;
+    if (!io->in.buffer || !io->out.buffer ||
+        io->in.buffer->frame_count < frames) return ORPHEUS_ERR_INVALID_ARG;
     /* 保留原核按交错样本推进包络的顺序，不改成逐帧斜坡。 */
-    for (uint32_t i = 0; i < ctx->frame_count * (uint32_t)s->channels; ++i) {
+    for (size_t i = 0; i < (size_t)frames * s->channels; ++i) {
         s->algorithm.gain_linear += s->algorithm.smoothing_coeff * (s->algorithm.target_linear - s->algorithm.gain_linear);
         io->out.samples[i] = io->in.samples[i] * s->algorithm.gain_linear;
     }
-    io->out.buffer->frame_count = ctx->frame_count;
+    io->out.buffer->frame_count = frames;
     return orpheus_builtin_mute_emit_out(ctx, &io->out);
 }

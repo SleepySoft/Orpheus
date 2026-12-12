@@ -1,5 +1,7 @@
 #include "component_state.h"
+#include <float.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -23,9 +25,24 @@ int orpheus_builtin_biquad_bank_reset(orpheus_builtin_biquad_bank_State* s) {
 }
 
 static int initialize_coefficients(float* coefficients, const char* initial, float fc, float q,
-        float gain_db, float sample_rate) {
+        float gain_db, double sample_rate, unsigned stage) {
     if (!initial[0]) {
-        peaking_coefficients(coefficients, fc, q, gain_db, sample_rate);
+        if (fc < 0.5 * sample_rate) {
+            peaking_coefficients(coefficients, fc, q, gain_db, (float)sample_rate);
+            /* 按实际 f32 系数做 Jury 严格稳定性判定。 */
+            if (isfinite(coefficients[0]) && isfinite(coefficients[1]) && isfinite(coefficients[2])
+                && fabsf(coefficients[4]) < 1.0f
+                && fabs((double)coefficients[3]) < 1.0 + (double)coefficients[4])
+                return ORPHEUS_OK;
+        }
+        if (gain_db != 0.0f) {
+            fprintf(stderr, "biquad_bank: fc%u=%.9g Hz, Fs=%.12g Hz; 请将 fc 设在 Fs/2 以下，"
+                "并远离直流或奈奎斯特边界以保证 f32 极点稳定。\n", stage, (double)fc, sample_rate);
+            return ORPHEUS_ERR_INVALID_ARG;
+        }
+        /* 单位节写入原槽；后续显式 BULK 仍可覆盖。 */
+        coefficients[0] = 1.0f;
+        coefficients[1] = coefficients[2] = coefficients[3] = coefficients[4] = 0.0f;
         return ORPHEUS_OK;
     }
     for (uint32_t i = 0; i < 5; ++i) {
@@ -44,13 +61,13 @@ static int initialize_coefficients(float* coefficients, const char* initial, flo
 }
 
 int orpheus_builtin_biquad_bank_prepare(orpheus_builtin_biquad_bank_State* s, const OrpheusConfig* config) {
-    if (config->sample_rate <= 0.0 ||
+    if (!isfinite(config->sample_rate) || config->sample_rate <= 0.0 || config->sample_rate > FLT_MAX ||
         (strcmp(s->form, "df1") != 0 && strcmp(s->form, "df2t") != 0)) return ORPHEUS_ERR_INVALID_ARG;
     int rc = initialize_coefficients(s->algorithm.stage0.coefs, s->bq0_coefs,
-        s->fc0, s->q0, s->gain_db0, (float)config->sample_rate);
+        s->fc0, s->q0, s->gain_db0, config->sample_rate, 0);
     if (rc != ORPHEUS_OK) return rc;
     rc = initialize_coefficients(s->algorithm.stage1.coefs, s->bq1_coefs,
-        s->fc1, s->q1, s->gain_db1, (float)config->sample_rate);
+        s->fc1, s->q1, s->gain_db1, config->sample_rate, 1);
     if (rc != ORPHEUS_OK) return rc;
     return orpheus_builtin_biquad_bank_reset(s);
 }

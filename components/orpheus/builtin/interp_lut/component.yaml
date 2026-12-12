@@ -78,4 +78,4 @@ execution:
   sample_rate_independent: true
   latency_samples: 0
   supports_inplace: true
-  realtime_safe: true
+  realtime_safe: false

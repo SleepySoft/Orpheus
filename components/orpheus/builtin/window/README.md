@@ -36,7 +36,7 @@
 组件**不内置** Hann/Hamming 等窗型，系数完全由 `coefficients` 字符串给出（逗号/空格/制表符/换行分隔，最多解析 `window_size` 个）。这带来两点：
 
 - 任意窗都能用：Hann、Blackman、Kaiser、平顶窗，甚至非标准 taper——由 Python/MATLAB 生成后粘贴即可。
-- 解析为空时兜底为 `[1.0]`（即直通矩形窗）；**未提供的尾部系数为 0**（coeffs 数组先清零再填充），所以请确保系数串长度 ≥ window_size，否则窗尾会被乘成 0 而不是直通。
+- 空串和默认 `"1.0"` 都得到 `[1,0,…,0]`，**不是全 1 矩形窗**。不足 `window_size` 的尾部补零，超过窗长则拒绝；要让窗内直通，需提供 `window_size` 个 1。
 
 128 点 Hann 窗的例子（对称，`w[n] = 0.5·(1 − cos(2πn/(N−1)))`）见 `examples/external_model_asm.yaml` 中 `win` 节点。
 
@@ -47,9 +47,9 @@
 
 ## 注意事项
 
-- 所有参数 restart_required：运行时不能换窗。
+- 文本参数和模式的修改需重新准备；运行时可用 `coefficients` BULK 槽整组更新当前窗长的系数。
 - 窗系数缓存在组件状态内的定长数组（`float coeffs[4096]`），`window_size` 上限 4096。
-- `reset` 会把窗系数重置为直通（`[1.0]`）且 mode 归 single——不会重新解析参数字符串；工程上 reset 语义以 prepare 为准，注意不要依赖 reset 保留自定义窗。
+- 保留旧版 `reset` 行为：切回 `single`，系数变成 `[1,0,…,0]`，不重新解析文本。例如窗长 2 时，输入 `[1,1,1,1]` 得 `[1,0,1,1]`。要恢复自定义窗和模式，请用原配置重新准备。
 - 同一组窗系数对所有通道生效（标量窗，无每通道窗）。
 
 ## 典型用法
@@ -77,6 +77,11 @@
 
 - `process` 无内存分配、无锁、无 IO，纯查表乘法，支持就地处理（supports_inplace）。
 - 系数解析（strtod）只在 prepare 进行。
+
+## 有效载荷
+
+`valid_frames` 为正且小于本次 `frame_count` 时，只处理并交付该前缀；未填时仍以本次 `frame_count` 为准。
+输入 `frame_count` 必须覆盖本次所需帧数，不能只看缓冲区容量。载荷不足返回 `ORPHEUS_ERR_INVALID_ARG`，不推进历史、不交付。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

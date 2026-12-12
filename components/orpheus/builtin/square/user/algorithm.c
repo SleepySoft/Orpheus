@@ -6,7 +6,8 @@ int orpheus_builtin_square_prepare(orpheus_builtin_square_State* s, const Orpheu
 }
 
 int orpheus_builtin_square_reset(orpheus_builtin_square_State* s) {
-    s->channels = 2;
+    /* 无递推历史。reset 不得改变已编译端口的通道签名。 */
+    (void)s;
     return ORPHEUS_OK;
 }
 
@@ -18,9 +19,13 @@ int orpheus_builtin_square_set_parameter(orpheus_builtin_square_State* s,
 
 int orpheus_builtin_square_algorithm(orpheus_builtin_square_State* s,
         orpheus_builtin_square_IO* io, const OrpheusProcessContext* ctx) {
-    if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
-    for (uint32_t i = 0; i < ctx->frame_count * (uint32_t)s->channels; ++i)
+    /* 未填写 valid_frames 的旧调用按本次量子；显式短尾只处理有效前缀。 */
+    const uint32_t frames = ctx->valid_frames && ctx->valid_frames < ctx->frame_count
+        ? ctx->valid_frames : ctx->frame_count;
+    if (!io->in.buffer || !io->out.buffer ||
+        io->in.buffer->frame_count < frames) return ORPHEUS_ERR_INVALID_ARG;
+    for (size_t i = 0; i < (size_t)frames * s->channels; ++i)
         io->out.samples[i] = io->in.samples[i] * io->in.samples[i];
-    io->out.buffer->frame_count = ctx->frame_count;
+    io->out.buffer->frame_count = frames;
     return orpheus_builtin_square_emit_out(ctx, &io->out);
 }

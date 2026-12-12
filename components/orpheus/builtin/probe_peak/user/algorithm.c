@@ -18,8 +18,13 @@ int orpheus_builtin_probe_peak_reset(orpheus_builtin_probe_peak_State* state) {
 int orpheus_builtin_probe_peak_algorithm(orpheus_builtin_probe_peak_State* state,
     orpheus_builtin_probe_peak_IO* io, const OrpheusProcessContext* ctx) {
     if (!ctx->frame_count) return ORPHEUS_OK;
-    if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
-    size_t count = (size_t)ctx->frame_count * state->channels;
+    /* 老宿主未填 valid_frames 时仍按本次量子处理，短交付不读取尾部填充。 */
+    const uint32_t frames = ctx->valid_frames && ctx->valid_frames < ctx->frame_count
+        ? ctx->valid_frames : ctx->frame_count;
+    if (!io->in.buffer || !io->out.buffer || io->in.buffer->frame_count < frames)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io->out.buffer->frame_count = frames;
+    size_t count = (size_t)frames * state->channels;
     float peak = 0.0f;
     for (size_t i = 0; i < count; ++i) {
         float sample = fabsf(io->in.samples[i]);
