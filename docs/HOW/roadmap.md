@@ -6,7 +6,7 @@
 
 - YAML 图、组件 Registry、编译器、C/C++ Runtime、React Flow 编辑器。
 - 文件与设备音频、实时参数和探针、动态加载与独立 C 工程生成。
-- ABI v4（处理上下文含绝对帧时间）、统一 arena、32 位数据 ID、BULK 双 Bank、消息协议。
+- ABI v7（沿用 v4 引入的绝对帧时间上下文，拒绝旧 ABI 二进制）、统一 arena、32 位数据 ID、BULK 双 Bank、消息协议。
 - 子组件递归展开、目标平台/alter、OLINK/串口会话、控制参数链路。
 - 多速率静态调度与 `rate_sync` 合流；动态和生成路径一致性测试。
 - 生成图本体 `orpheus_graph` 静态库与宿主解耦；最小 main、PC CLI、Windows 宿主各自独立。
@@ -14,9 +14,13 @@
 - alter 连通组在画布自动绘制「N 选 1」框，平台专属节点以有文字的彩色徽标和边框区分；不改变工程格式或解析语义。
 - Bridge 主机核心：半双工单请求基线、全双工流水化能力、可替换 Transport/Codec，以及异步文件日志 Sink。
 - HLOS Transport：stdio/process 双管道、TCP、Windows Named Pipe/POSIX Unix Socket、长度前缀 Codec 与可替换 Adapter 注册表。
-- 75 个内置组件，均有组件 README。
+- 117 个顶层内置组件包（2026-12-12 按 `components/orpheus/builtin/*/component.yaml` 枚举）；包数不代表独立算法数或已验证能力数。
 
-## 当前验证基线
+## 验证记录与适用范围
+
+当前变更应以对应提交上的 CI/本机验证记录为准。旧计数不作为当前发布全绿证明；示例改造的验证范围与已知失败见 [示例系列验证记录](reference/example-series-validation.md)，本轮问题核实与回归见 [架构问题核实](reference/architecture-issue-review-2026-12-12.md)。
+
+以下为早期阶段留存的历史基线，不代表当前工作树：
 
 - pytest：266 passed，1 skipped（可选演示组件未安装）。
 - CTest：7/7（ABI、loader、绝对时间线、RNC MIMO NLMS、外部参考模型 SoftClipper、节目响度均衡及其控制原子）。

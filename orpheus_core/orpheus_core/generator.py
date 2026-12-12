@@ -379,6 +379,8 @@ class CodeGenerator:
             # 宿主模板：仓库内真实 C 文件（单一事实来源），原样复制进生成工程
             template = Path(__file__).parent / "templates" / "host_win.c"
             shutil.copy2(template, src_dir / "host_win.c")
+            shutil.copy2(self.project_root / "orpheus_runtime" / "include" / "orpheus_host_audio.h",
+                         include_dir / "orpheus_host_audio.h")
             ma_header = self.project_root / "third_party" / "miniaudio.h"
             shutil.copy2(ma_header, include_dir / "miniaudio.h")
         gen_h.append('#endif /* ORPHEUS_GRAPH_H */')

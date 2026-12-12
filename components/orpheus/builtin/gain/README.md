@@ -12,7 +12,7 @@
 
 ## 参数如何理解与常见错误
 
-模式0按smoothing_ms平滑dB目标。模式1仅使用gain_linear，线性递推为y=linear_b0*目标+z、z=-linear_a1*y，要求-1<a1<1；b0=1/a1=0表示不平滑。模式2的gains是channels项系数，空CSV全1，运行期通过BULK整组提交，不执行dB转换或平滑。改gain_mode或channels必须重新准备；模式2初始化文本的restart_required不代表数组资源不能运行期热写。
+模式0按smoothing_ms平滑dB目标，每个采样帧推进一次，并把同一增益同步应用到全部通道；时间常数不随通道数变化。模式1仅使用gain_linear，线性递推为y=linear_b0*目标+z、z=-linear_a1*y，要求-1<a1<1；b0=1/a1=0表示不平滑。模式2的gains是channels项系数，空CSV全1，运行期通过BULK整组提交，不执行dB转换或平滑。改gain_mode或channels必须重新准备；模式2初始化文本的restart_required不代表数组资源不能运行期热写。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

@@ -110,10 +110,13 @@ int orpheus_builtin_gain_algorithm(orpheus_builtin_gain_State* state,
     } else {
         const float target = db_to_linear(state->gain_db);
         state->algorithm.target_linear = target;
-        for (size_t i = 0; i < (size_t)ctx->frame_count * channels; ++i) {
+        /* 系数以采样帧率定义：同一帧只推进一次，再广播给全部声道。 */
+        for (uint32_t n = 0; n < ctx->frame_count; ++n) {
             state->algorithm.gain_linear += state->algorithm.smoothing_coeff *
                 (target - state->algorithm.gain_linear);
-            io->out.samples[i] = io->in.samples[i] * state->algorithm.gain_linear;
+            for (uint32_t c = 0; c < channels; ++c)
+                io->out.samples[(size_t)n * channels + c] =
+                    io->in.samples[(size_t)n * channels + c] * state->algorithm.gain_linear;
         }
     }
     io->out.buffer->frame_count = ctx->frame_count;

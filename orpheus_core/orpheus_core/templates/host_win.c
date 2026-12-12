@@ -20,6 +20,7 @@
 
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
+#include "orpheus_host_audio.h"
 
 #include "orpheus_graph.h"
 #include "orpheus_bridge_generated.h"
@@ -184,15 +185,8 @@ static void host_rb_capture_callback(ma_device* dev, void* p_out, const void* p_
     (void)p_out;
     HostContext* h = (HostContext*)dev->pUserData;
     if (!h->rb || !p_in) return;
-    ma_uint32 writable = frame_count;
-    void* w = NULL;
-    if (ma_pcm_rb_acquire_write(h->rb, &writable, &w) == MA_SUCCESS && writable > 0) {
-        memcpy(w, p_in, (size_t)writable * HOST_IN_CH * sizeof(float));
-        ma_pcm_rb_commit_write(h->rb, writable);
-        if (writable < frame_count) h->overruns++;
-    } else {
+    if (orpheus_pcm_rb_write_f32(h->rb, (const float*)p_in, frame_count) < frame_count)
         h->overruns++;
-    }
 }
 
 /* 异步桥播放侧：播放设备为主时钟，从环形缓冲拉取输入。 */
@@ -216,15 +210,7 @@ static void host_rb_playback_callback(ma_device* dev, void* p_out, const void* p
         uint32_t n = (frame_count - done) < HOST_BS ? (frame_count - done) : HOST_BS;
         if (h->in_buf) {
             float* buf = (float*)h->in_buf->data;
-            ma_uint32 readable = n;
-            void* r = NULL;
-            ma_uint32 got = 0;
-            if (h->rb &&
-                ma_pcm_rb_acquire_read(h->rb, &readable, &r) == MA_SUCCESS && readable > 0) {
-                memcpy(buf, r, (size_t)readable * HOST_IN_CH * sizeof(float));
-                ma_pcm_rb_commit_read(h->rb, readable);
-                got = readable;
-            }
+            ma_uint32 got = h->rb ? orpheus_pcm_rb_read_f32(h->rb, buf, n) : 0;
             if (got < n) {
                 h->underruns++;
                 memset(buf + (size_t)got * HOST_IN_CH, 0,

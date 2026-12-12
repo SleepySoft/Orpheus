@@ -1,5 +1,6 @@
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
+#include "orpheus_host_audio.h"
 
 #include "orpheus_runtime/plan.h"
 #include "orpheus_runtime/runtime.h"
@@ -203,15 +204,8 @@ void rb_capture_callback(ma_device* pDevice, void* pOutput, const void* pInput, 
     (void)pOutput;
     HostContext* host = (HostContext*)pDevice->pUserData;
     if (!host || !host->rb || !pInput) return;
-    ma_uint32 writable = frameCount;
-    void* w = nullptr;
-    if (ma_pcm_rb_acquire_write(host->rb, &writable, &w) == MA_SUCCESS && writable > 0) {
-        std::memcpy(w, pInput, writable * host->in_channels * sizeof(float));
-        ma_pcm_rb_commit_write(host->rb, writable);
-        if (writable < frameCount) host->overruns++;
-    } else {
+    if (orpheus_pcm_rb_write_f32(host->rb, (const float*)pInput, frameCount) < frameCount)
         host->overruns++;
-    }
 }
 
 // async bridge: playback side is the master clock; pull input from the ring buffer
@@ -239,14 +233,7 @@ void rb_playback_callback(ma_device* pDevice, void* pOutput, const void* pInput,
         uint32_t n = (uint32_t)((frameCount - done) < bs ? (frameCount - done) : bs);
         if (host->device_in_buf) {
             float* buf = (float*)host->device_in_buf->data;
-            ma_uint32 readable = n;
-            void* r = nullptr;
-            ma_uint32 got = 0;
-            if (host->rb && ma_pcm_rb_acquire_read(host->rb, &readable, &r) == MA_SUCCESS && readable > 0) {
-                std::memcpy(buf, r, readable * in_ch * sizeof(float));
-                ma_pcm_rb_commit_read(host->rb, readable);
-                got = readable;
-            }
+            ma_uint32 got = host->rb ? orpheus_pcm_rb_read_f32(host->rb, buf, n) : 0;
             if (got < n) {
                 host->underruns++;
                 std::memset(buf + (size_t)got * in_ch, 0, (n - got) * in_ch * sizeof(float));

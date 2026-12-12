@@ -49,7 +49,8 @@ def test_root_emits_decoded_bits_and_zero_padding(tmp_path, format, bits, file_c
     def chunk(name, data):
         return name + struct.pack("<I", len(data)) + data + (b"\0" if len(data) % 2 else b"")
 
-    rate = 44100 if bits == 32 and format == 1 else 48000
+    # 格式/映射实验必须使用匹配的时间线；不再把错误采样率的重解释算作成功。
+    rate = 48000
     alignment = file_channels * bits // 8
     fmt = struct.pack("<HHIIHH", format, file_channels, rate, rate * alignment, alignment, bits)
     if format == 3:

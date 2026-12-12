@@ -17,7 +17,7 @@ from pathlib import Path
 
 import pytest
 
-from orpheus_core.compiler import GraphCompiler
+from orpheus_core.compiler import CompileError, GraphCompiler
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.interfaces import preview_interfaces
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project, Task
@@ -96,14 +96,12 @@ def test_merge_schedule_table(compiler):
 
 
 def test_single_rate_schedule_matches_legacy(compiler):
-    """单速率图：主步长必须等于 plan.block_size，周期等于旧 divisor（行为不变）。"""
+    """同采样率且同量子的合法直链保留 divisor 周期关系。"""
     project = Project(metadata={"name": "t"})
     project.tasks = {"default": Task(id="default", sample_rate=48000, block_size=128)}
     nodes = [
         Node(id="gen", component="orpheus.builtin.signal_gen",
              params={"frequency": 440.0, "amplitude": 0.1, "channels": 1}),
-        Node(id="dr", component="orpheus.builtin.downrate",
-             params={"factor": 4, "channels": 1}),
         Node(id="g", component="orpheus.builtin.gain",
              params={"gain_db": "0.0", "channels": 1}),
         Node(id="o", component="orpheus.builtin.wav_out",
@@ -111,8 +109,7 @@ def test_single_rate_schedule_matches_legacy(compiler):
     ]
     project.graph = Graph(
         nodes={n.id: n for n in nodes},
-        connections=[conn("gen:out", "dr:in"), conn("dr:out", "g:in"),
-                     conn("g:out", "o:in")],
+        connections=[conn("gen:out", "g:in"), conn("g:out", "o:in")],
     )
     plan = compiler.compile(project)
     schedule = getattr(plan, "schedule", None)
@@ -120,6 +117,20 @@ def test_single_rate_schedule_matches_legacy(compiler):
     assert schedule["tick"] == plan.block_size == 128
     for nid, cfg in plan.node_configs.items():
         assert schedule["periods"][nid] == cfg["divisor"], nid
+
+
+def test_legacy_downrate_fixture_does_not_infer_input_or_downstream_frames(compiler):
+    """显式批次接口分别检查输入量子和变大的输出签名。"""
+    project = Project(block_size=128, graph=Graph(nodes={
+        "source": Node("source", "orpheus.builtin.signal_gen", params={"channels": 1}),
+        "group": Node("group", "orpheus.builtin.downrate", params={"channels": 1, "factor": 4}),
+        "output": Node("output", "orpheus.builtin.null_sink", params={"channels": 1}),
+    }, connections=[conn("source:out", "group:in"), conn("group:out", "output:in")]))
+    with pytest.raises(CompileError, match="block size mismatch"):
+        compiler.compile(project)
+    project.graph.nodes["group"].params["input_frames"] = 128
+    with pytest.raises(CompileError, match=r"group:out \(512\).*output:in \(128\)"):
+        compiler.compile(project)
 
 
 def test_generated_task_entries(compiler, tmp_path):

@@ -100,6 +100,15 @@ int main(void) {
     CHECK(api->prepare(&state,&config)==ORPHEUS_OK && !state.algorithm.total_frames);
     CHECK(api->process(&state,&ctx)==ORPHEUS_OK);
     for(unsigned n=0;n<6;n++) CHECK(output[n]==0);
+    CHECK(!write_file(original,12));
+    config.sample_rate=44100;
+    CHECK(api->prepare(&state,&config)==ORPHEUS_ERR_INVALID_ARG);
+    memcpy(header,original,44);u32(header+24,44100);u32(header+28,176400);
+    CHECK(!write_file(header,12));
+    config.sample_rate=48000;
+    CHECK(api->prepare(&state,&config)==ORPHEUS_ERR_INVALID_ARG);
+    config.sample_rate=44100;
+    CHECK(api->prepare(&state,&config)==ORPHEUS_OK && state.algorithm.total_frames==3);
     params[0].value.str="__missing_wav_in_smoke__.wav";
     CHECK(api->prepare(&state,&config)==ORPHEUS_ERR_NOT_FOUND);
     params[0].value.str="";

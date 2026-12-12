@@ -53,7 +53,8 @@ static int open_file(const char* path,FILE** file) {
     return *file ? ORPHEUS_OK : ORPHEUS_ERR_NOT_FOUND;
 }
 
-static int read_wave(FILE* f,int32_t channels,float** samples,uint32_t* total_frames) {
+static int read_wave(FILE* f,int32_t channels,double expected_rate,
+                     float** samples,uint32_t* total_frames) {
     uint64_t size;
     int rc=file_size(f,&size);
     if(rc) return rc;
@@ -80,6 +81,13 @@ static int read_wave(FILE* f,int32_t channels,float** samples,uint32_t* total_fr
             if(!file_channels || !rate || !((format==1 && (bits==16 || bits==32)) || (format==3 && bits==32)) ||
                (uint64_t)file_channels*(bits/8)!=alignment ||
                (uint64_t)rate*alignment!=byte_rate) return ORPHEUS_ERR_INVALID_ARG;
+            if((double)rate!=expected_rate) {
+                /* 准备期诊断，不在实时 process 中执行文件 IO 或输出日志。 */
+                fprintf(stderr,"WAV 采样率不匹配：文件为 %u Hz，图输入时间线为 %g Hz。"
+                    "请转换素材采样率，或改用支持重采样的解码源（mp3_in）；拒绝启动。\n",
+                    rate,expected_rate);
+                return ORPHEUS_ERR_INVALID_ARG;
+            }
             have_format=true;
         } else if(!memcmp(header,"data",4)) {
             if(data_offset) return ORPHEUS_ERR_INVALID_ARG;
@@ -115,12 +123,12 @@ static int read_wave(FILE* f,int32_t channels,float** samples,uint32_t* total_fr
 }
 
 int orpheus_builtin_wav_in_prepare(orpheus_builtin_wav_in_State* s,const OrpheusConfig* config) {
-    (void)config;
     if(!s->file_path[0]) return ORPHEUS_OK;
     FILE* file;
     int rc=open_file(s->file_path,&file);
     if(rc) return rc;
-    rc=read_wave(file,s->channels,&s->algorithm.samples,&s->algorithm.total_frames);
+    rc=read_wave(file,s->channels,config->sample_rate,
+                 &s->algorithm.samples,&s->algorithm.total_frames);
     if(fclose(file) && !rc) rc=ORPHEUS_ERR_PROCESSING;
     return rc;
 }

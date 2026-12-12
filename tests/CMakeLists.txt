@@ -308,6 +308,16 @@ add_executable(host_audio_runner host_audio_runner.cpp)
 target_link_libraries(host_audio_runner PRIVATE orpheus_runtime_lib)
 add_executable(example_series_runner example_series_runner.cpp)
 target_link_libraries(example_series_runner PRIVATE orpheus_runtime_lib)
+add_executable(host_ring_callbacks_dynamic host_ring_callbacks_dynamic.cpp)
+target_link_libraries(host_ring_callbacks_dynamic PRIVATE orpheus_runtime_lib)
+if(WIN32)
+    target_link_libraries(host_ring_callbacks_dynamic PRIVATE ole32 oleaut32 uuid winmm)
+elseif(APPLE)
+    target_link_libraries(host_ring_callbacks_dynamic PRIVATE
+        "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox" pthread m)
+elseif(UNIX)
+    target_link_libraries(host_ring_callbacks_dynamic PRIVATE pthread m ${CMAKE_DL_LIBS})
+endif()
 add_executable(host_audio_smoke host_audio_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/host_audio/generated/component_shell.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/host_audio/user/algorithm.c)
@@ -545,6 +555,17 @@ if(NOT WIN32)
     target_link_libraries(linear_gain_smoke PRIVATE m)
 endif()
 add_test(NAME linear_gain_smoke COMMAND linear_gain_smoke)
+add_executable(gain_db_smoothing_smoke gain_db_smoothing_smoke.c
+    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain/generated/component_shell.c
+    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain/user/algorithm.c)
+target_include_directories(gain_db_smoothing_smoke PRIVATE
+    ${CMAKE_SOURCE_DIR}/orpheus_abi/include
+    ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain/generated)
+target_compile_definitions(gain_db_smoothing_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
+if(NOT WIN32)
+    target_link_libraries(gain_db_smoothing_smoke PRIVATE m)
+endif()
+add_test(NAME gain_db_smoothing_smoke COMMAND gain_db_smoothing_smoke)
 
 add_executable(exponential_gain_smoke exponential_gain_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/exponential_gain/generated/component_shell.c
