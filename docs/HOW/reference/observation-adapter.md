@@ -1,6 +1,10 @@
 # 观测点与外部 Adapter 设计
 
 > 状态：设计定案（v1）；第一阶段的生成图模块/宿主解耦已落地，观测点迁移按本文后续阶段实施。
+>
+> **音频调试（决策已定，尚未实现）**：以 [ADR 0007](../../ADR/0007-audio-capture-and-stepping.md)
+> 和[音频观测与单步执行契约](audio-inspection-and-stepping.md)为准。
+> 下文保留早期迁移提案。`observations`、C 视图、`observation_*` 和 profile 示例不是已发布接口。
 
 外部访问、会话、传输与动态 Runtime 的统一架构见 `design_access_bridge.md`；本文只定义观测点和观测 Adapter 的数据面边界。
 
@@ -60,6 +64,11 @@ const OrpheusGraphError* orpheus_graph_last_error(void);
 
 ### 3.2 音频信号观测
 
+> **取样与所有权**：现有 `PROBE` 轮询或通知只反映各槽最新值。拟议 tap 按实际调用与交付选择取样时刻：
+> 输入在绑定后、原地改写前；输出在成功发布后、任何下游调用前。只复制该次有效范围。
+> 下文的借用视图不能跨线程、跨暂停或充当历史。写者须在取样点复制到有界的自有槽，
+> 后台只读已发布并取得读权的副本。容量、限流和丢弃计数从首版落实，不等到第 7 节末步。
+
 工程后续新增顶层 `observations`，直接引用已有输出端点，而不是插入直通 probe 节点：
 
 ```yaml
@@ -101,6 +110,13 @@ int orpheus_observation_get(size_t index, OrpheusObservationView* out);
 Adapter 若跨线程或跨中断使用，必须自行复制到固定容量 SPSC/双缓冲；满时丢弃并计数，绝不阻塞音频线程。
 
 ## 4. Adapter 模型
+
+> Recorder 独立持有录波副本，不借用图 Buffer，写入不触发 Task。
+> 图停住时只有独立的外部写者能续录。触发后锁定需保留的前窗，在总预算内追加有限后窗；
+> 写者逐块封存并发布连续有效前缀。未发布的尾块不可读，已保留或仍有读者的槽不可覆盖。
+> DeviceDebug 的执行线程持有独立供数游标。当前拍结束后，显式 `StepTick` 或 `Continue`
+> 才可从同一段取得读权，按序绑定紧邻的完整图块。没有下一块、有缺口、格式或控制信息不全就停住，
+> 不跳帧、不补零。录波拒收、调试段外弃帧和 Adapter 传输丢失分别计数。
 
 Adapter 使用声明组件接入，均为 `execution.none: true`，不进入音频拓扑：
 

@@ -15,6 +15,7 @@ WHY 记录 Orpheus 存在的理由和关键取舍。
 3. [[03-generated-code|为什么强调生成干净代码]]
 4. [[04-unified-time-and-access|为什么统一时间与访问模型]]
 5. [[05-open-extensibility|为什么强调开放扩展]]
+6. [[06-debug-evidence-and-clock-boundaries|为什么录波、断点和设备时钟要分开]]
 
 ## 上层入口
 
