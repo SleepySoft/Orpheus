@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import secrets
 import math
 import struct
 import threading
@@ -87,6 +88,13 @@ class BridgeSession:
         self._fault_error: str | None = None
         self._fault_names: list[str] | None = None
         self._faults_ready = False
+        self._fault_refresh_lock = threading.RLock()
+        self._final_capture_lock = threading.Lock()
+        self._final_snapshot_attempted = False
+        self._fault_final_complete: bool | None = None
+        self._fault_final_error: str | None = None
+        self._stopping = False
+        self.session_id = secrets.token_urlsafe(24)
         self._pending: dict[int, bytes] = {}
         self._inflight: set[int] = set()
         self._condition = threading.Condition()
@@ -135,12 +143,49 @@ class BridgeSession:
             self._log_sink.close()
 
     def stop(self, timeout: float = 3.0) -> None:  # noqa: ARG002
+        self._capture_final_faults(timeout)
         if self.running and self.hello is not None:
             try:
                 self.stop_endpoint()
             except Exception as exc:
                 self._log(f"Bridge STOP 失败，关闭 Transport: {exc}")
         self.close()
+
+    def _capture_final_faults(self, timeout: float = 3.0) -> None:
+        """先关闭处理入口并等待在途调用完成；不支持/失败保留旧地图并标记。"""
+        with self._final_capture_lock:
+            if self._final_snapshot_attempted:
+                return
+            self._final_snapshot_attempted = True
+            self._stopping = True
+            self._probe_stop.set()
+            try:
+                if not self.running or not self.hello or not self.hello["capabilities"] & message.CAP_FAULTS:
+                    raise RuntimeError("端点未提供可读取的最终错误地图")
+                if not self.identity_verified:
+                    raise RuntimeError("图身份尚未核对或不匹配，无法取得本工程最终快照")
+                with self._fault_refresh_lock:
+                    if self.hello["capabilities"] & message.CAP_QUIESCE:
+                        response = self.call(message.ROUTE_EXECUTION, struct.pack("<I", 1))
+                        self._check_ok(response, "QUIESCE")
+                    else:
+                        # 旧端点若已完成批处理或初始化失败，也已没有在途处理。
+                        if self.execution_state() not in (1, 2):
+                            raise RuntimeError("端点不支持停止处理后保留诊断连接")
+                    deadline = time.monotonic() + timeout
+                    while self.execution_state() not in (1, 2, 3):
+                        if time.monotonic() >= deadline:
+                            raise RuntimeError("等待处理边界停止超时")
+                        time.sleep(0.005)
+                    self.poll_faults()
+                    with self._condition:
+                        self._fault_final_complete = True
+                        self._fault_final_error = None
+            except Exception as exc:
+                with self._condition:
+                    self._fault_final_complete = False
+                    self._fault_final_error = str(exc)
+                self._log(f"最终错误记录不完整，保留已见状态：{exc}")
 
     def _read_loop(self) -> None:
         while not self._closed.is_set():
@@ -253,6 +298,16 @@ class BridgeSession:
         return updated
 
     def poll_faults(self) -> list[dict[str, Any]]:
+        # 串行化整次刷新，而非单个 CALL，防止旧分页在新快照之后提交。
+        with self._fault_refresh_lock:
+            try:
+                return self._poll_faults()
+            except Exception as exc:
+                with self._condition:
+                    self._fault_error = str(exc)
+                raise
+
+    def _poll_faults(self) -> list[dict[str, Any]]:
         """所有端点统一分页查询；只在身份匹配时绑定到本工程实例。"""
         if not self.identity_verified:
             raise RuntimeError("Bridge 图身份不匹配，不能映射组件错误")
@@ -307,14 +362,18 @@ class BridgeSession:
         self._check_ok(response,"EXECUTION")
         if len(response["payload"])!=4: raise RuntimeError("执行状态长度无效")
         state=struct.unpack("<I",response["payload"])[0]
-        if state>2: raise RuntimeError("执行状态值无效")
+        if state>3: raise RuntimeError("执行状态值无效")
         return state
 
-    def clear_fault(self,index: int,generation: int,mask: int = 0xFFFFFFFF) -> None:
+    def clear_fault(self,index: int,generation: int,mask: int = 0xFFFFFFFF,
+                    *, session_id: str | None = None) -> None:
         """清除请求在所属执行流下次进入时生效；保留历史记录。"""
-        self._require_write_access()
-        response=self.call(message.ROUTE_FAULTS,struct.pack("<4I",index,generation,mask,0))
-        self._check_ok(response,"FAULTS CLEAR")
+        with self._fault_refresh_lock:
+            if session_id is not None and session_id != self.session_id:
+                raise RuntimeError("运行会话已更换，请刷新错误地图后重试")
+            self._require_write_access()
+            response=self.call(message.ROUTE_FAULTS,struct.pack("<4I",index,generation,mask,0))
+            self._check_ok(response,"FAULTS CLEAR")
 
     def _next_call_id(self) -> int:
         with self._call_id_lock:
@@ -408,8 +467,21 @@ class BridgeSession:
             raise RuntimeError(f"数据点不存在: {node}.{key}")
         return entry
 
-    def connect(self, *, expected_id_map_hash: int | None = None) -> dict[str, Any]:
+    def connect(self, *, expected_id_map_hash: int | None = None,
+                expected_graph_hash: int | None = None) -> dict[str, Any]:
+        with self._fault_refresh_lock:
+            return self._connect(expected_id_map_hash=expected_id_map_hash,
+                                 expected_graph_hash=expected_graph_hash)
+
+    def _connect(self, *, expected_id_map_hash: int | None,
+                 expected_graph_hash: int | None) -> dict[str, Any]:
         """执行标准 HELLO/IDENTITY；hash 不一致时保持只读。"""
+        with self._condition:
+            self.identity_verified = False
+            self.session_id = secrets.token_urlsafe(24)
+            self._faults=[]
+            self._faults_ready=False
+            self._fault_names=None
         hello_response = self.call(message.ROUTE_HELLO)
         self._check_ok(hello_response, "HELLO")
         hello = message.decode_hello(hello_response["payload"])
@@ -441,8 +513,9 @@ class BridgeSession:
         self._faults=[]
         self.identity = identity
         self.identity_verified = (
-            expected_id_map_hash is None
-            or identity["id_map_hash"] == expected_id_map_hash
+            expected_id_map_hash is not None and expected_graph_hash is not None
+            and identity["id_map_hash"] == expected_id_map_hash
+            and identity["graph_hash"] == expected_graph_hash
         )
         if (self._probe_thread is None and self._probe_interval > 0
                 and (not self.capabilities.unsolicited or capability_bits & message.CAP_FAULTS)):
@@ -452,10 +525,12 @@ class BridgeSession:
                 "identity_verified": self.identity_verified}
 
     def _require_write_access(self) -> None:
+        if self._stopping or not self.running:
+            raise RuntimeError("Bridge 会话已停止或正在停止，写操作已禁止")
         if self.identity is None:
             raise RuntimeError("Bridge 尚未完成 HELLO/IDENTITY")
         if not self.identity_verified:
-            raise RuntimeError("Bridge id_map hash 不匹配，写操作已禁止")
+            raise RuntimeError("Bridge 图或 id_map hash 不匹配或未核对，写操作已禁止")
         if not self.identity["flags"] & message.IDENTITY_WRITABLE:
             raise RuntimeError("Bridge Endpoint 为只读")
 
@@ -677,6 +752,9 @@ class BridgeSession:
             faults = [dict(entry) for entry in self._faults]
             fault_error = self._fault_error
             fault_ready = self._faults_ready
+            fault_final_complete = self._fault_final_complete
+            fault_final_error = self._fault_final_error
+            session_id = self.session_id
         return {
             "running": self.running,
             "exit_code": None,
@@ -686,6 +764,9 @@ class BridgeSession:
             "faults": faults,
             "fault_query_error": fault_error,
             "fault_ready": fault_ready,
+            "session_id": session_id,
+            "fault_final_complete": fault_final_complete,
+            "fault_final_error": fault_final_error,
             "endpoint_faulted": bool(self.identity and self.identity["flags"] & 2),
             "fault_supported": bool(self.hello and self.hello["capabilities"] & message.CAP_FAULTS),
             "bridge": {

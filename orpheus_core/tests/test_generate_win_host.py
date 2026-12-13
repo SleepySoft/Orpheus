@@ -106,7 +106,9 @@ def test_device_graph_generates_win_host(registry, tmp_path) -> None:
     assert "OrpheusBuffer* orpheus_host_device_out_buffer(void)" in graph_c
     assert "void orpheus_generated_teardown(void)" in graph_c
     assert "int orpheus_generated_process(uint32_t frame_count) {" in graph_c
-    assert "static int orpheus_generated_process" not in graph_c
+    # 内部实现可为 static；供宿主链接的处理入口必须保持公开。
+    assert "int orpheus_generated_process(uint32_t frame_count) {" in graph_c
+    assert "static int orpheus_generated_process(uint32_t frame_count) {" not in graph_c
 
     main_c = (tmp_path / "src" / "main.c").read_text(encoding="utf-8")
     assert "orpheus_graph_init" in main_c

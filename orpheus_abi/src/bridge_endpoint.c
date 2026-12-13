@@ -160,6 +160,8 @@ void orpheus_bridge_endpoint_init(
         endpoint->hello.max_message = ORPHEUS_BRIDGE_MAX_MESSAGE;
     }
     endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_HALF_DUPLEX;
+    if(endpoint->backend.request_quiesce && endpoint->backend.execution_state)
+        endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_QUIESCE;
     if(endpoint->backend.fault_count && endpoint->backend.fault_get && endpoint->backend.fault_name) endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_FAULTS;
     if (endpoint->backend.map_count != NULL && endpoint->backend.map_get != NULL) {
         endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_MAP;
@@ -252,6 +254,15 @@ int orpheus_bridge_endpoint_process(
                 sizeof(endpoint->stats), response, response_cap, response_len);
             break;
         case ORPHEUS_BRIDGE_ROUTE_EXECUTION: {
+            if(payload_len) {
+                uint32_t command=0;
+                if(payload_len!=4 || !endpoint->backend.request_quiesce) {
+                    result=bridge_response(&request,ORPHEUS_MSG_FLAG_ERROR,NULL,0,response,response_cap,response_len);break;
+                }
+                memcpy(&command,payload,4);
+                if(command!=1) { result=bridge_response(&request,ORPHEUS_MSG_FLAG_ERROR,NULL,0,response,response_cap,response_len);break; }
+                endpoint->backend.request_quiesce(endpoint->backend.context);
+            }
             uint32_t state=endpoint->backend.execution_state ? endpoint->backend.execution_state(endpoint->backend.context) : 0;
             result=bridge_response(&request,0,&state,sizeof(state),response,response_cap,response_len);
             break;

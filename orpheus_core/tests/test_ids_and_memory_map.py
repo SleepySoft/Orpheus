@@ -246,6 +246,7 @@ def test_dynamic_bridge_polls_waveform_array(
         tmp_path,
         waveform_plan.id_map,
         expected_id_map_hash=waveform_plan.bridge_identity["id_map_hash"],
+        expected_graph_hash=waveform_plan.bridge_identity["graph_hash"],
         log_path=tmp_path / "waveform-bridge.log",
         probe_interval=0.0,
     )
@@ -289,6 +290,7 @@ def test_dynamic_bridge_reads_spectrum_array(
         tmp_path,
         spectrum_plan.id_map,
         expected_id_map_hash=spectrum_plan.bridge_identity["id_map_hash"],
+        expected_graph_hash=spectrum_plan.bridge_identity["graph_hash"],
         log_path=tmp_path / "spectrum-bridge.log",
         probe_interval=0.0,
     )

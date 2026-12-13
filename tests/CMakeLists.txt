@@ -1051,3 +1051,7 @@ if(UNIX)
     target_link_libraries(fault_snapshot_smoke PRIVATE pthread)
 endif()
 add_test(NAME fault_snapshot_smoke COMMAND fault_snapshot_smoke)
+
+add_executable(fault_chain_suppression fault_chain_suppression.cpp)
+target_include_directories(fault_chain_suppression PRIVATE ${CMAKE_SOURCE_DIR}/orpheus_abi/include)
+add_test(NAME fault_chain_suppression COMMAND fault_chain_suppression)

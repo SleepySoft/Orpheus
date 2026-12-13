@@ -168,7 +168,7 @@ def test_generated_run_matches_dynamic_run(client):
              "--bridge-stdio"],
             ROOT / "workspace" / name,
             manifest["id_map"],
-            expected_id_map_hash=int(manifest["id_map_hash"], 16),
+            expected_graph_hash=int(manifest["graph_hash"], 16), expected_id_map_hash=int(manifest["id_map_hash"], 16),
             log_path=ROOT / "workspace" / name / "logs" / "generated-cli-test.log",
             probe_interval=0.0,
         )
@@ -187,7 +187,7 @@ def test_generated_run_matches_dynamic_run(client):
              "--bridge-stdio"],
             ROOT / "workspace" / name,
             manifest["id_map"],
-            expected_id_map_hash=int(manifest["id_map_hash"], 16) ^ 1,
+            expected_graph_hash=int(manifest["graph_hash"], 16), expected_id_map_hash=int(manifest["id_map_hash"], 16) ^ 1,
             log_path=ROOT / "workspace" / name / "logs" / "generated-cli-mismatch.log",
             probe_interval=0.0,
         )

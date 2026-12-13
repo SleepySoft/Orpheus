@@ -1,3 +1,4 @@
+#include "orpheus_audio_output.h"
 /* host_win.c —— Windows 实时宿主模板（miniaudio 设备时钟）。
  *
  * 本文件是仓库内维护的真实 C 源（orpheus_core/orpheus_core/templates/host_win.c），
@@ -170,8 +171,7 @@ static void host_data_callback(ma_device* dev, void* p_out, const void* p_in,
         if (!orpheus_host_device_out_valid() && out) {
             memset(out + (size_t)done * HOST_OUT_CH, 0, (size_t)n * HOST_OUT_CH * sizeof(float));
         } else if (h->out_buf && out) {
-            memcpy(out + (size_t)done * HOST_OUT_CH, h->out_buf->data,
-                   (size_t)n * HOST_OUT_CH * sizeof(float));
+            orpheus_copy_audio_output(out + (size_t)done * HOST_OUT_CH, n, HOST_OUT_CH, h->out_buf);
         } else if (out) {
             memset(out + (size_t)done * HOST_OUT_CH, 0,
                    (size_t)n * HOST_OUT_CH * sizeof(float));
@@ -222,8 +222,7 @@ static void host_rb_playback_callback(ma_device* dev, void* p_out, const void* p
         if (!orpheus_host_device_out_valid() && out) {
             memset(out + (size_t)done * HOST_OUT_CH, 0, (size_t)n * HOST_OUT_CH * sizeof(float));
         } else if (h->out_buf && out) {
-            memcpy(out + (size_t)done * HOST_OUT_CH, h->out_buf->data,
-                   (size_t)n * HOST_OUT_CH * sizeof(float));
+            orpheus_copy_audio_output(out + (size_t)done * HOST_OUT_CH, n, HOST_OUT_CH, h->out_buf);
         } else if (out) {
             memset(out + (size_t)done * HOST_OUT_CH, 0,
                    (size_t)n * HOST_OUT_CH * sizeof(float));

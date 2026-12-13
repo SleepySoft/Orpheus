@@ -89,6 +89,22 @@ int main(int argc,char** argv) {
         return orpheus_generated_bridge_serve_stdio();
 #endif
     }
+    /* 真实 Endpoint 关闭处理入口后，全局与 Task 入口均不得继续执行健康支路。 */
+    {
+        uint8_t request[12]={0},response[512]={0};size_t length=0;uint32_t command=1,state=0;
+        OrpheusMessageHeader header={ORPHEUS_BRIDGE_ROUTE_EXECUTION,ORPHEUS_MSG_MAKE(ORPHEUS_MSG_CALL,0,9,1)};
+        memcpy(request,&header,8);memcpy(request+8,&command,4);
+        CHECK(BRIDGE(request,sizeof(request),response,&length)==0 && length==12);
+        memcpy(&state,response+8,4);CHECK(state==3);
+        CHECK(PROCESS(mode)==0);
+#ifdef DYNAMIC
+        CHECK(runtime.get_parameter("good","calls",&value)==0);
+#else
+        CHECK(orpheus_control_get_value("good","calls",&value)==0);
+#endif
+        CHECK(value.value.i32==3);
+        CHECK(query(records)==0 && records[0].count==1 && records[0].flags==0);
+    }
 #ifdef DYNAMIC
     delete endpoint;
 #else
@@ -150,7 +166,7 @@ int orpheus_test_fault_good_algorithm(orpheus_test_fault_good_State* s,orpheus_t
     for backend in ("dynamic", "generated_backend"):
         for server_mode in (2,3):
             session=ProcessBridgeSession([str(directory/"build"/(backend+".exe")),str(plan_path),str(directory/"build/components"),str(server_mode)],
-                directory,plan.id_map,expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+                directory,plan.id_map,expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"],
                 log_path=directory/(backend+str(server_mode)+".log"),probe_interval=0)
             try:
                 assert session.execution_state()==(1 if server_mode==3 else 0)
@@ -169,13 +185,16 @@ int orpheus_test_fault_good_algorithm(orpheus_test_fault_good_State* s,orpheus_t
                     assert session.poll_faults()[0]["flags"]==faults[0]["flags"]
             finally:
                 session.stop()
+            assert session.snapshot()["fault_final_complete"]
+            assert session.snapshot()["faults"][0]["count"]==1
 
 
-def test_real_device_callbacks_do_not_replay_failed_block(tmp_path):
+@pytest.mark.parametrize("short_delivery", [False, True])
+def test_real_device_callbacks_do_not_replay_failed_block(tmp_path, short_delivery):
     source=create_component(tmp_path,"fault_audio",{
         "out":{"direction":"output","type":"audio","sample_format":"f32","channels":2,"block_size":"task:block_size","drive_port_no":1},
         "tick":{"direction":"output","type":"trigger","drive_port_no":2},
-    }, r'''
+    }, (r'''
 #include "component_state.h"
 #include "component_api.h"
 #include "orpheus_fault.h"
@@ -190,7 +209,14 @@ int orpheus_test_fault_audio_algorithm(orpheus_test_fault_audio_State* s,orpheus
     for(unsigned i=0;i<ctx->frame_count*2;i++) io->out.samples[i]=.75f;
     return rc;
 }
-''',source=True)
+'''.replace('if(ctx->frame_index) { orpheus_report_fault(ctx,1,0);return ORPHEUS_ERR_PROCESSING; }',
+    'unsigned delivered=ctx->frame_index?64:128;' if short_delivery else
+    'if(ctx->frame_index) { orpheus_report_fault(ctx,1,0);return ORPHEUS_ERR_PROCESSING; }')
+    .replace('for(unsigned i=0;i<ctx->frame_count*2;i++) io->out.samples[i]=.25f;',
+             'for(unsigned i=0;i<delivered*2;i++) io->out.samples[i]=ctx->frame_index?.5f:.25f;' if short_delivery else
+             'for(unsigned i=0;i<ctx->frame_count*2;i++) io->out.samples[i]=.25f;')
+    .replace('io->out.buffer->frame_count=ctx->frame_count;',
+             'io->out.buffer->frame_count=delivered;' if short_delivery else 'io->out.buffer->frame_count=ctx->frame_count;')),source=True)
     bad=create_component(tmp_path,"fault_side",{
         "in":{"direction":"input","type":"trigger","process":True},
     }, r'''
@@ -251,6 +277,9 @@ int main(int argc,char** argv) {
     return 0;
 }
 '''.replace("@ROOT@",ROOT.as_posix()).replace("@DIR@",tmp_path.as_posix())
+    if short_delivery:
+        harness=harness.replace('for(unsigned i=0;i<256;i++) if(samples[i]!=0) return 3;',
+            'for(unsigned i=0;i<256;i++) if(samples[i]!=(i<128?.5f:0)) return 3;')
     directory,plan_path,*_=compile_delivery_backends(tmp_path,registry,project,[source,sink,bad],harness,
         extra_cmake=[f'target_include_directories(dynamic PRIVATE "{ROOT.as_posix()}/third_party")'])
     for backend in ("dynamic","generated_backend"):
@@ -275,7 +304,7 @@ def test_prepare_failure_keeps_bridge_diagnostics_without_starting_device(tmp_pa
         commands.append([str(ROOT/"build/orpheus_rt_host.exe"),str(plan_path),str(directory/"build/components")])
     commands.append([str(directory/("build/generated/orpheus_generated_app.exe" if device else "build/generated/orpheus_generated_cli.exe")),"--bridge-stdio"] if not device else [str(directory/"build/generated/orpheus_generated_app.exe")])
     for index,command in enumerate(commands):
-        session=ProcessBridgeSession(command,directory,plan.id_map,expected_id_map_hash=plan.bridge_identity["id_map_hash"],log_path=directory/f"prepare-{index}.log",probe_interval=0)
+        session=ProcessBridgeSession(command,directory,plan.id_map,expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"],log_path=directory/f"prepare-{index}.log",probe_interval=0)
         try:
             faults=session.poll_faults()
             source=next(entry for entry in faults if entry["node"]=="source")
@@ -287,3 +316,4 @@ def test_prepare_failure_keeps_bridge_diagnostics_without_starting_device(tmp_pa
                 session.clear_fault(source["index"],source["generation"])
         finally:
             session.stop()
+        assert session.snapshot()["fault_final_complete"]

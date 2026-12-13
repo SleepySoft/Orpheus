@@ -33,6 +33,7 @@ def test_batch_run_returns_bridge_fault_snapshot(tmp_path,missing):
                 assert response.status_code==200,response.text
                 result=response.json()
                 assert result["fault_ready"] and result["fault_supported"]
+                assert result["fault_final_complete"] and result["session_id"]
                 faults={entry["node"]:entry for entry in result["faults"]}
                 if missing:
                     assert result["status"]=="error" and result["endpoint_faulted"]

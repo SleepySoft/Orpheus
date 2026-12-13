@@ -81,6 +81,8 @@ Runtime::~Runtime() {
 int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
     plan_ = plan;
     ready_ = false;
+    orpheus_fault_store(&process_gate_.requested,0);
+    orpheus_fault_store(&process_gate_.active,0);
     fault_index_.clear();
     faults_.clear();
     for(const auto& id : plan.execution_order) faults_[id] = OrpheusFaultSlot{};
@@ -1773,7 +1775,17 @@ int Runtime::process_chain(ChainScope& scope, const OrpheusChainRun& run) {
     return first_error;
 }
 
+/* 栈上作用域覆盖所有提前返回，不在实时线程等待控制线程。 */
+struct ProcessGateScope {
+    OrpheusProcessGate* gate;
+    bool entered;
+    explicit ProcessGateScope(OrpheusProcessGate* value):gate(value),entered(orpheus_process_enter(value)) {}
+    ~ProcessGateScope() { if(entered) orpheus_process_leave(gate); }
+};
+
 int Runtime::process_block(uint32_t frame_count) {
+    ProcessGateScope scope(&process_gate_);
+    if(!scope.entered) return ORPHEUS_OK;
     for(auto* output : device_outputs_) output->succeeded=false;
     if(!ready_) return ORPHEUS_ERR_PROCESSING;
     commit_bulk();
@@ -1792,6 +1804,8 @@ int Runtime::process_block(uint32_t frame_count) {
 }
 
 int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
+    ProcessGateScope scope(&process_gate_);
+    if(!scope.entered) return ORPHEUS_OK;
     if(!ready_) return ORPHEUS_ERR_PROCESSING;
     const TaskConfig* task = nullptr;
     for (const auto& candidate : plan_.tasks) {

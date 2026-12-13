@@ -186,7 +186,7 @@ def session():
     t = PipeTransport()
     dev = FakeDevice(t)
     s = SerialSession(t, ID_MAP, call_timeout=0.15, call_retries=1)
-    s.connect(expected_id_map_hash=ID_MAP_HASH)
+    s.connect(expected_id_map_hash=ID_MAP_HASH, expected_graph_hash=0x11)
     yield s, dev
     s.close()
 
@@ -368,7 +368,8 @@ def test_snapshot_shape(session):
     s, _ = session
     snap = s.snapshot()
     assert set(snap) == {"running", "exit_code", "started_at", "logs", "probes", "bridge",
-                         "faults", "fault_ready", "fault_supported", "fault_query_error", "endpoint_faulted"}
+                         "faults", "fault_ready", "fault_supported", "fault_query_error", "endpoint_faulted",
+                         "session_id", "fault_final_complete", "fault_final_error"}
     assert snap["faults"] == [] and not snap["fault_ready"]
     assert not snap["fault_supported"] and snap["fault_query_error"] is None
     assert snap["running"] is True and snap["exit_code"] is None

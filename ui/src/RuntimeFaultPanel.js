@@ -1,10 +1,10 @@
 import React from 'react';
 import { faultHex, faultDescription } from './runtimeFaults';
 
-export default function RuntimeFaultPanel({ supported, ready, error, faults = [], onClear, startFailed, connected = true, labelFor }) {
+export default function RuntimeFaultPanel({ supported, ready, error, faults = [], onClear, startFailed, connected = true, labelFor, finalComplete, finalError }) {
   const active = faults.filter((fault) => fault.flags);
   return <div className="runtime-fault-panel" role="region" aria-label="组件错误地图">
-    <div className="runtime-fault-summary">组件错误{!connected ? ' · 离线记录' : ''}{startFailed ? ' · 启动失败，保留诊断连接' : ''} · {supported
+    <div className="runtime-fault-summary">组件错误{finalComplete === false && <span role="alert" title={finalError}> · 最终记录不完整</span>}{!connected ? ' · 离线记录' : ''}{startFailed ? ' · 启动失败，保留诊断连接' : ''} · {supported
       ? (ready ? `${active.length} 个实例` : '正在读取') : '端点未提供错误地图'}
       {error && <span role="alert"> · 读取失败，保留上次状态：{error}</span>}
     </div>

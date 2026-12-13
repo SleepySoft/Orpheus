@@ -20,6 +20,7 @@ extern "C" {
 #define ORPHEUS_BRIDGE_ROUTE_FAULT_NAMES (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0007u)
 #define ORPHEUS_BRIDGE_FAULT_SPARSE (1u << 31)
 #define ORPHEUS_BRIDGE_CAP_FAULTS (1u << 8)
+#define ORPHEUS_BRIDGE_CAP_QUIESCE (1u << 9)
 #define ORPHEUS_BRIDGE_ROUTE_MAP      (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0005u)
 
 #define ORPHEUS_BRIDGE_CAP_HALF_DUPLEX      (1u << 0)
@@ -114,6 +115,7 @@ typedef struct {
     size_t (*fault_count)(void*);
     int (*fault_get)(void*,size_t,OrpheusFaultRecord*);
     int (*fault_clear)(void*,size_t,uint32_t,uint32_t);
+    void (*request_quiesce)(void*);
 } OrpheusBridgeBackend;
 
 typedef struct {

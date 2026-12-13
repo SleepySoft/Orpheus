@@ -22,6 +22,7 @@ RuntimeBridgeEndpoint::RuntimeBridgeEndpoint(
     backend.execution_state = [](void* c)->uint32_t {
         Context* ctx=static_cast<Context*>(c);
         if(!ctx->runtime->ready()) return 2;
+        if(ctx->runtime->quiesced()) return 3;
         return ctx->completed && ctx->completed->load() ? 1u : 0u;
     };
     backend.fault_name = [](void* c,size_t i)->const char* { return static_cast<Context*>(c)->runtime->fault_name(i); };
@@ -32,6 +33,7 @@ RuntimeBridgeEndpoint::RuntimeBridgeEndpoint(
     backend.map_count = map_count;
     backend.map_get = map_get;
     backend.request_stop = request_stop;
+    backend.request_quiesce = [](void* c) { static_cast<Context*>(c)->runtime->quiesce(); };
     backend.bulk_target = runtime.ready() ? bulk_target : nullptr;
 
     OrpheusBridgeHello hello{};

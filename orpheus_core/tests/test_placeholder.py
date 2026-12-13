@@ -254,7 +254,7 @@ def test_placeholder_dynamic_generated_byte_identical(mode, routes, expected):
             session = ProcessBridgeSession(
                 [str(directory / "generated" / "build" / "orpheus_generated_cli.exe"), "--bridge-stdio"],
                 directory, manifest["id_map"],
-                expected_id_map_hash=int(manifest["id_map_hash"], 16),
+                expected_graph_hash=int(manifest["graph_hash"], 16), expected_id_map_hash=int(manifest["id_map_hash"], 16),
                 log_path=directory / "logs" / "placeholder-bridge.log",
                 probe_interval=0.0,
             )

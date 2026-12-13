@@ -29,6 +29,7 @@ struct OrpheusChainNode {
     void* user;
     OrpheusFaultSlot* fault;
     int propagated_error;
+    int suppressed_error;
     bool reported;
     bool fault_reporting;
     bool succeeded;
@@ -67,15 +68,16 @@ static inline int orpheus_chain_enter(OrpheusChainNode* node, const OrpheusChain
             orpheus_fault_store(&node->fault->words[12],0);
         }
     }
-    node->propagated_error=0; node->reported=false;
+    node->propagated_error=0; node->suppressed_error=0; node->reported=false;
     node->fault_frame=0; node->fault_epoch=run->epoch;
     result=node->invoke(node, run);
     if(result && node->reported && node->fault && result!=node->propagated_error)
         orpheus_fault_return_code(node->fault,result);
     if(result!=ORPHEUS_OK && node->fault && !node->reported && result!=node->propagated_error
-       && !(orpheus_fault_load(&node->fault->words[1]) & ORPHEUS_FAULT_COMPONENT_MASK))
+       && result!=node->suppressed_error)
         orpheus_fault_update(node->fault,ORPHEUS_FAULT_PROCESS,0,result,node->fault_frame,node->fault_epoch);
-    if(!result && node->fault && orpheus_fault_load(&node->fault->words[1])) {
+    if((!result || (result==node->suppressed_error && !node->reported))
+       && node->fault && orpheus_fault_load(&node->fault->words[1])) {
         int recorded=(int32_t)orpheus_fault_load(&node->fault->words[3]);
         result=recorded ? recorded : ORPHEUS_ERR_PROCESSING;
     }
@@ -90,7 +92,10 @@ static inline int orpheus_chain_continue(void* user, uint32_t branch) {
     uint32_t i;
     int result, first_error=ORPHEUS_OK;
     if (branch == ORPHEUS_FAULT_QUERY) return node->fault_reporting ? ORPHEUS_FAULT_SUPPORTED : ORPHEUS_ERR_INVALID_ARG;
-    if (node->fault && orpheus_fault_load(&node->fault->words[1])) return ORPHEUS_ERR_PROCESSING;
+    if (node->fault && orpheus_fault_load(&node->fault->words[1])) {
+        node->suppressed_error=ORPHEUS_ERR_PROCESSING;
+        return node->suppressed_error;
+    }
     if (branch != UINT32_MAX && branch >= node->child_count)
         return ORPHEUS_ERR_INVALID_ARG;
     result = node->publish ? node->publish(node, call->run) : ORPHEUS_OK;
@@ -115,7 +120,10 @@ static inline int orpheus_chain_emit(void* user, uint32_t output_port,
     OrpheusChainNode* node = call->node;
     uint32_t i;
     int result, first_error=ORPHEUS_OK;
-    if (node->fault && orpheus_fault_load(&node->fault->words[1])) return ORPHEUS_ERR_PROCESSING;
+    if (node->fault && orpheus_fault_load(&node->fault->words[1])) {
+        node->suppressed_error=ORPHEUS_ERR_PROCESSING;
+        return node->suppressed_error;
+    }
     if (node->publish_outlet) {
         result = node->publish_outlet(node, call->run, output_port, delivery);
         if(result!=ORPHEUS_OK) return result;
@@ -142,7 +150,8 @@ static inline int orpheus_chain_report_fault(void* user,uint32_t set,uint32_t cl
     if(!node->fault) return ORPHEUS_ERR_INVALID_ARG;
     if(set & ~ORPHEUS_FAULT_COMPONENT_MASK) return ORPHEUS_ERR_INVALID_ARG;
     orpheus_fault_update(node->fault,set,clear,0,frame,epoch);
-    node->reported=(orpheus_fault_load(&node->fault->words[1]) & ORPHEUS_FAULT_COMPONENT_MASK)!=0;
+    /* reported 表示本次新发报告；查询式空报告不能把旧锁存当成新故障。 */
+    if(set) node->reported=true;
     return ORPHEUS_OK;
 }
 #endif

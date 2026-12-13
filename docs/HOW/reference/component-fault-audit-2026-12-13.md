@@ -2,7 +2,7 @@
 
 核实日期：2026-12-13。基线：`bb618fcb9186615c00ac783d6f7e632b09a54aee`。
 
-结论：四项均存在。第 3 项应精确表述为 **UI 主动停止时丢字段，后端保留旧缓存但缺最终快照**，不能说后端已经把所有记录删除。本轮仅核实及补充文档，没有修复产品代码，也没有决定短块尾部、恢复或部署协议方案。
+核实结论：四项均存在。第 3 项应精确表述为 **UI 主动停止时丢字段，后端保留旧缓存但缺最终快照**，不能说后端已经把所有记录删除。核实阶段仅补充证据；随后按用户“修复并回归”的要求实施了下文的修复跟进。前六节记录的是基线行为，不是当前修复后的行为。
 
 ## 1. 锁存拒发覆盖首因：已复现
 
@@ -83,6 +83,35 @@
 - `protocol-tests.log`：现有故障协议测试 8 项通过。
 - `native-tests.log`：现有 `fault_snapshot_smoke` 1/1 通过。
 
-重跑隔离核实：`.venv\Scripts\python.exe -X utf8 build/fault-review-2026-12-13/audit.py`。脚本借用仓库测试夹具，生成组件、独立 MSVC Release 构建和计划，不修改内置组件或用户正式工程。浏览器使用独立端口 19823 和临时工程，结束后删除临时工程。
+隔离核实命令为 `.venv\Scripts\python.exe -X utf8 build/fault-review-2026-12-13/audit.py`，须配合上述基线源码使用。该脚本断言缺陷存在，不作为修复后的回归入口；当前回归已纳入下面列出的正式测试。隔离脚本借用仓库测试夹具，生成组件、独立 MSVC Release 构建和计划，不修改内置组件或用户正式工程。核实浏览器使用独立端口 19823 和临时工程，结束后删除临时工程。
 
 没有连接实体声卡或 DSP 板，没有把日志发送到外部。没有把之前协议、批处理或快照冒烟测试通过视为这四个边界已正确的证据。尤其 2026-12-12 的“历史保留”“原错误码保持”“有效输出快照”验收范围不足，以上复现补充并限制了原实现说明。
+
+## 修复跟进：2026-12-13
+
+1. **首因**：chain node 单独记录本次抑制返回码。出口因既有锁存拒发时不写新错误，包装向上传回原错误码；空主动报告不当作新发报告。新的非抑制返回错误、非空主动报告仍入图。`fault_chain_suppression` 覆盖 continue/emit、普通返回/主动报告、重复抑制、有效版本清除及真正的新错误。仍不能仅凭同一个整数区分算法自行处理拒发后又产生的同码新错误，组件应主动报告这种歧义。
+2. **短交付**：动态与生成宿主、直接与 ring 播放回调统一调用 `orpheus_copy_audio_output`，按本次有效帧与请求帧的较小值复制。未交付的设备帧沿用原有无有效输出的置零行为，避免上次残留，不实现淡出、保持或恢复。真实两版直接回调与零帧公共 helper 都有回归。
+3. **停止与最终快照**：Runtime 与生成图使用共享的预分配原子处理门，关闭后拒绝新的处理入口；已进入的图/Task 调用自然完成，不在实时线程等待。Bridge 增加可协商 CAP_QUIESCE 和 EXECUTION 命令 1，状态 3 表示处理已停止、通信仍服务。后端等待该边界，再读取错误地图，最后 STOP；失败或旧端点无法保证时保留缓存并设置 `fault_final_complete=false/fault_final_error`。停止 API 和批处理响应都返回完整诊断字段。UI 不再丢弃字段，保留已见记录，显示不完整提示；停止前迟到的状态响应不能让会话重新变成在线。
+4. **身份及顺序**：所有后端接入传入期望 graph_hash 与 id_map_hash，写操作与故障映射要求两者均已匹配；缺少期望身份不自动放行。状态携带随机运行 session_id，REST 清除必须携带相同 ID；Bridge 清除与重握手按刷新锁串行，再校验 generation。整次分页读取串行提交，旧查询不会覆盖新缓存；会话 ID 与地图一起从缓存读取。
+
+图身份校验不是二进制部署认证。当前 session_id 是主机访问会话身份，串口设备重启或图重载必须重新握手/接入，不能把它当成实机 boot ID；本轮没有实现热重载/透明重连。运行中分页仍是逐实例一致，只有处理停止后才获得稳定最终地图。组件 ABI v7 的 descriptor/context/state 布局未改，Bridge Backend 的静态集成方需要重建；远端旧 Endpoint 没有 quiesce 回调时不会被误标为支持。
+
+正式回归入口：
+
+- `tests/fault_chain_suppression.cpp`、既有 `fault_snapshot_smoke` 和完整 CTest。
+- `orpheus_core/tests/test_component_faults.py`：动态/生成、全局/Task、真实回调、初始化失败与最终快照。
+- `test_fault_session_boundaries.py`：同控制表不同图、整次分页串行、等待停止边界、读取失败及旧端点兼容。
+- `test_fault_protocol.py`：REST 会话约束与 uint32 范围。
+- `test_fault_batches.py`：双路径正常/失败最终地图及 WAV 字节一致。
+- `ui/src/runtimeFaults.test.js`、`RuntimeFaultPanel.test.js`、`ui/e2e/runtime-faults.spec.js`：完整/不完整停止、历史保留、迟到状态不复活、1024px 布局稳定。
+
+本轮验证记录（不同分组有重叠，不将计数相加作一次全量结果）：
+
+- 主构建成功，最终完整 CTest **88/88**。后加的零帧/短交付 helper、普通/主动报告空报告及处理门边界用例已重建并包含在最终 CTest 中，日志 `build/fault-fix-ctest-final.log`。
+- 故障双路径和批处理第一轮 **9 passed**，包括两版真实设备回调的失败/64 帧短交付、初始化失败及 WAV 逐字节一致，日志 `build/fault-fix-integration.log`。
+- 扩大相关回归首轮 **170 passed / 1 failed / 64 setup errors / 1 deselected**，日志 `build/fault-fix-regression.log`。1 项是生成代码新增内部 static 实现后，旧测试把公开入口和内部实现混为一谈，现已只校验公开入口仍可链接；64 项由同一 BULK 夹具产生：旧夹具直接给 cl 传 GCC 参数，修正后又暴露缺少显式触发输入声明。已改为沿用 MSVC CMake 环境并补声明，没有放宽产品编译校验。对应 BULK 与生成宿主重跑 **78 passed**，日志 `build/fault-fix-bulk-regression.log`。
+- 最终补充边界分组 **17 passed**，实际 Endpoint 请求 quiesce 后，全局/Task 处理入口不再执行健康支路，覆盖动态/生成两条路径；会话/REST 再跑 **16 passed**，含重握手换 ID、同名工程新会话拒绝旧清除，日志 `build/fault-fix-boundary-final.log`、`build/fault-fix-session-final.log`。
+- 前端相关 Jest **17 passed**；全量 Jest **222 passed / 1 failed**，仍是先前在基线复现的 `interfaceModel.test.js` 中 edge_labels 布局断言。生产构建成功；1024px Playwright 完整/不完整最终快照 **2 passed**，均验证历史保留、停止前迟到状态不复活、画布位置稳定。日志 `build/fault-fix-jest-final.log`、`build/fault-fix-jest-all.log`、`build/fault-fix-ui-build.log`、`build/fault-fix-e2e.log`。
+- 全量后端门禁 `pytest orpheus_core/tests --failed-first --maxfail=1` 仍首先停在已知的 `test_audio_adapters::test_rational_src_exact_rate_and_clock`：有理 SRC 的非整数载荷块长被现有编译器拒绝，日志 `build/fault-fix-full-gate.log`。扩大分组排除了此前已在基线复现的 `test_build_and_graph_generation_reject_stale_shell_without_output`（构建锁创建 build 目录与旧断言不符）。因此不宣称全部后端测试全绿。
+
+扩大分组包含现有声卡枚举与实时会话生命周期用例；真实回调的短交付复现与回归本身不启动设备。未验证 DSP 真机，未发送外部日志，未修改用户正式模型或回收/删除组件。

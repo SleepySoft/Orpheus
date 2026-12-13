@@ -25,6 +25,7 @@ class ProcessBridgeSession(BridgeSession):
         id_map: list[dict[str, Any]],
         *,
         expected_id_map_hash: int,
+        expected_graph_hash: int | None = None,
         log_path: Path,
         connect_timeout: float = 10.0,
         probe_interval: float = 0.2,
@@ -45,7 +46,7 @@ class ProcessBridgeSession(BridgeSession):
         self._stderr_thread = threading.Thread(target=self._read_stderr, daemon=True)
         self._stderr_thread.start()
         try:
-            self.connect(expected_id_map_hash=expected_id_map_hash)
+            self.connect(expected_id_map_hash=expected_id_map_hash, expected_graph_hash=expected_graph_hash)
         except Exception:
             self.close()
             raise
@@ -68,6 +69,7 @@ class ProcessBridgeSession(BridgeSession):
             self._endpoint_log_sink.emit(line)
 
     def stop(self, timeout: float = 3.0) -> None:
+        self._capture_final_faults(timeout)
         timer = getattr(self, "_auto_stop_timer", None)
         if timer is not None and timer is not threading.current_thread():
             timer.cancel()

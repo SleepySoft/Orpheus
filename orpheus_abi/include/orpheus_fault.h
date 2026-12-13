@@ -8,11 +8,13 @@ typedef volatile long OrpheusFaultAtomic;
 static inline uint32_t orpheus_fault_load(const OrpheusFaultAtomic* p) { return (uint32_t)_InterlockedCompareExchange((volatile long*)p,0,0); }
 static inline void orpheus_fault_store(OrpheusFaultAtomic* p,uint32_t v) { _InterlockedExchange(p,(long)v); }
 static inline bool orpheus_fault_claim(OrpheusFaultAtomic* p) { return _InterlockedCompareExchange(p,1,0)==0; }
+static inline void orpheus_fault_add(OrpheusFaultAtomic* p,int32_t v) { _InterlockedExchangeAdd(p,(long)v); }
 #else
 typedef uint32_t OrpheusFaultAtomic;
 static inline uint32_t orpheus_fault_load(const OrpheusFaultAtomic* p) { return __atomic_load_n(p,__ATOMIC_SEQ_CST); }
 static inline void orpheus_fault_store(OrpheusFaultAtomic* p,uint32_t v) { __atomic_store_n(p,v,__ATOMIC_SEQ_CST); }
 static inline bool orpheus_fault_claim(OrpheusFaultAtomic* p) { uint32_t expected=0; return __atomic_compare_exchange_n(p,&expected,1,false,__ATOMIC_SEQ_CST,__ATOMIC_SEQ_CST); }
+static inline void orpheus_fault_add(OrpheusFaultAtomic* p,int32_t v) { __atomic_fetch_add(p,(uint32_t)v,__ATOMIC_SEQ_CST); }
 #endif
 #define ORPHEUS_FAULT_INITIALIZE (UINT32_C(1)<<29)
 #define ORPHEUS_FAULT_PROCESS (UINT32_C(1)<<31)

@@ -13,6 +13,7 @@ import time
 import pytest
 
 from orpheus_core.compiler import GraphCompiler
+from orpheus_core.builder import run_cmake_with_msvc_env
 from orpheus_core.bridge import BridgeSession, LengthPrefixCodec, StreamTransport
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.link import message
@@ -46,14 +47,21 @@ def fragment_backends(tmp_path_factory, request):
         for line in (ROOT / "build" / "CMakeCache.txt").read_text(encoding="utf-8").splitlines()
         if line.startswith("CMAKE_C_COMPILER:")
     )
-    result = subprocess.run(
-        [compiler, "-std=c11", "-shared", "-DORPHEUS_BUILDING_COMPONENT",
-         "-I", str(ROOT / "orpheus_abi" / "include"), "-I", str(FIXTURE / "include"),
-         str(FIXTURE / "src" / "bridge_bulk_test.c"),
-         "-o", str(components / "liborpheus_test_bridge_bulk.dll")],
-        capture_output=True, text=True, encoding="utf-8",
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
+    # 与产品构建使用同一 MSVC 环境，不能把 GCC 的 -shared/-o 传给 cl。
+    (directory/'CMakeLists.txt').write_text('\n'.join([
+        'cmake_minimum_required(VERSION 3.16)', 'project(bridge_bulk_fixture C)',
+        f'add_library(bulk SHARED "{(FIXTURE/"src/bridge_bulk_test.c").as_posix()}")',
+        'target_compile_definitions(bulk PRIVATE ORPHEUS_BUILDING_COMPONENT)',
+        f'target_include_directories(bulk PRIVATE "{ROOT.as_posix()}/orpheus_abi/include" "{FIXTURE.as_posix()}/include")',
+        'set_target_properties(bulk PROPERTIES PREFIX "lib" OUTPUT_NAME "orpheus_test_bridge_bulk"',
+        f'  RUNTIME_OUTPUT_DIRECTORY "{components.as_posix()}" LIBRARY_OUTPUT_DIRECTORY "{components.as_posix()}")',
+        'if(MSVC)', 'target_compile_options(bulk PRIVATE /utf-8)', 'endif()',
+    ]),encoding='utf-8')
+    for command in (["cmake","-S",str(directory),"-B",str(directory/'fixture-build'),
+                     "-G","Ninja","-DCMAKE_BUILD_TYPE=Release",f"-DCMAKE_C_COMPILER={compiler}"],
+                    ["cmake","--build",str(directory/'fixture-build')]):
+        result=run_cmake_with_msvc_env(command,directory,ROOT/'build')
+        assert result.returncode==0,result.stdout+result.stderr
     shutil.copy2(ROOT / "build" / "components" / "liborpheus_builtin_task_source.dll", components)
     registry = Registry([ROOT / "components", FIXTURE])
     registry.scan()
@@ -84,7 +92,7 @@ def session(fragment_backends, request, tmp_path):
     directory, plan, commands = fragment_backends
     instance = ProcessBridgeSession(
         commands[request.param], directory, plan.id_map,
-        expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+        expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"],
         log_path=tmp_path / "bridge.log", probe_interval=0,
     )
     instance.bulk_timeout = 2.0

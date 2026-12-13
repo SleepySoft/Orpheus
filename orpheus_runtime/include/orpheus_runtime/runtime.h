@@ -3,6 +3,7 @@
 
 #include "orpheus_abi.h"
 #include "orpheus_chain.h"
+#include "orpheus_process_gate.h"
 #include "orpheus_bridge_bulk.h"
 #include "orpheus_runtime/loader.h"
 #include "orpheus_runtime/plan.h"
@@ -59,7 +60,9 @@ public:
     int fault_clear(size_t index, uint32_t generation, uint32_t mask);
     OrpheusBuffer* device_output_buffer(const std::string& id);
     const OrpheusChainNode* output_status(const std::string& id) const;
-    bool output_current(const OrpheusChainNode* node) const { return node && node->succeeded && node->last_counter+1==block_counter_; }
+    bool output_current(const OrpheusChainNode* node) const { return !orpheus_fault_load(&process_gate_.requested) && node && node->succeeded && node->last_counter+1==block_counter_; }
+    void quiesce() { orpheus_process_quiesce(&process_gate_); }
+    bool quiesced() const { return orpheus_process_quiesced(&process_gate_); }
     bool ready() const { return ready_; }
     Runtime();
     ~Runtime();
@@ -152,6 +155,7 @@ private:
     std::map<std::string, OrpheusFaultSlot> faults_;
     std::vector<std::pair<const std::string*, OrpheusFaultSlot*>> fault_index_;
     bool ready_ = false;
+    OrpheusProcessGate process_gate_{};
     std::map<std::string, std::unique_ptr<OrpheusBuffer>> buffers_;
     std::vector<float> buffer_memory_;
     std::vector<int32_t> integer_buffer_memory_;

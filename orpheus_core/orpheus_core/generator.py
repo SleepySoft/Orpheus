@@ -220,6 +220,8 @@ class CodeGenerator:
         shutil.copy2(abi_header, include_dir / "orpheus_abi.h")
         shutil.copy2(abi_header.with_name("orpheus_chain.h"), include_dir / "orpheus_chain.h")
         shutil.copy2(abi_header.with_name("orpheus_fault.h"), include_dir / "orpheus_fault.h")
+        for header in ("orpheus_audio_output.h", "orpheus_process_gate.h"):
+            shutil.copy2(abi_header.with_name(header), include_dir / header)
         shutil.copy2(abi_header.with_name("orpheus_gain_array.h"), include_dir / "orpheus_gain_array.h")
         if plan.target == "adsp21593":
             generated_abi = include_dir / "orpheus_abi.h"
@@ -314,6 +316,8 @@ class CodeGenerator:
             '#ifndef ORPHEUS_GRAPH_H',
             '#define ORPHEUS_GRAPH_H',
             '#include "orpheus_fault.h"',
+            'void orpheus_generated_quiesce(void);',
+            'bool orpheus_generated_quiesced(void);',
             'size_t orpheus_generated_fault_count(void);',
             'const char* orpheus_generated_fault_name(size_t index);',
             'int orpheus_generated_fault_get(size_t index, OrpheusFaultRecord* out);',
@@ -544,7 +548,8 @@ class CodeGenerator:
             "    *output = g_bridge_map[index];",
             "    return ORPHEUS_OK;",
             "}",
-            "static uint32_t backend_execution_state(void* c) { (void)c; return orpheus_fault_load(&g_execution_state); }",
+            "static uint32_t backend_execution_state(void* c) { (void)c; return orpheus_generated_quiesced()?3:orpheus_fault_load(&g_execution_state); }",
+            "static void backend_quiesce(void* c) { (void)c; orpheus_generated_quiesce(); }",
             "void orpheus_generated_bridge_mark_complete(void) { orpheus_fault_store(&g_execution_state,1); }",
             "static const char* backend_fault_name(void* c,size_t i) { (void)c; return orpheus_generated_fault_name(i); }",
             "static size_t backend_fault_count(void* c) { (void)c; return orpheus_generated_fault_count(); }",
@@ -569,6 +574,7 @@ class CodeGenerator:
             "    OrpheusBridgeHello hello = {0};",
             "    OrpheusBridgeIdentity identity = {0};",
             "    backend.execution_state = backend_execution_state;",
+            "    backend.request_quiesce = backend_quiesce;",
             "    backend.fault_name = backend_fault_name;",
             "    backend.fault_count = backend_fault_count;",
             "    backend.fault_get = backend_fault_get;",
@@ -732,6 +738,10 @@ class CodeGenerator:
             lines.append('#define ORPHEUS_ATOMIC_STORE(p, v) atomic_store_explicit((p), (v), memory_order_release)')
             lines.append('#endif')
         lines.append('#include "orpheus_graph.h"')
+        lines.extend(['#include "orpheus_process_gate.h"',
+            'static OrpheusProcessGate g_process_gate;',
+            'void orpheus_generated_quiesce(void) { orpheus_process_quiesce(&g_process_gate); }',
+            'bool orpheus_generated_quiesced(void) { return orpheus_process_quiesced(&g_process_gate); }'])
         lines.append('#include "orpheus_bridge_generated.h"')
         lines.append("")
 
@@ -1281,6 +1291,7 @@ class CodeGenerator:
         lines.append('    if (g_graph_initialized || g_created_nodes != 0)')
         lines.append('        return orpheus_graph_fail("init", "", "", ORPHEUS_ERR_INVALID_ARG);')
         lines.append('    memset(g_faults,0,sizeof(g_faults));')
+        lines.append('    memset(&g_process_gate,0,sizeof(g_process_gate));')
         lines.append('    orpheus_control_reset();')
         lines.append('    g_block_counter = 0;')
         lines.append('    orpheus_chain_reset();')
@@ -1541,7 +1552,7 @@ class CodeGenerator:
         if win_host:
             output_symbol = 'g_chain_global_' + self._sanitized_node_id(device_out_nodes[0]) if device_out_nodes else None
             valid_expression = f'{output_symbol}.succeeded && {output_symbol}.last_counter+1==g_block_counter' if output_symbol else 'false'
-            declarations.append('bool orpheus_host_device_out_valid(void) { return ' + valid_expression + '; }')
+            declarations.append('bool orpheus_host_device_out_valid(void) { return !orpheus_fault_load(&g_process_gate.requested) && (' + valid_expression + '); }')
             declarations.append('void orpheus_host_device_out_invalidate(void) { ' + (output_symbol + '.succeeded=false;' if output_symbol else '') + ' }')
         lines[scope_start:scope_start] = declarations
         lines.append('    int chain_result = ORPHEUS_OK;')
@@ -1828,8 +1839,22 @@ class CodeGenerator:
             lines.append('}')
             lines.append("")
 
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("\n".join(lines))
+        source = "\n".join(lines)
+        pattern = r"(?m)^int (orpheus_generated_process(?:_task_\w+)?)(\([^;{]*\)) \{"
+        wrappers = []
+        def wrap(match):
+            name, signature = match.group(1), match.group(2)
+            args = ", ".join(part.strip().split()[-1].lstrip("*")
+                             for part in signature[1:-1].split(","))
+            wrappers.append(f"int {name}{signature} {{\n"
+                "    int result;\n"
+                "    if(!orpheus_process_enter(&g_process_gate)) return ORPHEUS_OK;\n"
+                f"    result={name}_impl({args});\n"
+                "    orpheus_process_leave(&g_process_gate);\n"
+                "    return result;\n}")
+            return f"static int {name}_impl{signature} {{"
+        source = re.sub(pattern, wrap, source)
+        path.write_text(source + "\n" + "\n".join(wrappers) + "\n", encoding="utf-8")
 
     def _generate_chain_scope(
         self, plan: ExecutionPlan, scope: str, nodes: list[str],

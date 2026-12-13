@@ -1,4 +1,27 @@
 export const EMPTY_FAULTS = Object.freeze([]);
+
+export function mergeRuntimeSnapshot(previous, snapshot = {}, stopped = false) {
+  const changed = snapshot.session_id && previous.sessionId && snapshot.session_id !== previous.sessionId;
+  const next = changed ? { logs: [], probes: {}, faults: [] } : { ...previous };
+  const keys = { running:'running', logs:'logs', probes:'probes', faults:'faults',
+    session_id:'sessionId', fault_supported:'faultSupported', fault_ready:'faultReady',
+    endpoint_faulted:'endpointFaulted', fault_query_error:'faultError',
+    fault_final_complete:'faultFinalComplete', fault_final_error:'faultFinalError' };
+  Object.entries(keys).forEach(([wire, field]) => {
+    if (Object.prototype.hasOwnProperty.call(snapshot, wire)) next[field] = snapshot[wire];
+  });
+  if (stopped) {
+    if (!changed && snapshot.fault_final_complete !== true && snapshot.fault_ready !== true) {
+      next.faults = previous.faults || next.faults || [];
+      next.faultReady = previous.faultReady || next.faultReady;
+    }
+    next.running = false;
+    next.stopping = false;
+    next.faultFinalComplete = snapshot.fault_final_complete === true;
+    if (!next.faultFinalComplete) next.faultFinalError = snapshot.fault_final_error || '未取得最终快照，保留已见记录';
+  }
+  return next;
+}
 export const faultHex = (flags) => `0x${(Number(flags) >>> 0).toString(16).padStart(8, '0').toUpperCase()}`;
 export function nodeFaults(faults, id, viewKey, path, includeChildren = false) {
   const entered = viewKey === 'main' || (path[0]?.viewKey === 'main'

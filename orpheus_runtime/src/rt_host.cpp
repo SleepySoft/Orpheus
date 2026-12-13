@@ -1,3 +1,4 @@
+#include "orpheus_audio_output.h"
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
 #include "orpheus_host_audio.h"
@@ -195,7 +196,7 @@ void data_callback(ma_device* pDevice, void* pOutput, const void* pInput, ma_uin
         if (out && (host->output_status ? !host->runtime->output_current(host->output_status) : process_result != ORPHEUS_OK)) {
             std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
         } else if (host->device_out_buf && out) {
-            std::memcpy(out + (size_t)done * out_ch, host->device_out_buf->data, n * out_ch * sizeof(float));
+            orpheus_copy_audio_output(out + (size_t)done * out_ch, n, out_ch, host->device_out_buf);
         } else if (out) {
             std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
         }
@@ -247,7 +248,7 @@ void rb_playback_callback(ma_device* pDevice, void* pOutput, const void* pInput,
         if (out && (host->output_status ? !host->runtime->output_current(host->output_status) : process_result != ORPHEUS_OK)) {
             std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
         } else if (host->device_out_buf && out) {
-            std::memcpy(out + (size_t)done * out_ch, host->device_out_buf->data, n * out_ch * sizeof(float));
+            orpheus_copy_audio_output(out + (size_t)done * out_ch, n, out_ch, host->device_out_buf);
         } else if (out) {
             std::memset(out + (size_t)done * out_ch, 0, n * out_ch * sizeof(float));
         }

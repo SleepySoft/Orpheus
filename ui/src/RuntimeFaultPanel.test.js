@@ -2,6 +2,16 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
 
+test('停止后最终读取失败保留记录并显示不完整提示', () => {
+  const html=renderToStaticMarkup(<RuntimeFaultPanel supported ready connected={false} startFailed finalComplete={false}
+    finalError="端点不支持边界停止" faults={[{index:0,node:'gain',flags:1,count:1}]} />);
+  expect(html).toContain('最终记录不完整');
+  expect(html).toContain('离线记录');
+  expect(html.indexOf('最终记录不完整')).toBeLessThan(html.indexOf('启动失败'));
+  expect(html).toContain('gain');
+  expect(html).not.toContain('请求清除');
+});
+
 test('未获得快照时不显示零错误，读取失败保留已有故障', () => {
   const loading = renderToStaticMarkup(<RuntimeFaultPanel supported ready={false} />);
   expect(loading).toContain('正在读取');

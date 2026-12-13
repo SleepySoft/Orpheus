@@ -154,4 +154,4 @@ export const downloadGeneratedUrl = (name) =>
 export const errorDetail = (e) =>
   e?.response?.data?.detail || e?.message || String(e);
 
-export const rtClearFault = (name, index, generation) => unwrap(api.post(`${projectPath(name)}/rt/faults/clear`, { index, generation }));
+export const rtClearFault = (name, index, generation, session_id) => unwrap(api.post(`${projectPath(name)}/rt/faults/clear`, { index, generation, session_id }));

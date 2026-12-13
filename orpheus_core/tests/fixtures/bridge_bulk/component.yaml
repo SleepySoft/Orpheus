@@ -6,7 +6,8 @@ package_type: source
 state_type: BridgeBulkTestState
 sources: [src/bridge_bulk_test.c]
 headers: [include/bridge_bulk_test.h]
-ports: []
+ports:
+  - {id: in, direction: input, type: trigger, process: true}
 parameters:
   - {id: snapshot, name: 持续变化的快照源, type: float, count: 2048, default: 0.0, kind: probe, readback: true}
   - {id: scalar, name: 标量探针, type: float, default: 0.0, kind: probe, readback: true}

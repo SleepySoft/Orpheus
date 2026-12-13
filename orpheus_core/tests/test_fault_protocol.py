@@ -35,17 +35,26 @@ def test_rest_faults_use_session_bridge_and_validate_clear(monkeypatch):
     manager=RuntimeSessionManager()
     class Session:
         running=True
+        session_id='run-a'
         def poll_faults(self):return [{"index":0,"node":"gain","flags":1,"generation":4}]
         def snapshot(self):return {"faults":self.poll_faults(),"running":True}
-        def clear_fault(self,index,generation,mask):self.request=(index,generation,mask)
+        def clear_fault(self,index,generation,mask,*,session_id=None):self.request=(index,generation,mask)
         def stop(self):self.running=False
+        def close(self):pass
     session=Session();manager.adopt("demo",session)
     monkeypatch.setattr(module,"RuntimeSessionManager",lambda:manager)
     with TestClient(module.create_app(Path(__file__).resolve().parents[2])) as client:
         assert client.get("/api/projects/demo/rt/faults").json()["faults"][0]["flags"]==1
-        response=client.post("/api/projects/demo/rt/faults/clear",json={"index":0,"generation":4})
+        response=client.post("/api/projects/demo/rt/faults/clear",json={"index":0,"generation":4,"session_id":"run-a"})
         assert response.json()=={"status":"queued"}
         assert session.request==(0,4,0xFFFFFFFF)
+        session.running=False
+        replacement=Session();replacement.session_id='run-b'
+        manager.adopt('demo',replacement)
+        response=client.post("/api/projects/demo/rt/faults/clear",json={"index":0,"generation":4,"session_id":"run-a"})
+        assert response.status_code==409
+        assert not hasattr(replacement,'request')
+        assert client.post("/api/projects/demo/rt/faults/clear",json={"index":0,"generation":4}).status_code==422
         assert client.post("/api/projects/demo/rt/faults/clear",json={"index":-1,"generation":4}).status_code==422
         assert client.post("/api/projects/demo/rt/faults/clear",json={"index":0,"generation":2**32}).status_code==422
 

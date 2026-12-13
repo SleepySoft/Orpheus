@@ -1,4 +1,4 @@
-import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS } from './runtimeFaults';
+import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
@@ -255,6 +255,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   );
 
   const rtRef = useRef(rt);
+  const rtPollEpochRef = useRef(0);
   rtRef.current = rt;
 
   const paramCtx = useMemo(
@@ -531,10 +532,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   // poll realtime session status (logs + probe values) while it is running
   useEffect(() => {
-    if (!rt.running || !current) return undefined;
+    if (!rt.running || rt.stopping || !current) return undefined;
+    let cancelled = false;
+    let polling = false;
+    const epoch = rtPollEpochRef.current;
     const timer = setInterval(async () => {
+      if (polling) return;
+      polling = true;
       try {
         const s = await api.rtStatus(current);
+        if (cancelled || epoch !== rtPollEpochRef.current) return;
         // process just died while we thought it was running: surface the reason
         if (!s.running && rtRef.current.running) {
           setLogCollapsed(false);
@@ -554,7 +561,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             })
             .catch(() => {});
         }
-        setRt({ running: s.running, logs: s.logs || [], probes: s.probes || {}, faults: s.faults || [], faultSupported: s.fault_supported, faultReady: s.fault_ready, endpointFaulted: s.endpoint_faulted, faultError: s.fault_query_error });
+        setRt((previous) => mergeRuntimeSnapshot(previous, s));
         if (Object.keys(s.probes || {}).length > 0) {
           setViews((prev) => {
             const next = {};
@@ -571,10 +578,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         }
       } catch {
         /* ignore transient poll errors */
+      } finally {
+        polling = false;
       }
     }, 250);
-    return () => clearInterval(timer);
-  }, [rt.running, current]);
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [rt.running, rt.stopping, current]);
 
   // keep sub-instance node ports in sync with subcomponent definitions
   useEffect(() => {
@@ -1912,8 +1921,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       }
       setStatus(r.status === 'ok' ? `运行成功${ignoredSuffix}` : `运行失败 (exit ${r.returncode})`);
       setOutputs(r.outputs || []);
-      if (r.faults) setRt({ running: false, logs: [], probes: {}, faults: r.faults,
-        faultSupported: r.fault_supported, faultReady: r.fault_ready, endpointFaulted: r.endpoint_faulted });
+      if (r.faults) setRt(mergeRuntimeSnapshot({ logs: [], probes: {} }, { ...r, probes: {} }, true));
       // inject probe readback values into node bodies (e.g. level meters)
       if (r.probes?.length) {
         const byNode = {};
@@ -1975,8 +1983,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           : `编译后运行失败 (exit ${r.returncode})`
       );
       setOutputs(r.outputs || []);
-      if (r.faults) setRt({ running: false, logs: [], probes: {}, faults: r.faults,
-        faultSupported: r.fault_supported, faultReady: r.fault_ready, endpointFaulted: r.endpoint_faulted });
+      if (r.faults) setRt(mergeRuntimeSnapshot({ logs: [], probes: {} }, { ...r, probes: {} }, true));
       setLog({
         title: '编译后运行输出',
         lines: [
@@ -2021,12 +2028,17 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   const doRtStop = useCallback(async () => {
     if (!current) return;
+    rtPollEpochRef.current += 1;
+    setRt((previous) => ({ ...previous, stopping: true }));
     try {
-      await api.rtStop(current);
-      const s = await api.rtStatus(current);
-      setRt({ running: false, logs: s.logs || [], probes: s.probes || {} });
+      const s = await api.rtStop(current);
+      if (currentProjectRef.current !== current) return;
+      setRt((previous) => mergeRuntimeSnapshot(previous, s, true));
       setStatus('实时会话已停止');
     } catch (e) {
+      if (currentProjectRef.current !== current) return;
+      setRt((previous) => ({ ...previous, stopping: false, faultFinalComplete: false,
+        faultFinalError: '停止未完成，保留已见记录' }));
       setStatus(`停止失败: ${api.errorDetail(e)}`);
     }
   }, [current]);
@@ -2650,7 +2662,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
         initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
         onClose={() => setNodeReading(null)} />}
-      {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || rt.faults?.some((f) => f.flags || f.count)) && (
+      {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div
             className="bottombar-header"
@@ -2668,11 +2680,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </div>
           {!logCollapsed && (
             <div className="bottombar-body" style={{ height: logHeight }}>
-              {(rt.running || rt.logs.length > 0 || rt.faults?.some((f) => f.flags || f.count)) && (
+              {(rt.running || rt.logs.length > 0 || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
                 <div className="log">
                   <strong>实时日志</strong>
-                  <RuntimeFaultPanel labelFor={(fault) => faultInstanceLabel(views, fault.node)} connected={rt.running} startFailed={rt.endpointFaulted} supported={rt.faultSupported} ready={rt.faultReady} error={rt.faultError} faults={rt.faults}
-                    onClear={canEdit && !rt.endpointFaulted ? (fault) => api.rtClearFault(current, fault.index, fault.generation)
+                  <RuntimeFaultPanel labelFor={(fault) => faultInstanceLabel(views, fault.node)} connected={rt.running} startFailed={rt.endpointFaulted} supported={rt.faultSupported} ready={rt.faultReady} error={rt.faultError} faults={rt.faults} finalComplete={rt.faultFinalComplete} finalError={rt.faultFinalError}
+                    onClear={canEdit && !rt.endpointFaulted && !rt.stopping && rt.sessionId ? (fault) => api.rtClearFault(current, fault.index, fault.generation, rt.sessionId)
                       .then(() => setStatus('已请求清除错误，下次处理时按版本校验；历史记录保留'))
                       .catch((error) => setStatus(`清除请求失败：${error.message}`)) : undefined} />
                   {(() => {

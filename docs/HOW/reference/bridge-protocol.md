@@ -229,8 +229,10 @@ Core Profile 已完成：
 - HLOS `LengthPrefixCodec`、stdio/process、TCP 和本地命名 Pipe Adapter；Transport 工厂可由用户注册或替换。
 - C99 `BridgeEndpoint`：HELLO、IDENTITY、STOP、STATS、分页 MAP 与 Backend dispatch；
 - RuntimeBackend 与 GeneratedBackend；动态 `rt_host`、主动推进 Runtime、生成 `host_win/host_cli` 均使用二进制 stdio；
-- compiler 单点生成 graph/plan/id_map hash，BridgeSession 校验失败时禁止写入；
+- compiler 单点生成 graph/plan/id_map hash，BridgeSession 同时核对 graph/id_map hash，缺少期望值或不匹配时禁止写入及映射实例错误；图摘要不替代二进制部署身份；
 - 生成 CLI 在服务 Endpoint 时并发执行图，STOP 后退出并回收进程。
+
+2026-12-13：可选 `CAP_QUIESCE (1<<9)` 允许在 EXECUTION (`0xFFFF0008`) 写 u32 命令 1，关闭处理入口并等待在途处理完成，通信端点继续服务；空请求查询返回状态 3 表示已停止处理。主机据此先取最终故障快照再 STOP，旧端点无法保证时标记记录不完整。REST 清除必须同时匹配运行 session_id 和实例 generation。详情见[组件错误地图](component-fault-map-design.md#bridge后端与-ui)及[核实与修复跟进](component-fault-audit-2026-12-13.md)。
 
 当前半双工观测由主机按 ID map 轮询；主动 NOTIFICATION、订阅、幂等响应缓存和流控仍属于后续能力升级。
 

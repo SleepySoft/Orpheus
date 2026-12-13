@@ -48,7 +48,7 @@ def exercise(transport) -> None:
         call_timeout=1.0,
     )
     try:
-        session.connect(expected_id_map_hash=ID_MAP_HASH)
+        session.connect(expected_id_map_hash=ID_MAP_HASH, expected_graph_hash=0x11)
         assert session.snapshot()["bridge"]["duplex"] == "half"
         session.write_id(VALUE_ROUTE, -7.25)
         assert session.read_id(VALUE_ROUTE) == pytest.approx(-7.25)

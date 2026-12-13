@@ -171,6 +171,7 @@ class CanvasPositionPatch(BaseModel):
 
 
 class RtFaultClearRequest(BaseModel):
+    session_id: str = Field(min_length=1)
     index: int = Field(ge=0, le=0xFFFFFFFF)
     generation: int = Field(ge=0, le=0xFFFFFFFF)
     mask: int = Field(default=0xFFFFFFFF, ge=0, le=0xFFFFFFFF)
@@ -326,7 +327,7 @@ def create_app(project_root: Path, *,
                              auto_stop_after: float | None = None) -> ProcessBridgeSession:
         session = ProcessBridgeSession(
             argv, rec.directory, plan.id_map,
-            expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+            expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"],
             log_path=_session_log_path(rec, log_name),
             auto_stop_after=auto_stop_after,
         )
@@ -341,7 +342,7 @@ def create_app(project_root: Path, *,
     def run_bridge_batch(rec: ProjectRecord, argv: list[str], plan: ExecutionPlan, log_name: str):
         """全速处理结束后经同一Bridge读取状态，再STOP收尾落盘。"""
         session = ProcessBridgeSession(argv, rec.directory, plan.id_map,
-            expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+            expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"],
             log_path=_session_log_path(rec, log_name), probe_interval=0)
         try:
             deadline = time.monotonic() + RUN_TIMEOUT_SECONDS
@@ -1136,6 +1137,10 @@ def create_app(project_root: Path, *,
             "fault_supported": fault_snapshot["fault_supported"],
             "fault_ready": fault_snapshot["fault_ready"],
             "endpoint_faulted": fault_snapshot["endpoint_faulted"],
+            "session_id": fault_snapshot["session_id"],
+            "fault_final_complete": fault_snapshot["fault_final_complete"],
+            "fault_final_error": fault_snapshot["fault_final_error"],
+            "fault_query_error": fault_snapshot["fault_query_error"],
         }
 
     @app.post("/api/projects/{name:project_name}/run_generated")
@@ -1243,6 +1248,10 @@ def create_app(project_root: Path, *,
             "fault_supported": fault_snapshot["fault_supported"],
             "fault_ready": fault_snapshot["fault_ready"],
             "endpoint_faulted": fault_snapshot["endpoint_faulted"],
+            "session_id": fault_snapshot["session_id"],
+            "fault_final_complete": fault_snapshot["fault_final_complete"],
+            "fault_final_error": fault_snapshot["fault_final_error"],
+            "fault_query_error": fault_snapshot["fault_query_error"],
             "status": "ok" if result.returncode == 0 else "error",
             "returncode": result.returncode,
             "stdout": result.stdout,
@@ -1400,7 +1409,7 @@ def create_app(project_root: Path, *,
             probe_interval=probe_interval,
         )
         try:
-            session.connect(expected_id_map_hash=plan.bridge_identity["id_map_hash"])
+            session.connect(expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"])
             rt_sessions.adopt(name, session)
         except RuntimeError as exc:
             session.close()
@@ -1454,7 +1463,7 @@ def create_app(project_root: Path, *,
                 probe_interval=max(0.0, req.probe_interval_ms / 1000.0),
                 log_sink=log_sink,
             )
-            session.connect(expected_id_map_hash=plan.bridge_identity["id_map_hash"])
+            session.connect(expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"])
         except Exception:
             transport.close()
             if log_sink is not None:
@@ -1480,7 +1489,7 @@ def create_app(project_root: Path, *,
             raise HTTPException(status_code=404, detail="no realtime session for this project")
         session.stop()
         proc = getattr(session, "proc", None)  # 子进程会话有 exit_code；串口会话没有
-        return {"status": "stopped", "exit_code": proc.poll() if proc else None}
+        return {**session.snapshot(), "status": "stopped", "exit_code": proc.poll() if proc else None}
 
     @app.get("/api/projects/{name:project_name}/rt/status")
     def rt_status(name: str) -> dict[str, Any]:
@@ -1504,8 +1513,10 @@ def create_app(project_root: Path, *,
         session = rt_sessions.get(name)
         if session is None:
             raise HTTPException(status_code=400, detail="当前没有运行会话")
+        if req.session_id != session.session_id:
+            raise HTTPException(status_code=409, detail="运行会话已更换，请刷新错误地图后重试")
         try:
-            session.clear_fault(req.index, req.generation, req.mask)
+            session.clear_fault(req.index, req.generation, req.mask, session_id=req.session_id)
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"status": "queued"}

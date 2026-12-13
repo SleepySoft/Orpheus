@@ -1,4 +1,23 @@
-import { faultHex, nodeFaults, faultInstanceLabel } from './runtimeFaults';
+import { faultHex, nodeFaults, faultInstanceLabel, mergeRuntimeSnapshot } from './runtimeFaults';
+
+test('停止先保留已见记录，缺少最终快照时明确不完整', () => {
+  const previous={ running:true, sessionId:'a', faults:[{node:'gain',flags:1}], faultSupported:true, faultReady:true };
+  const next=mergeRuntimeSnapshot(previous,{status:'stopped'},true);
+  expect(next.faults).toEqual(previous.faults);
+  expect(next.faultSupported && next.faultReady).toBe(true);
+  expect(next.running).toBe(false);
+  expect(next.faultFinalComplete).toBe(false);
+  expect(next.faultFinalError).toContain('未取得最终快照');
+  expect(mergeRuntimeSnapshot(previous,{faults:[],fault_ready:false,fault_final_complete:false},true).faults)
+    .toEqual(previous.faults);
+  const complete=mergeRuntimeSnapshot(previous,{session_id:'a',faults:[{node:'gain',flags:0,count:1}],fault_final_complete:true},true);
+  expect(complete.faults[0].flags).toBe(0);
+  expect(complete.faultFinalComplete).toBe(true);
+});
+
+test('新运行会话不得继承旧会话错误记录', () => {
+  expect(mergeRuntimeSnapshot({sessionId:'a',faults:[{flags:1}]},{session_id:'b',running:true}).faults).toEqual([]);
+});
 
 test('uint32 高位与零值按固定八位十六进制显示', () => {
   expect(faultHex(0x80000000)).toBe('0x80000000');
