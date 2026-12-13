@@ -1612,14 +1612,14 @@ int Runtime::fault_clear(size_t index,uint32_t generation,uint32_t mask) {
 void DebugChainHooks::result(void* user, int raw, int rc) {
     auto& binding = *static_cast<Runtime::ChainBinding*>(user);
     if (auto* debug = binding.runtime->inspector_)
-        debug->finish(*binding.instance, raw, rc);
+        debug->finish(*binding.instance, *binding.config, raw, rc);
 }
 
 int Runtime::debug_continue(void* user, uint32_t branch) {
     const int rc = orpheus_chain_continue(user, branch);
     if (branch != ORPHEUS_FAULT_QUERY) {
         auto& binding = *static_cast<ChainBinding*>(static_cast<OrpheusChainCall*>(user)->node->user);
-        binding.runtime->inspector_->resume(*binding.instance, rc);
+        binding.runtime->inspector_->resume(*binding.instance, *binding.config, rc);
     }
     return rc;
 }
@@ -1627,7 +1627,7 @@ int Runtime::debug_continue(void* user, uint32_t branch) {
 int Runtime::debug_emit(void* user, uint32_t port, const OrpheusDelivery* delivery) {
     const int rc = orpheus_chain_emit(user, port, delivery);
     auto& binding = *static_cast<ChainBinding*>(static_cast<OrpheusChainCall*>(user)->node->user);
-    binding.runtime->inspector_->resume(*binding.instance, rc);
+    binding.runtime->inspector_->resume(*binding.instance, *binding.config, rc);
     return rc;
 }
 

@@ -300,14 +300,16 @@ def build(ctx: click.Context, component_ids: tuple[str, ...], build_dir: Path | 
         # 完整构建：组件 + runtime/宿主（README 承诺 cli build = 全部组件 + runtime）。
         # 曾因只建组件导致 runtime 停留在旧 ABI，新组件读 config->state_block 越界（balance 异常）。
         for target in (
-            "orpheus_runtime", "orpheus_rt_host", "abi_smoke", "loader_smoke",
+            "orpheus_runtime", "orpheus_rt_host", "orpheus_debug_host",
+            "abi_smoke", "loader_smoke",
             "olink_cli",
         ):
             result = builder._run_cmake(["cmake", "--build", str(build_dir), "--target", target])
             if result.returncode != 0:
                 click.echo(f"build error for {target}:\n{result.stderr}", err=True)
                 sys.exit(1)
-            candidates = [build_dir / (target + ".exe"), build_dir / "tests" / (target + ".exe")]
+            executable = target + (".exe" if sys.platform == "win32" else "")
+            candidates = [build_dir / executable, build_dir / "tests" / executable]
             output = next((path for path in candidates if path.exists()), candidates[0])
             click.echo(f"{target} -> {output}")
 

@@ -5,9 +5,13 @@
 
 #define CHECK(expr) do { if (!(expr)) { fprintf(stderr, "%d: %s\n", __LINE__, #expr); return 1; } } while (0)
 
-static int slots_seen;
+static int slots_seen, cursor_seen;
 static OrpheusSlotId check_slot(void* ctx, const OrpheusSlotInfo* slot) {
-    (void)ctx;
+    if (!strcmp(slot->key,"write_pos") && slot->kind==ORPHEUS_SLOT_STATE &&
+        slot->type==ORPHEUS_VALUE_INT && slot->count==1 && slot->size==sizeof(uint32_t) &&
+        slot->flags==ORPHEUS_SLOT_READBACK && ctx &&
+        (char*)ctx+slot->offset==(char*)&((orpheus_builtin_delay_line_State*)ctx)->algorithm.write_pos)
+        ++cursor_seen;
     if (strcmp(slot->key, "delay_samples") == 0 &&
         slot->type == ORPHEUS_VALUE_INT && slot->count == 1 &&
         !(slot->flags & ORPHEUS_SLOT_DIRECT_WRITE)) ++slots_seen;
@@ -172,8 +176,13 @@ int main(void) {
     OrpheusValue value = {.type=ORPHEUS_VALUE_INT}, actual;
     CHECK(iface->create(&instance, &config) == ORPHEUS_OK && instance == &state);
     CHECK(iface->prepare(instance, &config) == ORPHEUS_OK);
-    OrpheusRegistry registry = {.ctx=NULL, .add=check_slot};
+    OrpheusRegistry registry = {.ctx=instance, .add=check_slot};
     CHECK(iface->register_slots(instance, &registry) == ORPHEUS_OK && slots_seen == 1);
+    CHECK(cursor_seen==1);
+    const uint32_t before=state.algorithm.write_pos;
+    const OrpheusValue bad_cursor={.type=ORPHEUS_VALUE_INT,.value.i32=42};
+    CHECK(iface->set_parameter(instance,"write_pos",&bad_cursor)!=ORPHEUS_OK);
+    CHECK(state.algorithm.write_pos==before);
     for (unsigned pass = 0; pass < 2; ++pass) {
         unsigned cursor = 0;
         if (pass) {

@@ -40,6 +40,9 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   const state = panel.getByRole('region', { name: '执行控制' });
   const timeline = panel.getByRole('region', { name: '调用与交付记录' });
   const inputs = panel.getByRole('region', { name: '输入录波' });
+  const entry = point.getByRole('region', { name: '调用输入' });
+  const output = point.getByRole('region', { name: '本次输出' });
+  const internal = point.getByRole('region', { name: '内部状态' });
   const source = panel.getByLabel('输入来源');
   await expect(source).toHaveValue('host_replay');
   await source.selectOption('synthetic');
@@ -64,6 +67,13 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
     .filter({ hasText: node + ':out' }).filter({ hasText: '发布' })
     .filter({ has: page.locator('span:last-child', { hasText: new RegExp('^' + frame + '$') }) });
   for (const node of ['vehicle', 'audio_in']) await expect(eventAt(node, 0)).toHaveCount(1);
+  await eventAt('audio_in', 0).click();
+  await expect(entry).toContainText('tick');
+  await expect(entry).toContainText('不含样本');
+  await expect(entry).toContainText('宿主供数');
+  await expect(entry).toContainText('30 路 × 32 帧');
+  await expect(entry).toContainText('帧 0 · -0.4667969');
+  await expect(output).toContainText('已截断');
   await eventAt('vehicle', 0).click();
   await expect(point).toContainText('帧 0 · -0.5');
   await btn('回到执行点').click();
@@ -75,7 +85,8 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   for (let i = 0; i < 16; ++i) await cursor.press('ArrowRight');
   await expect(point).toContainText('帧 16 · 0');
   await cursor.press('ArrowRight');
-  await expect(point).toContainText('帧 17 · -0.4667969');
+  await expect(output).toContainText('帧 17 · -0.4667969');
+  await expect(internal).toContainText('0 → 32');
   await btn('清除断点').click();
   await btn('逐拍').click();
   await expect(point).toContainText('TICK_END');
@@ -85,7 +96,12 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   for (const node of ['vehicle', 'audio_in']) await expect(eventAt(node, 32)).toHaveCount(1);
   await eventAt('delay_program', 32).click();
   await cursor.press('Home');
-  await expect(point).toContainText('帧 32 · -0.4521484');
+  await expect(output).toContainText('帧 32 · -0.4521484');
+  await expect(internal).toContainText('32 → 64');
+  await eventAt('delay_program', 0).click();
+  await expect(internal).toContainText('0 → 32');
+  await expect(internal).not.toContainText('32 → 64');
+  await expect(output).toContainText('帧 0 · 0');
   await btn('回到执行点').click();
   await btn('继续调试').click();
   await expect(state).toContainText('合成记录已读完');

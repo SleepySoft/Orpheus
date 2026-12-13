@@ -67,6 +67,16 @@ def test_modified_dll_is_not_trusted(fake_builder):
     assert len(calls) == 2
 
 
+def test_prefixed_dll_wins_over_stale_unprefixed_artifact(fake_builder):
+    builder, _, _ = fake_builder
+    stale = builder.build_component(CID)
+    assert builder.component_build_state(CID)["current"]
+    actual = stale.with_name("lib" + stale.name)
+    actual.write_bytes(b"the file that the runtime will load")
+    assert builder.find_library(CID) == actual
+    assert not builder.component_build_state(CID)["current"]
+
+
 def test_abi_change_invalidates_dependency_objects(fake_builder):
     builder, _, _ = fake_builder
     builder.build_component(CID)

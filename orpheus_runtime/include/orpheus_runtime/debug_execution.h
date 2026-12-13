@@ -14,6 +14,21 @@ struct Instance;
 struct NodeConfig;
 
 // 仅在控制线程物化这些自有副本；事件里不含图或组件的地址。
+struct DebugPort {
+    std::string port, source, status, format;
+    uint32_t channels = 0, valid_frames = 0, non_finite = 0;
+    bool truncated = false, timed = false;
+    std::vector<double> samples;
+};
+
+struct DebugInspection {
+    bool watched = false;
+    std::string driver_kind, driver_port, state_reason;
+    uint64_t published_count = 0;
+    std::vector<DebugPort> inputs, outputs;
+    std::map<std::string, double> state, settings;
+};
+
 struct DebugEvent {
     uint64_t seq = 0, tick = 0, call_id = 0, parent_call_id = 0;
     uint64_t emit_id = 0, parent_emit_id = 0, frame_index = 0, epoch = 0;
@@ -26,6 +41,7 @@ struct DebugEvent {
     bool truncated = false;
     std::vector<double> samples;
     std::map<std::string, double> values;
+    DebugInspection inspection;
 };
 
 struct DebugStatus {
@@ -70,8 +86,8 @@ private:
     void begin_call();
     void enter(const Instance&, const NodeConfig&, const OrpheusProcessContext&);
     void publish(const Instance&, const NodeConfig&, uint32_t port, const OrpheusDelivery*);
-    void resume(const Instance&, int rc);
-    void finish(const Instance&, int raw, int rc);
+    void resume(const Instance&, const NodeConfig&, int rc);
+    void finish(const Instance&, const NodeConfig&, int raw, int rc);
 };
 
 } // namespace orpheus

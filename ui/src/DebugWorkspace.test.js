@@ -225,6 +225,85 @@ describe('独立调试工作台', () => {
     expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'stop' }));
   });
 
+  test('按调用和查看时刻归组；入口不显示将来的发布，返回码不是音频，允许多次发布', async () => {
+    const base = { node: 'right__gain', tick: 4, frame_index: 128, call_id: 5 };
+    const port = (x) => ({ status: 'captured', port: 'out', channels: 1, samples: [x], valid_frames: 1, frame_index: 128 });
+    const entry = { ...base, kind: 'ENTER', seq: 101, inspection: {
+      inputs: [{ ...port(-0.75), port: 'in' }], state: { cursor: 0 }, published_count: 0,
+    } };
+    const output = (seq, value) => ({ ...base, kind: 'PUBLISH', seq, emit_id: seq - 100, inspection: {
+      outputs: [port(value)], state: { cursor: seq - 100 }, settings: { gain_db: -6 }, published_count: seq - 100,
+    } });
+    const done = { ...base, seq: 104, kind: 'RETURN', raw_rc: 0, rc: 0, inspection: {
+      state: { cursor: 2 }, state_reason: 'captured', published_count: 2,
+    } };
+    const events = [output(98, 99), { ...entry, seq: 99, tick: 3 }, { ...entry, seq: 100, call_id: 4 },
+      entry, output(102, 0.25), output(103, 0.5), done];
+    events[0].node = 'left__gain';
+    const data = { ...paused, events, current: done,
+      nodes: [{ ...paused.nodes[1], config: [{ name: 'volume', value: -10 }], state_info: { cursor: { label: '写指针' } } }] };
+    api.debugStatus.mockResolvedValue(data);
+    await render();
+    const block = (name) => el.querySelector('[aria-label="' + name + '"]').textContent;
+    expect(block('调用输入')).toContain('-0.75');
+    expect(block('本次输出')).toContain('帧 128 · 0.5');
+    expect(block('内部状态')).toContain('0 → 2');
+    expect(block('内部状态')).toContain('写指针');
+    expect(block('内部状态')).toContain('volume');
+    const select = el.querySelector('[aria-label="切换发布"]');
+    expect(select.options).toHaveLength(2);
+    act(() => { select.value = '102'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(block('本次输出')).toContain('帧 128 · 0.25');
+    await click('上一事件');
+    await click('上一事件');
+    expect(block('本次输出')).toContain('帧 128 · 0.25');
+    expect(block('内部状态')).toContain('设置槽读回');
+    expect(el.querySelector('[aria-label="切换发布"]')).toBeNull();
+    const [selected] = events[4].inspection.outputs;
+    selected.samples[0] = 0.95;
+    entry.inspection.inputs[0].samples[0] = 0.2;
+    api.debugStatus.mockResolvedValue({ ...data, current: { kind: 'TICK_END', seq: 580 },
+      events: Array.from({ length: 128 }, (_, i) => ({ kind: 'TICK_BEGIN', seq: 440 + i })) });
+    await click('刷新状态');
+    expect(block('调用输入')).toContain('-0.75');
+    expect(block('本次输出')).toContain('帧 128 · 0.25');
+    await click('回到执行点');
+    expect(el.querySelector('[aria-label="本次输出"]')).toBeNull();
+  });
+
+  test('只按确证记录说明空白、无发布、未观察、预算截断和旧宿主槽位', async () => {
+    const base = { node: 'right__gain', tick: 5, call_id: 8 };
+    const events = [
+      { ...base, kind: 'ENTER', seq: 1, inspection: { published_count: 0, inputs: [
+        { port: 'tick', source: 'trigger', status: 'no_payload' }, { port: 'in', status: 'not_watched' },
+      ] } },
+      { ...base, kind: 'RETURN', seq: 2, inspection: { published_count: 0, state_reason: 'not_watched' } },
+      { ...base, kind: 'RETURN', seq: 6, call_id: 9, inspection: { published_count: 1 } },
+      { ...base, kind: 'PUBLISH', seq: 7, call_id: 10, inspection: {
+        outputs: [{ port: 'out', status: 'budget' }], state_reason: 'no_readable_state',
+      } },
+      { ...base, kind: 'PUBLISH', seq: 8, call_id: 11, values: { gain: 0.5 } },
+    ];
+    api.debugStatus.mockResolvedValue({ ...paused, current: events.at(-1), events });
+    await render();
+    const point = () => el.querySelector('[aria-label="调试快照"]').textContent;
+    expect(point()).toContain('旧版注册槽读值');
+    expect(point()).toContain('已发布，未记录输出负载');
+    await click('上一事件');
+    expect(point()).toContain('超过本次快照容量');
+    expect(point()).toContain('没有开放可读的状态');
+    await click('上一事件');
+    expect(point()).toContain('入口不在保留记录中');
+    expect(point()).toContain('发布记录已缺失');
+    await click('上一事件');
+    expect(point()).toContain('本次调用已返回，没有发布');
+    expect(point()).toContain('未观察此口');
+    expect(point()).toContain('不含样本');
+    await click('上一事件');
+    expect(point()).toContain('尚未发布');
+    expect(el.querySelector('[aria-label="事件样本游标"]')).toBeNull();
+  });
+
   test('历史按代次读取，录段未锚定时不能提前读取', async () => {
     const state = {
       ...paused, previous_capture: { ...paused.capture, run_id: 7 },

@@ -472,6 +472,110 @@ def test_status_only_recalls_acknowledged_observers(rig):
         assert c.get(API + "/status").json()["watch"] == {"node": "", "port": ""}
 
 
+def test_config_projection_excludes_private_values_and_limits_preview():
+    parameters = [
+        {"id": "pair", "name": "设置", "type": "float", "count": 2},
+        {"id": "wide", "type": "float", "count": 9},
+        {"id": "internal", "type": "int", "private": True},
+        {"id": "secret", "type": "int", "access": "write"},
+        {"id": "path", "type": "string"},
+        {"id": "blob", "type": "int", "kind": "bulk"},
+        {"id": "bad", "type": "float"},
+        {"id": "level", "name": "电平", "type": "float", "kind": "probe", "unit": "dB"},
+    ]
+    cfg = {"component": "example", "params": {
+        "pair": [3.0, -1.5], "wide": [1.0] * 9, "internal": 42, "secret": 31, "path": "private.wav",
+        "blob": 32, "bad": float("inf"), "level": 0, "unknown": 123,
+    }}
+    registry = {"example": SimpleNamespace(manifest={"parameters": parameters})}
+    view = debug_session._config_snapshot(cfg, registry)
+    cfg["params"]["pair"][0] = 25
+    assert view == {
+        "config": [{"name": "pair", "label": "设置", "value": [3.0, -1.5]}],
+        "config_truncated": True, "state_info": {"level": {"label": "电平", "unit": "dB"}},
+    }
+
+
+def test_old_host_has_static_config_but_no_invented_capture(rig):
+    rig.path.write_text(json.dumps(replay_example()), encoding="utf-8")
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        status = c.post(API + "/open", json=REPLAY).json()
+        nodes = {n["id"]: n for n in status["nodes"]}
+        assert nodes["program_clock"]["config"] == [
+            {"name": "frequency_hz", "label": "驱动频率", "value": 1500, "unit": "Hz"},
+        ]
+        selector = nodes["select_ch0"]
+        assert selector["inputs"] == ["a", "b", "base"]
+        settings = {p["name"]: p["value"] for p in selector["config"]}
+        assert settings["channels_a"] == 30 and settings["enabled"] is True
+        assert "indices" not in settings and selector["config_truncated"]
+        host = nodes["audio_in"]
+        assert host["inputs"] == ["in", "tick"]
+        assert host["state_info"]["valid"]["label"] == "已捕获输出块"
+        assert "valid" not in {p["name"] for p in host["config"]}
+        assert nodes["delay_program"]["state_info"]["write_pos"]["unit"] == "交错样本"
+        assert "inspection" not in status.get("current", {})
+
+
+def test_event_inspection_preserves_call_and_historical_snapshot(rig, monkeypatch):
+    rig.path.write_text(json.dumps(replay_example()), encoding="utf-8")
+    # 两次调用相同节点，第二次未被观察。不可用最新值、配置或另一调用的快照补齐。
+    event = {
+        "seq": 17, "tick": 0, "call_id": 6, "parent_call_id": 5, "emit_id": 6, "parent_emit_id": 5,
+        "node": "delay_program", "kind": "PUBLISH", "port": "out", "watch_generation": 1,
+        "inspection": {
+            "watched": True, "driver": {"kind": "delivery", "port": "in"}, "inputs": [],
+            "outputs": [{"port": "out", "status": "captured", "format": "f32", "channels": 1,
+                         "valid_frames": 32, "frame_index": 0, "epoch": 1, "stride": 1,
+                         "samples": [0.125, None], "non_finite": 1, "truncated": True}],
+            "state": {"write_pos": 32}, "settings": {"delay_samples": 17},
+            "state_reason": "captured", "truncated": True,
+        },
+    }
+    other = {
+        **event, "seq": 47, "tick": 1, "call_id": 13, "parent_call_id": 12,
+        "emit_id": 13, "parent_emit_id": 12, "watch_generation": 2,
+        "inspection": {"watched": False, "state_reason": "not_watched", "state": {}, "settings": {},
+                       "inputs": [], "outputs": [{"port": "out", "status": "not_watched", "samples": []}]},
+    }
+    marker = "    print(json.dumps(result), flush=True)"
+    emit = f"""    if pause:
+        events = {[event, other]!r}[:pause]
+        result.update(current=events[-1], events=events, seq=events[-1]['seq'])
+"""
+    monkeypatch.setitem(globals(), "_FAKE", _FAKE.replace(marker, emit + marker))
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        status = c.post(API + "/open", json=REPLAY).json()
+        key = {"session_id": status["session_id"], "run_id": status["run_id"]}
+        start = {**key, "op": "start", "command_id": 41}
+        first = c.post(API + "/command", json=start).json()
+        assert first["current"] == event
+        step = {**key, "op": "step_tick", "command_id": 42, "pause_id": 1}
+        next_tick = c.post(API + "/command", json=step).json()
+        assert next_tick["current"] == other and next_tick["events"] == [event, other]
+        assert c.post(API + "/command", json=start).json() == first
+        assert c.get(API + "/status").json()["current"] == other
+        assert c.post(API + "/command", json={**key, "op": "stop"}).is_success
+        assert c.get(API + "/status").json()["events"] == [event, other]
+
+
+@pytest.mark.parametrize("size, expected", [(2 * 1024 * 1024 + 1, 200), (4 * 1024 * 1024 + 1, 503)])
+def test_rich_event_reply_is_still_bounded(rig, monkeypatch, size, expected):
+    # JSON 前置空白模拟大回复，不将巨型样本列表写入测试源码或调试回执。
+    marker = "    print(json.dumps(result), flush=True)"
+    emit = f"    if q['id'] == 1: sys.stdout.write(' ' * {size})\n"
+    monkeypatch.setitem(globals(), "_FAKE", _FAKE.replace(marker, emit + marker))
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        result = c.post(API + "/open", json=OPEN)
+        assert result.status_code == expected, result.text
+        if expected == 503:
+            assert not rig.children[-1][1].exists()
+            assert c.get(API + "/status").json()["state"] == "closed"
+
+
 def test_replay_source_and_order_are_isolated_from_device_debug(rig):
     rig.path.write_text(json.dumps(replay_example()), encoding="utf-8")
     with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:

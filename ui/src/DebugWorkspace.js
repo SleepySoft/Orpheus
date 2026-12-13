@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useDebugTrace } from './DebugGraph';
 import { boundaries, eventNames, stateNames, stepReason, steps } from './audioDebugModel';
 import DebugTimeline, { Capture } from './DebugTimeline';
@@ -48,6 +48,12 @@ function Selection({ nodes = [], target, send, disabled, recommend, quick, break
   const [port, setPort] = useState(preselected ? target.port : suggest ? 'out' : '');
   const [kind, setKind] = useState(port ? 'PUBLISH' : 'ENTER');
   const picked = target?.pick;
+  const pane = useRef(null);
+  const previous = useRef(picked);
+  useEffect(() => {
+    if (picked && previous.current !== picked) pane.current?.scrollIntoView?.({ block: 'nearest' });
+    previous.current = picked;
+  }, [picked]);
   const pickedNode = preselected ? target.node : '';
   const pickedPort = preselected ? target.port : '';
   // 重复轮询不能冲掉手选端口；只有原图再次点击时才带入新目标。
@@ -73,7 +79,7 @@ function Selection({ nodes = [], target, send, disabled, recommend, quick, break
     setKind('ENTER');
     setBreak(breakpoint?.node === id ? '' : 'ENTER', id);
   });
-  return <section className="dbg-card" aria-label="实例与断点">
+  return <section className="dbg-card dbg-selection" aria-label="实例与断点" ref={pane}>
     <div className="dbg-flex">
       <h3>观察点与断点</h3>
       <button disabled={disabled || !preselected} onClick={() => {
@@ -102,8 +108,8 @@ function Selection({ nodes = [], target, send, disabled, recommend, quick, break
       <button disabled={disabled || (!global && !valid) || (kind === 'PUBLISH' && !!port && !output)} onClick={() => setBreak(kind)}>设置断点</button>
       <button disabled={disabled} onClick={() => setBreak('')}>清除断点</button>
     </div>
-    <p className="dbg-muted">已下发 · 观察：{watchName || '—'}　断点：{pointName || '—'}。观察下拍生效，同类设置会替换。
-      {global ? '拍首和拍末针对整个任务。' : '仅发布断点过滤输出端口。'}</p>
+    <p className="dbg-muted">已下发 · 观察：{watchName || '默认全部'}　断点：{pointName || '—'}。观察下拍生效，同类设置会替换。
+      {global ? '拍首和拍末针对整个任务。' : '断点不改变观察范围。对照输入与输出，请观察整个实例或全部。'}</p>
   </section>;
 }
 
@@ -120,7 +126,8 @@ function HostFeed({ s }) {
 function Execution({ s, target, busy, disabled, send, stale, consent, hostDemo, graph }) {
   const [cursor, setCursor] = useState(null);
   const selected = cursor?.run === s.run_id ? cursor.event : null;
-  const select = (event) => setCursor(event ? { run: s.run_id, event } : null);
+  // 历史选中时固定当时可见的调用上下文，记录环继续滚动也不从后来事件补齐。
+  const select = (event) => setCursor(event ? { run: s.run_id, event, trace: s.events } : null);
   const history = !!selected;
   const device = s.source === 'device';
   const replay = s.source === 'host_replay';
@@ -144,7 +151,7 @@ function Execution({ s, target, busy, disabled, send, stale, consent, hostDemo, 
       : s.muted === true ? (s.mute_confirmed ? '设备 · 回调已送静音' : '设备 · 静音待确认')
         : s.muted === false ? '设备 · 未静音' : '设备状态未知';
   return <>
-    <section className="dbg-card dbg-control" aria-label="执行控制">
+    <section className={'dbg-card dbg-control' + (paused && !ended && !stale ? ' dbg-paused' : '')} aria-label="执行控制">
       {graph && <div className="dbg-flex dbg-link">
         {unlinked ? <span role="alert">{stale ? '状态未确认' : '保存版本不一致'}，已停用原图标记与选点。请退出后重新加载。</span> :
           <span className="dbg-linked" title={s.project_revision}>已核对保存版本</span>}
@@ -152,6 +159,7 @@ function Execution({ s, target, busy, disabled, send, stale, consent, hostDemo, 
           onChange={(e) => trace.setFollow(e.target.checked)} />跟随停点</label>
         <button disabled={!trace.here} onClick={() => trace.locate(trace.here)}>{history ? '定位历史' : '定位停点'}</button>
         <button onClick={() => trace.locate(null)}>全图</button>
+        {graph.moved && <button onClick={graph.resetPositions}>还原临时布局</button>}
         {trace.here && <strong className={history ? 'dbg-trace-history' : 'dbg-trace-stop'}>
           {history ? '历史' : '停点'} · {trace.here.path.join(' › ')} · {history ? selected.kind : s.current.kind}
         </strong>}
@@ -166,7 +174,7 @@ function Execution({ s, target, busy, disabled, send, stale, consent, hostDemo, 
         <span>本地帧 {s.current?.frame_index ?? '—'}</span><span>下一源帧 {s.next_source_frame ?? '—'}</span>
         <span className="dbg-warning">{boundaries[s.reason] || s.reason}</span>
       </div>
-      {replay && <HostFeed s={s} />}
+      {replay && armed && <HostFeed s={s} />}
       <div className="dbg-flex dbg-buttons">
         {armed && <button disabled={disabled || unlinked} className="dbg-primary" onClick={() => run('start')}>
           {replay ? '启动宿主调试' : device ? '启动设备调试' : '启动合成调试'}</button>}
@@ -180,6 +188,7 @@ function Execution({ s, target, busy, disabled, send, stale, consent, hostDemo, 
           title="停止消费旧缓存，重建运行历史并从新输入恢复">回到现场</button>}
         <button className="dbg-stop" disabled={!!busy || stopped || s.state === 'STOPPING'} onClick={() => send('stop')}>停止调试</button>
       </div>
+      {(armed || ended || stopped || history || !paused || device || s.current?.kind === 'TICK_END') &&
       <p className="dbg-muted">{history ? '正在查看历史事件，回到执行点后才可单步。' :
         stopped ? '已停止。仅保留页面已读取的记录，关闭后释放会话。' :
           replay && s.reason === 'END' ? '合成记录已读完，仍可查看输入和事件。再次演示请退出并重建会话。' :
@@ -187,8 +196,10 @@ function Execution({ s, target, busy, disabled, send, stale, consent, hostDemo, 
         replay && hostDemo && armed ? '建议先设置 select_ch0:out 发布断点，保留全部观察。启动后用“下一交付”对比 delay_program:out。' :
         paused && s.current?.kind === 'TICK_END' ? '已到拍末，只有逐拍和继续调试会取下一缓存块。' :
             !liveAvailable ? '逐拍和继续调试只读取同一段记录，不会恢复播放。' :
-        '逐拍与继续调试不恢复播放；回到现场将重建运行历史，仅保留上一段输入供查看。'}</p>
-      <details><summary>会话 {s.session_id} · 运行段 {s.run_id} · 停点 {s.pause_id}</summary>
+        '逐拍与继续调试不恢复播放；回到现场将重建运行历史，仅保留上一段输入供查看。'}</p>}
+      <details><summary>运行段 {s.run_id} · 停点 {s.pause_id} · 会话详情</summary>
+        <p>会话 {s.session_id}</p>
+        {replay && !armed && <HostFeed s={s} />}
         <p>计划 {s.plan_hash || '—'} · 版本 {s.project_revision || '—'} · 观察代次 {s.watch_generation ?? '—'}</p>
         {device && s.device && <p>设备统计：回调 {s.device.callbacks} 次，静音起点 {s.mute_frame ?? '—'}，
           输入丢弃 {s.device.input_dropped_frames} 帧，输出丢弃 {s.device.output_dropped_frames} 帧，
@@ -197,9 +208,10 @@ function Execution({ s, target, busy, disabled, send, stale, consent, hostDemo, 
           {replay ? '仅本次合成记录' : s.capabilities?.replay ? '支持回放' : '不支持跨会话回放'}</p>
       </details>
     </section>
-    <Selection nodes={s.nodes} target={graph ? trace.target : target} recommend={replay && hostDemo}
-      send={send} disabled={locked || unlinked} quick={graph?.quick} breakpoint={s.breakpoint} watch={s.watch} />
-    <DebugTimeline key={'events-' + s.run_id} s={s} selected={selected} onSelect={select} />
+    <DebugTimeline s={s} selected={selected ? cursor : null} onSelect={select} stale={stale}>
+      <Selection nodes={s.nodes} target={graph ? trace.target : target} recommend={replay && hostDemo}
+        send={send} disabled={locked || unlinked} quick={graph?.quick} breakpoint={s.breakpoint} watch={s.watch} />
+    </DebugTimeline>
     <Capture key={'capture-' + s.run_id} s={s} disabled={disabled} send={send} />
   </>;
 }
@@ -228,8 +240,9 @@ export default function DebugWorkspace({ project, target, canEdit, onClose, host
         <>{s?.source === 'device' && <b>设备调试 · </b>}{stateNames[s?.state]} {s?.current?.node}</>}
     </div>}
     <div className="dbg-body" hidden={compact}>
-      <div className="dbg-tip"><strong title={project}>{project}</strong> · 只读原图
-        {active ? ' · 点节点选目标，点圆圈设入口断点，双击进入复合组件。' : ' · 可平移、缩放和选择节点。'}
+      <div className="dbg-tip"><strong title={project}>{project}</strong> · 可拖动节点，临时布局退出即还原，连线与参数锁定。
+        {active && '点节点选目标，圆圈设入口断点，双击进入复合组件。'}
+        {!s?.session_id && graph?.moved && <button onClick={graph.resetPositions}>还原临时布局</button>}
       </div>
       {graph?.changed && !s?.session_id && <div role="alert">磁盘版本已变化，请退出并重新加载工程。</div>}
       {!canEdit ? <p role="alert">编辑权已失效，不能再读取音频或发送调试指令。请重新接管后检查会话。</p> : <>

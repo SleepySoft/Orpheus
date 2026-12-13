@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import math
 import queue
 import secrets
 import subprocess
@@ -39,7 +40,8 @@ _KINDS = {"ENTER", "PUBLISH", "RETURN", "TICK_BEGIN", "TICK_END", "FAULT", ""}
 _MAX_ID = (1 << 53) - 1
 _REPLY_SECONDS = 5
 _CLOSE_SECONDS = 2
-_MAX_REPLY = 2 * 1024 * 1024
+# 同一回复可能包含逐事件的端口快照和 1024 帧 × 32 路历史输入，仍需限制单行长度。
+_MAX_REPLY = 4 * 1024 * 1024
 
 
 def debug_owner(request: Request, response: Response) -> str:
@@ -352,6 +354,53 @@ class _Host:
             self.directory.cleanup()
 
 
+def _config_snapshot(cfg: dict, registry) -> dict:
+    """从已核实的内置声明投影编译配置（含默认值），不冒充事件发生时的实际状态。"""
+    info = registry.get(cfg["component"]) if registry else None
+    params = cfg["params"]
+    omitted = set(params)
+    config, labels = [], {}
+
+    def scalar(value, kind):
+        if kind == "bool":
+            return type(value) is bool
+        if kind == "int":
+            return type(value) is int and -(1 << 31) <= value < (1 << 31)
+        return kind == "float" and (
+            (type(value) is float and math.isfinite(value))
+            or (type(value) is int and abs(value) <= _MAX_ID)
+        )
+
+    for p in info.manifest.get("parameters", []) if info else ():
+        key, kind, size = p["id"], p.get("kind", "setting"), p.get("count", 1)
+        if (kind not in ("setting", "probe", "state") or p["type"] not in ("int", "float", "bool")
+                or p.get("access") == "write" or p.get("private") or "bulk" in p or len(key) > 95):
+            continue
+        meta = {dest: p[src] for src, dest in (("name", "label"), ("unit", "unit"))
+                if isinstance(p.get(src), str) and 0 < len(p[src]) <= 96}
+        if size == 1 and meta and len(labels) < 32:
+            labels[key] = meta
+        if kind != "setting" or p.get("access") == "read":
+            omitted.discard(key)
+            continue
+        if key not in params or len(config) >= 16:
+            continue
+        value = params[key]
+        if isinstance(value, list):
+            if not (1 <= len(value) == size <= 8 and all(scalar(v, p["type"]) for v in value)):
+                continue
+            value = list(value)
+        elif size != 1 or not scalar(value, p["type"]):
+            continue
+        config.append({"name": key, "value": value, **meta})
+        omitted.discard(key)
+
+    # 动态宿主额外注册的只读状态槽。仅作标签，旧 DLL 未采集时绝不填值。
+    if cfg["component"] == "orpheus.builtin.delay_line":
+        labels["write_pos"] = {"label": "环形缓冲写入位置", "unit": "交错样本"}
+    return {"config": config, "config_truncated": bool(omitted), "state_info": labels}
+
+
 class _Session:
     def __init__(self, owner, rec, plan, source, seconds, host, layout, paths):
         self.replay_inputs = layout
@@ -363,7 +412,7 @@ class _Session:
                              "replay": bool(layout), "return_live": not layout},
             "nodes": [{"id": n, "component": c["component"], "inputs": c["input_ports"],
                        "outputs": c["output_ports"], "signatures": c["port_signatures"],
-                       "source_path": paths.get(n)}
+                       "source_path": paths.get(n), **_config_snapshot(c, rec.project.registry)}
                       for n, c in plan.node_configs.items()],
             # JS 无法精确表示 64 位身份值。
             "plan_hash": str(plan.bridge_identity["plan_hash"]),

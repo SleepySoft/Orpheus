@@ -2307,6 +2307,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       },
     } } };
   }) : displayNodes;
+  const previewNodes = debug ? canvasNodes.map(debugCanvas.preview) : canvasNodes;
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
   const readingNode = nodeReading && nodeReading.project === current
@@ -2538,9 +2539,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
-            nodes={debug ? canvasNodes.map((n) => debugCanvas.decorate(n, onNodeDoubleClick)) : canvasNodes}
+            nodes={debug ? previewNodes.map((n) => debugCanvas.decorate(n, onNodeDoubleClick)) : canvasNodes}
             edges={displayEdges}
-            onNodesChange={onNodesChange}
+            onNodesChange={debug ? (changes) => {
+              debugCanvas.moveNodes(changes);
+              onNodesChange(changes); // 调试时仅接收尺寸和选择，位置不会落盘
+            } : onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={debug ? undefined : onConnect}
             onConnectStart={debug ? undefined : onConnectStart}
@@ -2572,7 +2576,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             }}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            nodesDraggable={!debugging}
+            nodesDraggable
             zoomOnDoubleClick={!debugging}
             elevateNodesOnSelect={!debugging}
             nodesConnectable={canEdit}
@@ -2587,7 +2591,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             <Controls showInteractive={!debugging} />
             <MiniMap />
           </ReactFlow>
-          <AlterGroupOverlay nodes={displayNodes} />
+          <AlterGroupOverlay nodes={debug ? previewNodes : displayNodes} />
           </NodeActionsContext.Provider>
           </CanvasStyleContext.Provider>
         </div>

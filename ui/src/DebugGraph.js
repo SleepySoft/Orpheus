@@ -9,6 +9,25 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
   const [move, setMove] = useState(null);
   const quick = useRef(null);
   const prefix = activeView === 'main' ? [] : path?.slice(1).map((p) => p.nodeId) || null;
+  // 只移动 React Flow 显示层。按实例链分隔同一复合定义的多个挂载，不改 views，
+  // 不经过普通拖动的自动保存、撤销和脏标记。退出工作台时丢弃所有临时位置。
+  const [positions, setPositions] = useState(() => new Map());
+  const layer = JSON.stringify([activeView, prefix]);
+  const overlay = positions.get(layer);
+  const moveNodes = (changes) => {
+    const moves = changes.filter((c) => c.type === 'position'
+      && Number.isFinite(c.position?.x) && Number.isFinite(c.position?.y));
+    if (!moves.length) return;
+    setPositions((prev) => {
+      const next = new Map(prev.get(layer));
+      moves.forEach(({ id, position }) => next.set(id, { x: position.x, y: position.y }));
+      return new Map(prev).set(layer, next);
+    });
+  };
+  const preview = (node) => {
+    const position = overlay?.get(node.id);
+    return position ? { ...node, position } : node;
+  };
   const location = useRef(null);
   location.current = { activeView, prefix };
   const changed = !!debug && (externalChange || current !== debug.project);
@@ -25,7 +44,7 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
   const open = !!debug;
   useEffect(() => {
     if (open) setMove({ address: null });
-    else { setFrame(null); setMove(null); }
+    else { setFrame(null); setMove(null); setPositions(new Map()); }
   }, [open]);
 
   // 页面挂载、跨层切换及 React Flow 测量是异步的。只消费一次定位请求，不在轮询时抢回视野。
@@ -68,7 +87,8 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
     const zIndex = history ? 12000 : stop ? 11000 : point ? 9000 : node.zIndex;
     return { ...node, zIndex, className: classes, data: { ...node.data, debugMarker: marker } };
   };
-  return { decorate, pick, prefix, graph: debug && {
+  return { decorate, preview, moveNodes, pick, prefix, graph: debug && {
+    moved: !!positions.size, resetPositions: () => setPositions(new Map()),
     ...debug, changed, locate, quick, publish: setFrame, pathKnown: !!prefix,
   } };
 }

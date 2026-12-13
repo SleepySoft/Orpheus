@@ -142,8 +142,9 @@ class ComponentBuilder:
     def _library_path(self, component_id: str) -> Path | None:
         target = self._cmake_target_name(component_id)
         candidates = [
-            self.build_dir / "components" / f"{target}.dll",
+            # 优先核对 Runtime 实际加载的文件，不让陈旧无前缀 DLL 遮住新产物。
             self.build_dir / "components" / f"lib{target}.dll",
+            self.build_dir / "components" / f"{target}.dll",
             self.build_dir / "components" / f"lib{target}.so",
             self.build_dir / "components" / f"lib{target}.dylib",
         ]

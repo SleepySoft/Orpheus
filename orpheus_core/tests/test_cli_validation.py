@@ -84,3 +84,24 @@ def test_validate_reports_parameter_without_compile(tmp_path: Path) -> None:
     assert report["stages"]["references"] == "passed"
     assert report["stages"]["compile"] == "skipped"
     assert any(issue["stage"] == "component" for issue in report["issues"])
+
+
+def test_full_build_includes_the_workbench_host(tmp_path: Path, monkeypatch) -> None:
+    from subprocess import CompletedProcess
+
+    from orpheus_core.builder import ComponentBuilder
+
+    (tmp_path / "components").mkdir()
+    targets = []
+    monkeypatch.setattr(ComponentBuilder, "configure", lambda self: None)
+
+    def build(self, args):
+        assert args[:2] == ["cmake", "--build"]
+        assert args[3] == "--target"
+        targets.append(args[4])
+        return CompletedProcess(args, 0)
+
+    monkeypatch.setattr(ComponentBuilder, "_run_cmake", build)
+    result = CliRunner().invoke(cli, ["--project-root", str(tmp_path), "build"])
+    assert result.exit_code == 0, result.output
+    assert "orpheus_debug_host" in targets

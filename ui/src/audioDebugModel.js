@@ -89,13 +89,41 @@ export function stepReason(s, op) {
   return '';
 }
 
+// 传入的是单一运行段的事件切片。绝不拿本节点的上次调用、下一拍或历史光标之后的发布补缺。
+export function inspectCall(trace, item) {
+  const prior = item.node && item.call_id > 0 && Number.isSafeInteger(item.tick)
+    ? trace.filter((e) => e.seq < item.seq && e.tick === item.tick
+      && e.node === item.node && e.call_id === item.call_id) : [];
+  const events = [...prior, item];
+  const entry = events.find((e) => e.kind === 'ENTER');
+  const outputs = events.filter((e) => e.kind === 'PUBLISH');
+  const published = item.inspection?.published_count;
+  const missing = Number.isSafeInteger(published) && published > outputs.length;
+  return { entry, outputs, published, missing };
+}
+
+// 旧宿主仅有单块摘要；未记录内容时不能声称是静音、未连接或受观察过滤。
+export function inspectPorts(event, side) {
+  if (!event) return [];
+  if (event.inspection) return event.inspection[side] || [];
+  if (!event.port && !event.samples?.length) return [];
+  return [{ ...event, status: event.samples?.length ? 'captured' : 'unavailable' }];
+}
+
+function copyInspection(data) {
+  const ports = (items = []) => items.map((p) => ({ ...p, samples: [...(p.samples || [])] }));
+  return data && { ...data, driver: { ...data.driver }, inputs: ports(data.inputs), outputs: ports(data.outputs),
+    state: { ...data.state }, settings: { ...data.settings } };
+}
+
 // 执行游标与查看游标分开。相同事件绝不因重复轮询而再追加一次。
 export function mergeTrace(previous, next) {
   if (!next?.session_id) return [];
   const events = new Map(previous.map((e) => [e.seq, e]));
   const remember = (event) => {
     if (!event?.kind || !Number.isSafeInteger(event.seq) || events.has(event.seq)) return;
-    events.set(event.seq, { ...event, samples: [...(event.samples || [])], values: { ...event.values } });
+    events.set(event.seq, { ...event, inspection: copyInspection(event.inspection),
+      samples: [...(event.samples || [])], values: { ...event.values } });
   };
   (next.events || []).forEach(remember);
   remember(next.current);
@@ -107,6 +135,6 @@ export function commandFields(s, op, fields, commandId) {
     expected_state_revision: op === 'stop' || op === 'history' ? undefined : s.state_revision };
 }
 
-export const sampleText = (x) => Number.isFinite(x) ? Number(x.toPrecision(7)).toString() : '非有限';
+export const sampleText = (x) => Number.isFinite(x) ? (Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(7)))) : '非有限';
 export const channelSamples = (samples, channels, channel) =>
   channels > 0 ? samples.filter((_, i) => i % channels === channel) : [];

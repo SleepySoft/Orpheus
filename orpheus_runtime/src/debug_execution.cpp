@@ -12,7 +12,8 @@ namespace orpheus {
 namespace {
 
 using Lock = std::unique_lock<std::mutex>;
-constexpr size_t kHistory = 256, kSamples = 128, kValues = 16, kDepth = 256;
+constexpr size_t kHistory = 256, kSamples = 128, kValues = 16, kDepth = 256, kPorts = 8;
+constexpr size_t kTickSamples = 4096, kTickValues = 512;
 
 // 调试线程只写预留空间；字符串和 JSON 在控制线程物化，绝不持有现场地址。
 template<size_t N> bool copy_name(char (&dst)[N], const std::string& src) {
@@ -38,56 +39,152 @@ struct Position {
     uint32_t frames = 0, valid = 0, flags = 0, trigger = UINT32_MAX;
     double rate = 0;
     bool entered = false;
+    const char* driver = "unavailable";
+    char driver_port[128]{};
+    uint64_t published = 0;
 };
+
+// 保留的是一次调用在确定边界的自有前缀。未触发的绑定可能来自旧拍，不替它补时间戳。
+struct Clip {
+    char port[128]{};
+    const char *source = "unbound", *status = "unbound", *format = "";
+    uint32_t channels = 0, valid = 0;
+    size_t start = 0, length = 0;
+    bool truncated = false, timed = false;
+};
+
+struct Budget {
+    size_t samples = kTickSamples, values = kTickValues;
+};
+
+bool readable(const Instance& inst, const NodeConfig& cfg, const SlotEntry& slot) {
+    if (!inst.state || !slot.count || !slot.size || !(slot.flags & ORPHEUS_SLOT_READBACK) ||
+        slot.offset > inst.state_size || slot.count > (inst.state_size - slot.offset) / slot.size)
+        return false;
+    const auto access = cfg.resource_access.find(slot.key);
+    return access == cfg.resource_access.end() || access->second != "write";
+}
+
+// 只读已提交到活动区且 ready 的已声明宿主载荷。不触碰影子区，不调用会消费 valid 的 read_audio。
+bool host_buffer(const Instance& inst, const NodeConfig& cfg, const HostPortConfig& hp,
+                 uint32_t frames, OrpheusBuffer& out) {
+    if (hp.frames != frames || !hp.channels || hp.sample_format != "f32") return false;
+    const auto ready = inst.slot_index.find(hp.status), samples = inst.slot_index.find(hp.slot);
+    if (ready == inst.slot_index.end() || samples == inst.slot_index.end()) return false;
+    const SlotEntry& flag = inst.slots[ready->second];
+    const SlotEntry& payload = inst.slots[samples->second];
+    if (!readable(inst, cfg, flag) || flag.kind != ORPHEUS_SLOT_SETTING ||
+        flag.type != ORPHEUS_VALUE_BOOL || flag.count != 1 || flag.size != 1 ||
+        !readable(inst, cfg, payload) || payload.kind != ORPHEUS_SLOT_BULK ||
+        payload.type != ORPHEUS_VALUE_FLOAT || payload.size != sizeof(float) ||
+        payload.count != uint64_t(frames) * hp.channels) return false;
+    auto* base = static_cast<unsigned char*>(inst.state);
+    if (!base[flag.offset]) return false;
+    out.data = base + payload.offset;
+    out.frame_capacity = out.frame_count = frames;
+    out.channels = hp.channels;
+    out.interleaved = true;
+    out.format = ORPHEUS_FORMAT_F32;
+    return true;
+}
 
 struct Record {
     Position pos;
     Selector point;
     uint64_t seq = 0, tick = 0, generation = 0;
-    uint32_t depth = 0, channels = 0, fault_generation = 0;
+    uint32_t depth = 0, fault_generation = 0;
     int raw = 0, rc = 0;
-    bool truncated = false;
-    const char* format = "";
-    size_t length = 0, count = 0;
+    bool truncated = false, watched = false, output = false, slot_limit = false;
+    size_t used = 0, count = 0, ports = 0;
     double data[kSamples]{};
-    struct Value { char key[96]; double number; } values[kValues]{};
+    Clip clips[kPorts];
+    struct Value { char key[96]; double number; bool setting; } values[kValues]{};
 
-    void observe_buffer(const OrpheusBuffer* buffer) {
-        if (!buffer) return;
-        channels = buffer->channels;
-        pos.valid = buffer->frame_count;
-        if (!buffer->interleaved || !channels || buffer->frame_count > buffer->frame_capacity
-            || (buffer->frame_count && !buffer->data)
-            || (buffer->format != ORPHEUS_FORMAT_F32 && buffer->format != ORPHEUS_FORMAT_I32)) {
-            format = "unsupported";
-            truncated = true;
+    void capture(Clip& c, const OrpheusBuffer& buffer, Budget& budget) {
+        c.channels = buffer.channels;
+        c.valid = buffer.frame_count;
+        if (!buffer.interleaved || !c.channels || c.valid > buffer.frame_capacity ||
+            (c.valid && !buffer.data) ||
+            (buffer.format != ORPHEUS_FORMAT_F32 && buffer.format != ORPHEUS_FORMAT_I32)) {
+            c.status = c.format = "unsupported";
+            c.truncated = truncated = true;
             return;
         }
-        const bool fp = buffer->format == ORPHEUS_FORMAT_F32;
-        format = fp ? "f32" : "i32";
-        uint64_t n = static_cast<uint64_t>(channels) * buffer->frame_count;
-        length = static_cast<size_t>(std::min<uint64_t>(n, kSamples));
-        truncated = n != length;
-        for (size_t i = 0; i < length; ++i) {
-            const auto* p = static_cast<const unsigned char*>(buffer->data) + i * 4;
-            if (fp) { float v; std::memcpy(&v, p, sizeof(v)); data[i] = v; }
-            else { int32_t v; std::memcpy(&v, p, sizeof(v)); data[i] = v; }
+        const bool fp = buffer.format == ORPHEUS_FORMAT_F32;
+        c.format = fp ? "f32" : "i32";
+        const uint64_t n = uint64_t(c.channels) * c.valid;
+        c.start = used;
+        c.length = size_t(std::min<uint64_t>(n, std::min(kSamples - used, budget.samples)));
+        c.status = n && !c.length ? "budget" : "captured";
+        c.truncated = n != c.length;
+        truncated |= c.truncated;
+        budget.samples -= c.length;
+        for (size_t i = 0; i < c.length; ++i) {
+            const auto* p = static_cast<const unsigned char*>(buffer.data) + i * 4;
+            if (fp) { float v; std::memcpy(&v, p, sizeof(v)); data[used++] = v; }
+            else { int32_t v; std::memcpy(&v, p, sizeof(v)); data[used++] = v; }
         }
     }
 
-    void observe_slots(const Instance& instance) {
-        if (!instance.state) return;
-        // 仅记录已注册可读的槽内标量，不调用 getter；设置槽不冒充平滑后的生效值。
-        const size_t budget = std::min<size_t>(instance.slots.size(), 128);
-        truncated |= budget != instance.slots.size();
-        for (size_t i = 0; i < budget; ++i) {
-            const SlotEntry& slot = instance.slots[i];
-            if (slot.count != 1 || slot.offset > instance.state_size
-                || slot.size > instance.state_size - slot.offset
-                || !(slot.kind == ORPHEUS_SLOT_PROBE || slot.kind == ORPHEUS_SLOT_STATE
-                    || (slot.kind == ORPHEUS_SLOT_SETTING && (slot.flags & (ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK)))))
-                continue;
-            const auto* p = static_cast<const unsigned char*>(instance.state) + slot.offset;
+    void inputs(const Instance& inst, const NodeConfig& cfg, const OrpheusProcessContext& ctx,
+                const Selector& watch, Budget& budget) {
+        const size_t n = std::min<size_t>(cfg.input_ports.size(), ctx.input_count);
+        const bool delivered = ctx.delivery && ctx.trigger_input < n;
+        truncated |= n > kPorts || n != cfg.input_ports.size();
+        for (size_t i = 0; i < std::min(n, kPorts); ++i) {
+            // 真实触发口总是优先，即使它的声明序号大于快照端口上限。
+            const size_t index = !delivered ? i : !i ? ctx.trigger_input : i <= ctx.trigger_input ? i - 1 : i;
+            const bool driver = delivered && i == 0;
+            Clip& c = clips[ports++];
+            if (!copy_name(c.port, cfg.input_ports[index])) {
+                c.status = "unavailable"; c.truncated = truncated = true; continue;
+            }
+            const bool selected = watch.matches(point.node, c.port);
+            watched |= selected;
+            const auto* buffer = driver ? ctx.delivery->buffer : ctx.inputs ? ctx.inputs[index] : nullptr;
+            c.source = driver ? (buffer ? "delivery" : "trigger") : buffer ? "bound" : "unbound";
+            c.timed = driver;
+            OrpheusBuffer host{};
+            if (!driver && !buffer && cfg.component == "orpheus.builtin.host_audio" &&
+                cfg.host_ports.size() == 1) {
+                const HostPortConfig& hp = cfg.host_ports.front();
+                if (hp.port == c.port && !hp.connected && hp.access == "write") {
+                    c.source = "host";
+                    c.status = "unavailable";
+                    if (selected && host_buffer(inst, cfg, hp, ctx.frame_count, host)) {
+                        buffer = &host;
+                        c.timed = true;
+                    }
+                }
+            }
+            if (!selected) c.status = "not_watched";
+            else if (buffer) capture(c, *buffer, budget);
+            else if (driver) c.status = "no_payload";
+        }
+    }
+
+    void publish(const OrpheusBuffer* buffer, Budget& budget) {
+        output = true;
+        Clip& c = clips[ports++];
+        std::memcpy(c.port, point.port, sizeof(c.port));
+        c.timed = true;
+        c.source = buffer ? "delivery" : "trigger";
+        if (!watched) c.status = "not_watched";
+        else if (buffer) capture(c, *buffer, budget);
+        else c.status = "no_payload";
+    }
+
+    void observe_slots(const Instance& inst, const NodeConfig& cfg, Budget& budget) {
+        // 不调用组件 getter，不猜地址。设置槽读回不等于算法中经过平滑的当前值。
+        const size_t scan = std::min<size_t>(inst.slots.size(), 128);
+        slot_limit = scan != inst.slots.size();
+        for (size_t i = 0; i < scan; ++i) {
+            const SlotEntry& slot = inst.slots[i];
+            if (slot.count != 1 || !readable(inst, cfg, slot) ||
+                (slot.kind != ORPHEUS_SLOT_PROBE && slot.kind != ORPHEUS_SLOT_STATE &&
+                 slot.kind != ORPHEUS_SLOT_SETTING)) continue;
+            if (count == kValues || !budget.values) { slot_limit = true; break; }
+            const auto* p = static_cast<const unsigned char*>(inst.state) + slot.offset;
             double number;
             if (slot.type == ORPHEUS_VALUE_FLOAT && slot.size == sizeof(float)) {
                 float v; std::memcpy(&v, p, sizeof(v)); number = v;
@@ -96,10 +193,12 @@ struct Record {
             } else if (slot.type == ORPHEUS_VALUE_BOOL && slot.size == 1) {
                 number = *p != 0;
             } else continue;
-            if (count == kValues) { truncated = true; break; }
-            if (!copy_name(values[count].key, slot.key)) { truncated = true; continue; }
+            if (!copy_name(values[count].key, slot.key)) { slot_limit = true; continue; }
+            values[count].setting = slot.kind == ORPHEUS_SLOT_SETTING;
             values[count++].number = number;
+            --budget.values;
         }
+        truncated |= slot_limit;
     }
 
     DebugEvent unpack() const {
@@ -110,21 +209,66 @@ struct Record {
         e.emit_id = pos.emit; e.parent_emit_id = pos.parent_emit;
         e.frame_index = pos.index; e.epoch = pos.epoch; e.timeline_flags = pos.flags;
         e.frames = pos.frames; e.valid_frames = pos.valid; e.sample_rate = pos.rate;
-        e.channels = channels; e.trigger_input = pos.trigger; e.format = format;
+        e.trigger_input = pos.trigger;
         e.raw_rc = raw; e.rc = rc; e.fault_generation = fault_generation;
         e.truncated = truncated;
-        e.samples.assign(data, data + length);
-        for (double x : e.samples) if (!std::isfinite(x)) ++e.non_finite;
-        for (size_t i = 0; i < count; ++i) {
-            e.values[values[i].key] = values[i].number;
-            if (!std::isfinite(values[i].number)) ++e.non_finite;
+        auto& ins = e.inspection;
+        ins.driver_kind = pos.driver;
+        ins.driver_port = pos.driver_port;
+        ins.published_count = pos.published;
+        ins.watched = watched;
+        for (size_t i = 0; i < ports; ++i) {
+            const Clip& c = clips[i];
+            DebugPort p;
+            p.port = c.port; p.source = c.source; p.status = c.status; p.format = c.format;
+            p.valid_frames = c.valid; p.channels = c.channels;
+            p.timed = c.timed; p.truncated = c.truncated;
+            p.samples.assign(data + c.start, data + c.start + c.length);
+            for (double x : p.samples) if (!std::isfinite(x)) ++p.non_finite;
+            // 旧字段仍只指本次交付的端口。不能把宿主的 PCM 冒充 tick 参数。
+            if (!i && e.port == p.port && !e.port.empty() && !p.format.empty()) {
+                e.channels = p.channels; e.format = p.format;
+                e.valid_frames = p.valid_frames; e.samples = p.samples;
+                e.non_finite = p.non_finite;
+            }
+            (output ? ins.outputs : ins.inputs).push_back(std::move(p));
         }
+        for (size_t i = 0; i < count; ++i) {
+            const Value& v = values[i];
+            (v.setting ? ins.settings : ins.state)[v.key] = v.number;
+            e.values[v.key] = v.number;
+            if (!std::isfinite(v.number)) ++e.non_finite;
+        }
+        ins.state_reason = !pos.entered ? "not_applicable" : !watched ? "not_watched" :
+            !ins.state.empty() ? "captured" : slot_limit ? "budget" : "no_readable_state";
         return e;
     }
 };
 
+nlohmann::json encode_ports(const DebugEvent& e, const std::vector<DebugPort>& ports) {
+    using json = nlohmann::json;
+    json result = json::array();
+    for (const auto& p : ports)
+        result.push_back({
+            {"port",p.port},{"source",p.source},{"status",p.status},{"format",p.format},
+            {"channels",p.channels},{"stride",p.channels},{"valid_frames",p.valid_frames},
+            {"frame_index",p.timed ? json(e.frame_index) : json(nullptr)},
+            {"epoch",p.timed ? json(e.epoch) : json(nullptr)},
+            {"samples",p.samples},{"truncated",p.truncated},{"non_finite",p.non_finite}
+        });
+    return result;
+}
+
 nlohmann::json encode(const DebugEvent& e) {
+    const auto& ins = e.inspection;
     return {
+        {"inspection", {
+            {"driver", {{"kind",ins.driver_kind},{"port",ins.driver_port}}},
+            {"watched",ins.watched},{"published_count",ins.published_count},
+            {"inputs",encode_ports(e, ins.inputs)},{"outputs",encode_ports(e, ins.outputs)},
+            {"state",ins.state},{"settings",ins.settings},{"state_reason",ins.state_reason},
+            {"truncated",e.truncated}
+        }},
         {"kind",e.kind}, {"node",e.node}, {"port",e.port}, {"seq",e.seq}, {"tick",e.tick},
         {"call_id",e.call_id}, {"parent_call_id",e.parent_call_id}, {"emit_id",e.emit_id},
         {"parent_emit_id",e.parent_emit_id}, {"depth",e.depth}, {"trigger_input",e.trigger_input},
@@ -161,6 +305,7 @@ struct DebugExecution::Impl {
     size_t depth = 0;
     Position root, stack[kDepth];
     bool overflow = false;
+    Budget budget;
 
     Record& last() { return current; }
 
@@ -208,10 +353,12 @@ struct DebugExecution::Impl {
 
     void record(const char* kind, const Position& pos, const Instance* inst = nullptr,
                 const std::string* port = nullptr, const OrpheusBuffer* buffer = nullptr,
-                int raw = 0, int rc = 0) {
+                int raw = 0, int rc = 0, const NodeConfig* config = nullptr,
+                const OrpheusProcessContext* entry = nullptr) {
         Lock lock(mutex);
         if (draining) return;
         if (!std::strcmp(kind, "TICK_BEGIN")) {
+            budget = Budget{};
             watch = pending;
             generation = pending_generation;
         }
@@ -225,10 +372,10 @@ struct DebugExecution::Impl {
             if (!copy_name(r.point.node, inst->node_id)) r.truncated = true;
             if (port && !copy_name(r.point.port, *port)) r.truncated = true;
             if (inst->fault) r.fault_generation = orpheus_fault_load(&inst->fault->words[5]);
-            if (watch.matches(r.point.node, r.point.port)) {
-                r.observe_buffer(buffer);
-                r.observe_slots(*inst);
-            }
+            r.watched = watch.matches(r.point.node, r.point.port);
+            if (entry && config) r.inputs(*inst, *config, *entry, watch, budget);
+            else if (port) r.publish(buffer, budget);
+            if (r.watched && pos.entered && config) r.observe_slots(*inst, *config, budget);
         }
         // 正常推进时不等待历史读取者；丢记录不丢断点和当前停点。
         {
@@ -363,6 +510,8 @@ std::string DebugExecution::status_json(uint64_t since, size_t limit) const {
     nlohmann::json events = nlohmann::json::array();
     for (const auto& e : s.events) events.push_back(encode(e));
     return nlohmann::json({
+        {"inspection_limits", {{"ports",kPorts},{"samples",kSamples},{"scalars",kValues},
+            {"samples_per_tick",kTickSamples},{"scalars_per_tick",kTickValues},{"events",kHistory}}},
         {"paused",s.paused}, {"draining",s.draining}, {"reason",s.reason},
         {"seq",s.seq}, {"pause_id",s.pause_id}, {"dropped",s.dropped},
         {"watch_generation",s.watch_generation}, {"current",encode(s.current)},
@@ -408,17 +557,17 @@ void DebugExecution::enter(const Instance& inst, const NodeConfig& cfg,
     frame.frames = ctx.frame_count; frame.valid = ctx.valid_frames;
     frame.flags = ctx.timeline_flags; frame.trigger = ctx.trigger_input;
     frame.rate = ctx.sample_rate;
-    // 只报告这次真正交付的端口；旧式单输入可从绑定槽读取，绝不猜多输入触发源。
+    // 真正的激活口与调用时可见的输入槽分开记录。旧式多输入没有可靠的激活口。
     const std::string* port = nullptr;
-    const OrpheusBuffer* input = nullptr;
     if (ctx.delivery && ctx.trigger_input < cfg.input_ports.size()) {
         port = &cfg.input_ports[ctx.trigger_input];
-        input = ctx.delivery->buffer;
-    } else if (!ctx.delivery && ctx.input_count == 1 && cfg.input_ports.size() == 1) {
-        port = &cfg.input_ports[0];
-        input = ctx.inputs[0];
+        frame.driver = ctx.delivery->buffer ? "delivery" : "trigger";
+        copy_name(frame.driver_port, *port);
+    } else if (!ctx.delivery) {
+        frame.driver = frame.parent ? "legacy" : "root";
+        if (ctx.input_count == 1 && cfg.input_ports.size() == 1) port = &cfg.input_ports[0];
     }
-    d.record("ENTER", frame, &inst, port, input);
+    d.record("ENTER", frame, &inst, port, nullptr, 0, 0, &cfg, &ctx);
 }
 
 void DebugExecution::publish(const Instance& inst, const NodeConfig& cfg,
@@ -427,6 +576,7 @@ void DebugExecution::publish(const Instance& inst, const NodeConfig& cfg,
     if (!d.depth || d.depth > kDepth) return;
     auto& frame = d.stack[d.depth - 1];
     frame.emit = ++d.emissions;
+    ++frame.published;
     Position pub = frame;
     const std::string* name = nullptr;
     if (delivery) {
@@ -436,25 +586,25 @@ void DebugExecution::publish(const Instance& inst, const NodeConfig& cfg,
         for (const auto& entry : cfg.output_drive_ports)
             if (entry.second == port) { name = &entry.first; break; }
     }
-    d.record("PUBLISH", pub, &inst, name, delivery ? delivery->buffer : nullptr);
+    d.record("PUBLISH", pub, &inst, name, delivery ? delivery->buffer : nullptr, 0, 0, &cfg);
 }
 
-void DebugExecution::resume(const Instance& inst, int rc) {
+void DebugExecution::resume(const Instance& inst, const NodeConfig& cfg, int rc) {
     auto& d = *impl_;
     if (!d.depth || d.depth > kDepth) return;
     auto& frame = d.stack[d.depth - 1];
     // 没有成功发布时 emit_id 为零，不把故障抑制误当新数据。
-    d.record("RESUME", frame, &inst, nullptr, nullptr, rc, rc);
+    d.record("RESUME", frame, &inst, nullptr, nullptr, rc, rc, &cfg);
     frame.emit = 0;
 }
 
-void DebugExecution::finish(const Instance& inst, int raw, int rc) {
+void DebugExecution::finish(const Instance& inst, const NodeConfig& cfg, int raw, int rc) {
     auto& d = *impl_;
     if (!d.depth) return;
     if (d.depth <= kDepth) {
         const auto& frame = d.stack[d.depth - 1];
         d.record(frame.entered ? "RETURN" : "ENTRY_REJECTED",
-                 frame, &inst, nullptr, nullptr, raw, rc);
+                 frame, &inst, nullptr, nullptr, raw, rc, &cfg);
     }
     --d.depth;
 }

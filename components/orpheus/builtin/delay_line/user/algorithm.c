@@ -85,6 +85,14 @@ int orpheus_builtin_delay_line_register_slots(orpheus_builtin_delay_line_State* 
         .min_i32=0,.max_i32=s->max_delay_samples,.update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY,
         .flags=ORPHEUS_SLOT_DOUBLE_BUFFERED | ORPHEUS_SLOT_READBACK)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
+#if defined(ORPHEUS_BUILDING_COMPONENT)
+    /* 仅本机动态版追加调试只读槽。游标按交错样本计，不注册指针或环内容；
+       静态生成版不占额外槽位。不支持该可选观测的宿主不影响音频处理。 */
+    if (s->algorithm.capacity && s->algorithm.capacity<=INT32_MAX)
+        (void)ORPHEUS_REG_SLOT(reg,s,algorithm.write_pos,ORPHEUS_SLOT_STATE,
+            "write_pos","延时环写游标",ORPHEUS_VALUE_INT,
+            .unit="交错样本",.flags=ORPHEUS_SLOT_READBACK);
+#endif
     return ORPHEUS_OK;
 }
 
