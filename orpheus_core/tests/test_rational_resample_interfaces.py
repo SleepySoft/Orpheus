@@ -4,13 +4,44 @@ import math
 import pytest
 
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project
+from orpheus_core.compiler import CompileError, GraphCompiler
 from orpheus_core.registry import Registry
 from test_interface_delivery import ROOT, audio, compile_delivery_backends, create_component, scalar
 from test_table_interfaces import bits, check_four_entries, f32, four_entry_harness
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_roundtrip_declares_416_to_96_and_96_to_416_frames(reverse):
+    registry=Registry()
+    for name in ('signal_gen','rational_resample','null_sink'):
+        registry.add_manifest(ROOT/'components/orpheus/builtin'/name/'component.yaml')
+    nodes=[
+        Node('source','orpheus.builtin.signal_gen',params={'channels':2,'sample_rate':48000}),
+        Node('down','orpheus.builtin.rational_resample',params={'channels':2,'input_frames':416,'up':3,'down':13}),
+        Node('up','orpheus.builtin.rational_resample',params={'channels':2,'input_frames':96,'up':13,'down':3}),
+        Node('sink','orpheus.builtin.null_sink',params={'channels':2}),
+    ]
+    project=Project(flow_mode='task_sequence',block_size=416,graph=Graph(
+        nodes={n.id:n for n in (reversed(nodes) if reverse else nodes)},
+        connections=[Connection(PortRef(left.id,'out'),PortRef(right.id,'in'))
+                     for left,right in zip(nodes,nodes[1:])]))
+    plan=GraphCompiler(registry).compile(project)
+    assert plan.node_configs['down']['port_signatures']['out']['frames']==96
+    assert plan.node_configs['up']['port_signatures']['in']['frames']==96
+    assert plan.node_configs['up']['port_signatures']['out']['frames']==416
+    assert plan.node_configs['up']['sample_rate_ratio']==[144000,13]
+    assert plan.node_configs['sink']['frames']==416
+    assert plan.node_configs['sink']['sample_rate']==48000
+    assert all(period==1 for period in plan.schedule['periods'].values())
+    # 重现旧夹具的错误构造；编译器应继续拒绝，不恢复隐式推导或截断。
+    project.graph.nodes['up'].params['input_frames']=416
+    with pytest.raises(CompileError,match='载荷块长必须为正整数'):
+        GraphCompiler(registry).compile(project)
+
+
 @pytest.mark.parametrize("channels,frames,up,down,taps", [
     (3, 13, 3, 13, 16), (64, 3, 13, 3, 32), (64, 7, 1, 1, 16),
+    (2, 416, 3, 13, 16), (2, 96, 13, 3, 16),
 ])
 def test_polyphase_each_arrival_matches_independent_convolution_and_local_time(tmp_path, channels, frames, up, down, taps):
     output_frames = frames * up // down

@@ -405,7 +405,7 @@ def test_unmarked_interfaces_do_not_infer_drives(delivery_backends):
     assert not [edge for edge in resolve_drive_connections(project, local) if edge.from_ref.node_id == "source"]
 
 
-def test_build_and_graph_generation_reject_stale_shell_without_output(tmp_path):
+def test_build_and_graph_generation_reject_stale_shell_without_output(tmp_path, monkeypatch):
     manifest = create_component(tmp_path, "interface_source",
                                 {"a": audio("output", drive_port_no=1)}, SOURCE, source=True)
     registry = Registry()
@@ -418,9 +418,14 @@ def test_build_and_graph_generation_reject_stale_shell_without_output(tmp_path):
     with pytest.raises(ComponentDefinitionError):
         CodeGenerator(registry, ROOT).generate(plan, output)
     assert not output.exists()
+    builder = ComponentBuilder(ROOT, tmp_path / "build", registry)
+    from unittest.mock import Mock
+    run_cmake = Mock(side_effect=AssertionError("陈旧生成物不得进入配置或编译"))
+    monkeypatch.setattr(builder, "_run_cmake", run_cmake)
     with pytest.raises(BuildError, match="组件生成物不可用"):
-        ComponentBuilder(ROOT, tmp_path / "build", registry).build_component("orpheus.test.interface_source")
-    assert not (tmp_path / "build").exists()
+        builder.build_component("orpheus.test.interface_source")
+    run_cmake.assert_not_called()
+    assert builder.find_library("orpheus.test.interface_source") is None
 
 
 PARTIAL_SOURCE = r'''

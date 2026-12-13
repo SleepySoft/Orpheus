@@ -115,3 +115,13 @@
 - 全量后端门禁 `pytest orpheus_core/tests --failed-first --maxfail=1` 仍首先停在已知的 `test_audio_adapters::test_rational_src_exact_rate_and_clock`：有理 SRC 的非整数载荷块长被现有编译器拒绝，日志 `build/fault-fix-full-gate.log`。扩大分组排除了此前已在基线复现的 `test_build_and_graph_generation_reject_stale_shell_without_output`（构建锁创建 build 目录与旧断言不符）。因此不宣称全部后端测试全绿。
 
 扩大分组包含现有声卡枚举与实时会话生命周期用例；真实回调的短交付复现与回归本身不启动设备。未验证 DSP 真机，未发送外部日志，未修改用户正式模型或回收/删除组件。
+
+## 已知测试清理跟进：2026-12-13
+
+上面的门禁失败是故障修复阶段的历史结果。按用户后续要求，对三处已知失败清理如下；没有修改产品算法、组件声明、编译器或锁机制来迁就测试：
+
+1. 前端移除布局对象必须恰好只有三个字段的过时断言。仍验证引用布局转为内嵌布局、原文档不被修改以及公开端口 UI 往返保存；新增空 `edge_labels` 不应让此用例失败。
+2. SRC 原构造确实错误：降采样后 96 帧，升采样却未配置 input_frames，使用默认 416，算出非整数 `416×13÷3`；普通 gain 还被假定能自动接收不同于 Task 量子的载荷。相关一组测试还依赖旧的自动组块/拆块/窗口调度，已归档到 `recycled/tests/legacy_audio_adapter_contracts_2026_12_13.py`，不再参与 pytest 收集。专用接口数值测试继续覆盖这些组件；新增显式 416→96→416 构造、反向节点声明顺序与错误 416 帧输入拒绝检查，并扩展独立卷积对照到 416→96 和 96→416 两种实际载荷。载荷尺寸检查读取 port_signatures，不混同节点的 Task 调用量子。
+3. 构建锁必须先建 build 目录才能打开其中的 `.component_build.lock`，目录存在不代表已开始构建。移除“不允许 build 目录存在”的断言；保留陈旧生成物错误及生成目录不存在的检查，另断言 CMake 配置/编译方法未被调用、组件库不存在。
+
+这次清理的回归结果：相关后端 **31/31 passed**（显式重分块、整数抽取、SRC 独立卷积、组块/拆块、窗口/重叠和陈旧生成物拒绝），前端全量 Jest **223/223 passed**。归档目录单独执行 collect-only 确认为零用例，不依靠 skip/xfail 隐藏失败。日志分别为 `build/legacy-tests-regression.log`、`build/legacy-tests-jest.log`。这是相关后端分组的结果，不宣称整个后端测试集全绿；未改产品运行代码，前端仅修改测试断言。

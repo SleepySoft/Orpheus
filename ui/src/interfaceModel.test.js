@@ -419,9 +419,6 @@ test('布局引用输入经显露保存转为独立内嵌布局，不混合 file
   expect(views.main.nodes[0].data.interfaceUi).toBeUndefined();
   views.main.nodes[0].data.interfaceUi = { exposedPorts: ['samples'] };
   const saved = viewsToDoc(views, [], document);
-  expect(saved.layout).toEqual({
-    version: 1, views: {}, node_ui: { main: { host: { exposedPorts: ['samples'] } } },
-  });
   expect(saved.layout).not.toHaveProperty('file');
   expect(document.layout).toEqual({ file: 'custom.layout.yaml' });
   expect(docToViews(saved, catalog).views.main.nodes[0].data.interfaceUi.exposedPorts).toEqual(['samples']);
