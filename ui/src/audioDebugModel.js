@@ -9,11 +9,27 @@ export function debugTarget(viewKey, path, node, edge) {
     port: edge?.type === 'audio' ? edge.sourceHandle || '' : '' };
 }
 
+// 导入后工程可改名。只按已保存主图的演示结构推荐，不代替服务端校验，也不自动启动。
+export function isHostReplayDemo(nodes) {
+  if (!Array.isArray(nodes)) return false;
+  const matches = (id, kind, mode) => nodes.some((node) => node.id === id
+    && node.component === 'orpheus.builtin.' + kind && (mode == null || (node.params?.mode ?? 0) === mode));
+  return matches('program_clock', 'task_source') && matches('vehicle', 'host_audio', 0)
+    && matches('audio_in', 'host_audio', 0) && matches('select_ch0', 'channel_selector')
+    && matches('delay_program', 'delay_line') && !nodes.some((n) => n.component === 'orpheus.builtin.device_in');
+}
+
+export function historyChannel(inputs, ch) {
+  const source = inputs?.find((x) => ch >= x.channel_offset && ch < x.channel_offset + x.channels);
+  return '声道 ' + (ch + 1) + (source ? ' · ' + source.node + ' 第 ' + (ch - source.channel_offset + 1) + ' 路' : '');
+}
+
 export const stateNames = {
   closed: '未建立', READY_PAUSED: '就绪 · 待启动', RUNNING: '运行中', PAUSED: '已暂停',
   DRAINING: '正在结束旧段', RESYNCING: '正在重新同步', STOPPING: '正在停止', STOPPED: '已停止',
 };
 export const boundaries = {
+  HOST_SUBMIT_FAILED: '宿主输入提交失败', TASK_FAILED: '本拍任务执行失败', HOST_READ_FAILED: '宿主输出读取失败',
   QUEUE_OVERRUN: '交接队列过载 · 需回到现场开始新段', WORKER_FAILED: '执行线程故障 · 请结束调试',
   WAIT_INPUT: '等待连续输入，尚未收齐下一块', END: '段末 · 已无下一块',
   GAP: '缺口 · 不跨越缺块', INCOMPATIBLE: '输入不匹配 · 无法续拍',
@@ -35,6 +51,7 @@ export function stepReason(s, op) {
   if (!s?.capabilities?.stepping) return '端点未提供真单步';
   if (s.state !== 'PAUSED' || !s.paused || s.draining || s.pause_id == null || s.run_id == null) return '请先暂停执行';
   if (boundaries[s.reason] && s.reason !== 'WAIT_INPUT') return boundaries[s.reason];
+  if (s.host_replay?.terminal) return '本次宿主调试已结束';
   const current = s.current || {};
   if (op === 'step_tick' || op === 'continue') return '';
   if (current.kind === 'TICK_END' || s.reason === 'WAIT_INPUT') return '拍末仅可逐拍或继续调试';

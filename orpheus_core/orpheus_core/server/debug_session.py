@@ -28,6 +28,11 @@ _SAFE_COMPONENTS = frozenset("orpheus.builtin." + name for name in (
     "iir iir_bank fir fir_bank probe_peak probe_rms probe_waveform limiter channel_router "
     "channel_selector linear_gain soft_clipper"
 ).split())
+_TASK_SOURCE = "orpheus.builtin.task_source"
+_HOST_AUDIO = "orpheus.builtin.host_audio"
+_REPLAY_COMPONENTS = (_SAFE_COMPONENTS - {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
+                      | {_TASK_SOURCE, _HOST_AUDIO})
+_NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay"}
 _MOVES = {"step_into", "step_over", "step_out", "step_delivery", "step_tick",
           "continue", "return_live"}
 _KINDS = {"ENTER", "PUBLISH", "RETURN", "TICK_BEGIN", "TICK_END", "FAULT", ""}
@@ -64,19 +69,105 @@ def _keys(body: dict, allowed: set[str]) -> None:
         raise HTTPException(400, "调试请求包含不支持的字段")
 
 
-def _compile(root: Path, rec: ProjectRecord, registry, seconds: int) -> ExecutionPlan:
+def _replay_inputs(plan: ExecutionPlan) -> list[dict]:
+    """同拍两路 PCM 按实际调用边拼接，只读出口绝不回填为下一拍输入。"""
+    task, root = plan.tasks[0], plan.entry_nodes[0]
+    clock = plan.node_configs[root]
+    if (plan.flow_mode != "task_sequence" or plan.sample_rate != 48000 or plan.block_size != 32
+            or task.get("source") != root or task.get("entry_nodes") != [root]
+            or task.get("clock_domain") or task.get("trigger_group") or plan.control_links
+            or clock["component"] != _TASK_SOURCE
+            or clock["params"].get("frequency_hz") != plan.sample_rate // plan.block_size):
+        raise HTTPException(400, "宿主回放需要 48 kHz / 32 帧、1500 Hz 单 task_source，不支持外部时钟或控制链")
+
+    # 控制线程只允许一棵逐拍调用树。时钟边无 PCM，其余调用应与图中音频边一一对应。
+    callers, audio = {}, set()
+    for parent, edges in plan.call_graph.items():
+        for edge in edges:
+            node = edge["node"]
+            if (node == root or node in callers or edge["every"] != 1 or edge["phase"] != 0
+                    or edge.get("output_port") != 1 or edge.get("source_interface") != "out"):
+                raise HTTPException(400, "宿主回放不支持多次驱动、分频或非标准交付")
+            callers[node] = (parent, edge)
+            if parent != root:
+                audio.add((f"{parent}:out", f"{node}:{edge.get('target_interface')}"))
+    if len(callers) != len(plan.node_configs) - 1:
+        raise HTTPException(400, "宿主回放的所有节点必须由唯一 Task 触发")
+    for connection in plan.connections:
+        pair = (connection["from"], connection["to"])
+        buf = plan.buffers[connection["buffer"]]
+        if (pair not in audio or buf["type"] != "audio" or buf["sample_format"] != "f32"
+                or buf["frame_count"] != plan.block_size or buf.get("rate_bridge")
+                or buf.get("task_bridge") or buf.get("initially_empty")):
+            raise HTTPException(400, "宿主回放仅支持与调用边一一对应的 f32 整拍音频")
+        audio.remove(pair)
+    if audio:
+        raise HTTPException(400, "宿主回放缺少匹配的音频连接")
+    inputs, outputs = {}, 0
+    for node, cfg in plan.node_configs.items():
+        if (cfg["task"] != task["id"] or cfg["block_size"] != plan.block_size
+                or cfg.get("phase", 0) != 0 or cfg.get("frame_origin", 0) != 0
+                or cfg.get("frame_step", 0) not in (0, plan.block_size)):
+            raise HTTPException(400, f"宿主回放节点 {node} 不在同一拍")
+        if cfg["component"] == _TASK_SOURCE and node != root:
+            raise HTTPException(400, "宿主回放只能有一个 task_source")
+        if cfg["component"] != _HOST_AUDIO:
+            continue
+        params = cfg["params"]
+        writing = _integer(params.get("mode"), "mode", 0, 1) == 0
+        channels = _integer(params.get("channels"), "channels", 1, 32)
+        binding = {
+            "port": "in" if writing else "out", "slot": "samples",
+            "status": "ready" if writing else "valid", "access": "write" if writing else "read",
+            "channels": channels, "frames": plan.block_size, "sample_format": "f32", "connected": False,
+        }
+        if (cfg.get("host_ports") != [binding] or params.get("ready") or params.get("valid")
+                or params.get("missing_blocks") or cfg["input_ports"] != ["in", "tick"]
+                or cfg["output_ports"] != ["out"]):
+            raise HTTPException(400, f"宿主音频 {node} 必须有唯一驱动、独立且未占用的 f32 整块绑定")
+        parent, edge = callers[node]
+        if writing:
+            if parent != root or edge.get("target_interface") != "tick" or edge.get("input_port") != 1:
+                raise HTTPException(400, f"宿主输入 {node} 只能由 task_source 直接驱动 tick，不能另接上游音频")
+            inputs[node] = channels
+        else:
+            if parent == root or edge.get("target_interface") != "in" or plan.call_graph[node]:
+                raise HTTPException(400, f"宿主输出 {node} 只允许单路音频驱动的只读末端")
+            outputs += channels
+    order = [edge["node"] for edge in plan.call_graph[root]]
+    if len(inputs) != 2 or len(order) != 2 or set(order) != inputs.keys():
+        raise HTTPException(400, "宿主回放需要 task_source 按顺序直驱两个独立 host_audio 输入")
+    if sum(inputs.values()) > 32 or outputs > 32:
+        raise HTTPException(400, "宿主回放输入、输出须分别合计不超过 32 通道")
+    layout, offset = [], 0
+    for node in order:
+        channels = inputs[node]
+        layout.append({"node": node, "port": "in", "channel_offset": offset, "channels": channels,
+                       "samples_per_tick": channels * plan.block_size})
+        offset += channels
+    return layout
+
+
+def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
+             source: str) -> tuple[ExecutionPlan, list[dict]]:
     """只编译已保存的工程快照，不能覆盖用户的 .plan.json 或启动其它宿主。"""
     project = rec.project
     if project.target not in ("auto", "win") or len(project.tasks) > 1:
         raise HTTPException(400, "调试仅支持本机 Windows 单 Task 工程")
+    replay = source == "host_replay"
+    allowed = _REPLAY_COMPONENTS if replay else _SAFE_COMPONENTS
     registry = project.registry or registry
     try:
         flat = flatten_project(project)
         if len(flat.tasks) > 1 or flat.bridges or flat.sport_bindings or flat.trigger_groups:
             raise HTTPException(400, "调试不支持多 Task、外部触发或访问桥")
+        if replay and any(n.component not in allowed for n in flat.graph.nodes.values()):
+            raise HTTPException(400, "宿主回放不允许设备、文件、桥、第三方实现或未支持的组件")
         plan = GraphCompiler(registry).compile(flat, target="win", backend="dynamic")
     except CompileError as exc:
         raise HTTPException(400, f"调试编译失败：{exc}") from exc
+    if not replay and any(c["component"] == _TASK_SOURCE for c in plan.node_configs.values()):
+        raise HTTPException(400, "task_source 不是声卡入口；双路 host_audio 工程请选择宿主回放（host_replay）")
     schedule = plan.schedule or {}
     if (len(plan.tasks) != 1 or schedule.get("multi_clock")
             or schedule.get("tick") != plan.block_size or len(plan.entry_nodes) != 1
@@ -87,8 +178,8 @@ def _compile(root: Path, rec: ProjectRecord, registry, seconds: int) -> Executio
         raise HTTPException(400, "调试仅支持 8000..192000 Hz，块长 1..4096")
     for node, cfg in plan.node_configs.items():
         cid = cfg["component"]
-        if (cid not in _SAFE_COMPONENTS or plan.implementations.get(cid) != {"kind": "source"}
-                or cfg.get("host_ports")):
+        if (cid not in allowed or plan.implementations.get(cid) != {"kind": "source"}
+                or (cfg.get("host_ports") and cid != _HOST_AUDIO)):
             raise HTTPException(400, f"节点 {node} 不在可隔离调试的内置组件范围内：{cid}")
         if (cfg["sample_rate"] != plan.sample_rate or cfg["frames"] != plan.block_size
                 or cfg["period"] != 1 or cfg["divisor"] != 1):
@@ -102,14 +193,19 @@ def _compile(root: Path, rec: ProjectRecord, registry, seconds: int) -> Executio
             if params.get("device") or params.get("source", "microphone") != "microphone":
                 raise HTTPException(400, "调试仅支持默认采集/播放设备，不支持指定设备或环回")
             _integer(params.get("channels", 2), "channels", 1, 32)
-    sources = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_in"]
-    outputs = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_out"]
-    if sources != plan.entry_nodes or len(outputs) > 1:
-        raise HTTPException(400, "调试需要唯一 device_in 入口，最多一个 device_out")
-    channels = plan.node_configs[sources[0]]["output_port_channels"]["out"]
+    layout = []
+    if replay:
+        layout = _replay_inputs(plan)
+        channels = sum(item["channels"] for item in layout)
+    else:
+        sources = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_in"]
+        outputs = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_out"]
+        if sources != plan.entry_nodes or len(outputs) > 1:
+            raise HTTPException(400, "调试需要唯一 device_in 入口，最多一个 device_out")
+        channels = plan.node_configs[sources[0]]["output_port_channels"]["out"]
     if channels * seconds * plan.sample_rate * 4 > 128 * 1024 * 1024:
         raise HTTPException(400, "原始输入录波超过 128 MiB，请缩短窗口")
-    return plan
+    return plan, layout
 
 
 def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
@@ -250,13 +346,14 @@ class _Host:
 
 
 class _Session:
-    def __init__(self, owner, rec, plan, source, seconds, host):
+    def __init__(self, owner, rec, plan, source, seconds, host, layout):
+        self.replay_inputs = layout
         self.owner, self.name, self.plan, self.host = owner, rec.name, plan, host
         self.identity = {
             "ok": True, "session_id": secrets.token_hex(16),
             "source": source, "capture_seconds": seconds,
             "capabilities": {"stepping": True, "history": True, "device": source == "device",
-                             "replay": False},
+                             "replay": bool(layout), "return_live": not layout},
             "nodes": [{"id": n, "component": c["component"], "inputs": c["input_ports"],
                        "outputs": c["output_ports"], "signatures": c["port_signatures"]}
                       for n, c in plan.node_configs.items()],
@@ -291,11 +388,32 @@ class _Session:
         self.last["complete"] = complete
         return complete
 
+    def _verify_start(self, reply: dict) -> None:
+        if (reply.get("state") != "READY_PAUSED"
+                or reply.get("source") != _NATIVE_SOURCES[self.identity["source"]]
+                or reply.get("sample_rate") != self.plan.sample_rate
+                or reply.get("block_size") != self.plan.block_size):
+            raise HTTPException(503, "调试宿主未按所选源和处理格式在首拍前就绪")
+        if self.replay_inputs:
+            replay, capture = reply.get("host_replay"), reply.get("capture")
+            frames = self.identity["capture_seconds"] * self.plan.sample_rate
+            if (reply.get("feed") != "retained" or reply.get("muted") is not True
+                    or not isinstance(replay, dict) or replay.get("synthetic") is not True
+                    or replay.get("task_id") != self.plan.tasks[0]["id"]
+                    or replay.get("inputs") != self.replay_inputs or not isinstance(capture, dict)
+                    or capture.get("channels") != sum(i["channels"] for i in self.replay_inputs)
+                    or capture.get("start_frame") != 0 or capture.get("end_frame") != frames
+                    or capture.get("capacity_frames") != frames
+                    or capture.get("frozen") is not True or capture.get("sealed") is not True):
+                raise HTTPException(503, "宿主未按本次计划封存同拍输入，已拒绝回放")
+
     def execute(self, body: dict) -> dict:
         args = _wire_command(body, self.plan)
         op = args["op"]
         if "run_id" in args and args["run_id"] != self.last.get("run_id"):
             raise HTTPException(409, "不是当前调试轮次")
+        if op == "return_live" and self.replay_inputs:
+            raise HTTPException(400, "宿主回放没有现场设备，不能重返现场")
         command = body.get("command_id")
         if command is not None:
             command = _integer(command, "command_id", 1)
@@ -309,6 +427,8 @@ class _Session:
         if "expected_state_revision" in body:
             if _integer(body["expected_state_revision"], "expected_state_revision") != self.revision:
                 raise HTTPException(409, "调试状态已变化，请重新读取")
+        if op in _MOVES and self.replay_inputs and self.last.get("host_replay", {}).get("terminal"):
+            raise HTTPException(409, "本段回放已结束，仍可读取历史；如需重跑请关闭后重新打开")
         if op in _MOVES and args["pause_id"] != self.last.get("pause_id"):
             raise HTTPException(409, "暂停点已变化，请刷新状态")
         if self.host is None:
@@ -319,11 +439,8 @@ class _Session:
             self.high_water = command
         try:
             reply = self.host.request(args)
-            if not self.last and (reply.get("state") != "READY_PAUSED"
-                                  or reply.get("source") != self.identity["source"]
-                                  or reply.get("sample_rate") != self.plan.sample_rate
-                                  or reply.get("block_size") != self.plan.block_size):
-                raise HTTPException(503, "调试宿主未按所选源和处理格式在首拍前就绪")
+            if not self.last:
+                self._verify_start(reply)
         except HTTPException:
             self.finish(abort=True)
             raise
@@ -398,8 +515,8 @@ class DebugSessionManager:
     def open(self, name, owner, body, build_target, build_components) -> dict:
         _keys(body, {"source", "capture_seconds"})
         source = body.get("source")
-        if source not in ("synthetic", "device"):
-            raise HTTPException(400, "请明确选择 synthetic 或 device")
+        if not isinstance(source, str) or source not in _NATIVE_SOURCES:
+            raise HTTPException(400, "请明确选择 synthetic、device 或 host_replay")
         if sys.platform != "win32" and source == "device":
             raise HTTPException(400, "设备调试仅支持本机 Windows")
         seconds = _integer(body.get("capture_seconds", 10), "capture_seconds", 1, 10)
@@ -417,14 +534,14 @@ class DebugSessionManager:
             except ProjectError as exc:
                 raise HTTPException(exc.status_code, exc.message) from exc
             root = self.projects.project_root
-            plan = _compile(root, rec, self.registry, seconds)
+            plan, layout = _compile(root, rec, self.registry, seconds, source)
             exe = "orpheus_debug_host" + (".exe" if sys.platform == "win32" else "")
             binary = build_target("orpheus_debug_host", exe)
             build_components(rec, plan)
             if not self.lease.owns(owner):
                 raise HTTPException(409, "构建期间调试租约失效")
-            host = _Host(binary, root / "build" / "components", plan, source, seconds)
-            session = _Session(owner, rec, plan, source, seconds, host)
+            host = _Host(binary, root / "build" / "components", plan, _NATIVE_SOURCES[source], seconds)
+            session = _Session(owner, rec, plan, source, seconds, host, layout)
             status = session.execute({"op": "status"})
             with self.lock:
                 if self.shutdown or not self.lease.owns(owner):

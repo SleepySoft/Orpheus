@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
@@ -23,6 +24,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BASE = "/api/projects/demo"
 API = BASE + "/debug"
 OPEN = {"source": "synthetic", "capture_seconds": 2}
+REPLAY = {"source": "host_replay", "capture_seconds": 2}
 
 # 只有此子进程是替身；覆盖真实 stdin/stdout、错误收尾、回收及计划隔离。
 _FAKE = """
@@ -45,6 +47,14 @@ for line in sys.stdin:
         time.sleep(30)
     result = dict(id=q['id'], ok=True, state=state, run_id=1, pause_id=pause,
                   source='synthetic', sample_rate=48000, block_size=32)
+    if sys.argv[2] == 'host-replay':
+        result.update(source='host-replay', feed='retained', muted=True,
+                      capture=dict(start_frame=0, end_frame=96000, capacity_frames=96000,
+                                   channels=32, frozen=True, sealed=True),
+                      host_replay=dict(task_id='task_program_clock', synthetic=True, inputs=[
+                          dict(node='vehicle', port='in', channel_offset=0, channels=2, samples_per_tick=64),
+                          dict(node='audio_in', port='in', channel_offset=2, channels=30, samples_per_tick=960),
+                      ]))
     if op == 'history':
         result['history'] = {'run_id': q.get('capture_run_id', 1), 'samples': [0.25, 0.5]}
         if q.get('start_frame') == 99:
@@ -53,7 +63,10 @@ for line in sys.stdin:
         result.update(ok=False, error='no parent')
     if op == 'step_over':
         result['id'] += 1
-    if op == 'continue':
+    if op == 'continue' and 'host_replay' in result:
+        result['host_replay']['terminal'] = True
+        result['reason'] = 'END'
+    elif op == 'continue':
         state = 'STOPPED'
         result.update(state=state, reason='WORKER_FAILED')
     print(json.dumps(result), flush=True)
@@ -67,7 +80,8 @@ def rig(tmp_path, monkeypatch):
     project = tmp_path / "workspace" / "demo"
     project.mkdir(parents=True)
     builtin = Path("components/orpheus/builtin")
-    for cid in ("device_in", "gain", "device_out", "wav_out"):
+    for cid in ("device_in", "gain", "device_out", "wav_out", "task_source", "host_audio",
+                "delay_line", "channel_selector"):
         shutil.copytree(ROOT / builtin / cid, tmp_path / builtin / cid)
     doc = {
         "version": "0.1.0", "target": "win", "flow_mode": "task_sequence",
@@ -93,10 +107,12 @@ def rig(tmp_path, monkeypatch):
     def launch(args, **kwargs):
         temporary = Path(args[1])
         assert temporary.name == "plan.json" and not temporary.is_relative_to(project)
-        assert json.loads(temporary.read_text(encoding="utf-8"))["entry_nodes"] == ["src"]
+        entry = json.loads(temporary.read_text(encoding="utf-8"))["entry_nodes"]
+        assert entry in (["src"], ["program_clock"])
+        source = "host-replay" if entry == ["program_clock"] else "synthetic"
         assert args[2] == str(tmp_path / "build" / "components")
-        assert args[3:] == ["--source", "synthetic", "--capture-seconds", "2"]
-        proc = original([sys.executable, "-u", "-c", _FAKE, str(log)], **kwargs)
+        assert args[3:] == ["--source", source, "--capture-seconds", "2"]
+        proc = original([sys.executable, "-u", "-c", _FAKE, str(log), source], **kwargs)
         children.append((proc, temporary.parent))
         return proc
 
@@ -284,3 +300,77 @@ def test_admission_rejects_pending_or_running_local_device_only():
         pass
     with debug.starting("another", False):
         pass
+
+
+def replay_example():
+    path = ROOT / "examples/13_host_replay_debug/project.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_replay_source_and_order_are_isolated_from_device_debug(rig):
+    rig.path.write_text(json.dumps(replay_example()), encoding="utf-8")
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        wrong = c.post(API + "/open", json=OPEN)
+        assert wrong.status_code == 400 and "host_replay" in wrong.json()["detail"]
+        assert not rig.builds
+        opened = c.post(API + "/open", json=REPLAY)
+        assert opened.status_code == 200, opened.text
+        for s in (opened.json(), c.get(API + "/status").json()):
+            assert s["state"] == "READY_PAUSED" and s["source"] == "host_replay"
+            assert s["capabilities"]["replay"] and not s["capabilities"]["return_live"]
+            assert not s["capabilities"]["device"] and s["muted"]
+            assert [(b["node"], b["channels"], b["channel_offset"])
+                    for b in s["host_replay"]["inputs"]] == [("vehicle", 2, 0), ("audio_in", 30, 2)]
+        key = {"session_id": s["session_id"]}
+        assert c.post(API + "/command", json={**key, "op": "start"}).json()["source"] == "host_replay"
+        rejected = c.post(API + "/command", json={
+            **key, "op": "return_live", "run_id": 1, "pause_id": 1,
+        })
+        assert rejected.status_code == 400
+        assert "return_live" not in rig.log.read_text()
+        move = {**key, "op": "continue", "run_id": 1, "pause_id": 1}
+        assert c.post(API + "/command", json=move).json()["reason"] == "END"
+        assert c.post(API + "/command", json=move).status_code == 409
+        assert rig.log.read_text().splitlines().count("continue") == 1
+        assert c.post(API + "/command", json={**key, "op": "history", "start_frame": 0, "count": 1}).is_success
+        assert c.post(API + "/close", json=key).json()["complete"]
+
+
+def test_replay_refuses_devices_wrong_quantum_width_and_partial_sources_before_build(rig):
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        assert c.post(API + "/open", json=REPLAY).status_code == 400
+        assert c.post(API + "/open", json={**REPLAY, "source": "host-replay"}).status_code == 400
+        assert c.post(API + "/open", json={**REPLAY, "file": "x.wav"}).status_code == 400
+        wrong_rate = replay_example()
+        wrong_rate["sample_rate"] = wrong_rate["tasks"][0]["sample_rate"] = 24000
+        oversized = replay_example()
+        for node in oversized["graph"]["nodes"]:
+            if node["id"] in ("vehicle", "vehicle_out"):
+                node["params"]["channels"] = 3  # 3+30：每路都在限额内，合并后超限。
+        single = replay_example()
+        single["graph"]["nodes"] = [n for n in single["graph"]["nodes"] if not n["id"].startswith("vehicle")]
+        single["graph"]["connections"] = [e for e in single["graph"]["connections"]
+                                            if e["from"] != "vehicle:out"]
+        single["drive_connections"] = [e for e in single["drive_connections"] if e["to"] != "vehicle:tick"]
+        overlap = replay_example()
+        overlap["graph"]["connections"].append({"from": "vehicle:out", "to": "select_ch0:b"})
+        for doc in (wrong_rate, oversized, single, overlap):
+            rig.path.write_text(json.dumps(doc), encoding="utf-8")
+            response = c.post(API + "/open", json=REPLAY)
+            assert response.status_code == 400, response.text
+        assert not rig.builds and not rig.children
+
+
+def test_replay_handshake_obeys_declared_order_not_node_names(rig):
+    doc = replay_example()
+    # 两个入口独立，调换驱动边仍可编译；原宿主若照旧报告 vehicle 在前，必须拒绝。
+    doc["drive_connections"].reverse()
+    rig.path.write_text(json.dumps(doc), encoding="utf-8")
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        failed = c.post(API + "/open", json=REPLAY)
+        assert failed.status_code == 503 and "封存" in failed.json()["detail"]
+        assert c.get(API + "/status").json()["state"] == "closed"
+        assert rig.log.read_text().splitlines() == ["status"]

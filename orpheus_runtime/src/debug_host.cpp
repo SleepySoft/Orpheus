@@ -1,5 +1,6 @@
 // 独立调试进程：只有 start 且 source=device 才打开声卡。stdout 仅输出一行一答 JSON。
 #include "orpheus_runtime/debug_capture.h"
+#include "debug_host_replay.h"
 #include "orpheus_runtime/debug_execution.h"
 #include "orpheus_runtime/runtime.h"
 #include "orpheus_audio_output.h"
@@ -44,7 +45,9 @@ struct Config {
     Format format{};
     std::string input, output;
 
-    Config(const Plan& plan, uint32_t seconds) {
+    HostReplay replay;
+
+    Config(const Plan& plan, uint32_t seconds, bool host_replay) {
         // 只允许已知无外部作用的内置组件。没有挂接任意 DLL、设备名、环回或跨时钟补偿。
         static const std::set<std::string> allowed = {
             "device_in", "device_out", "null_sink", "gain", "mute", "delay", "delay_line",
@@ -61,9 +64,16 @@ struct Config {
         for (const auto& kv : plan.node_configs) {
             const NodeConfig& n = kv.second;
             const std::string prefix = "orpheus.builtin.";
+            const bool host_audio = host_replay && n.component == prefix + "host_audio";
+            const bool clock = host_replay && n.component == prefix + "task_source";
             require(n.component.compare(0, prefix.size(), prefix) == 0 && n.library_path.empty() &&
-                    n.host_ports.empty() && allowed.count(n.component.substr(prefix.size())),
+                    (host_audio || (n.host_ports.empty() && (clock || allowed.count(n.component.substr(prefix.size()))))),
                     "unsupported debug component or external binding");
+            if (host_replay) {
+                require(n.component != prefix + "device_in" && n.component != prefix + "device_out",
+                        "宿主回放不能使用设备组件");
+                continue;
+            }
             require((n.sample_rate == 0 || n.sample_rate == f.rate) &&
                     (!n.frames || n.frames == f.quantum) && n.period <= 1 && n.divisor <= 1,
                     "unsupported component timing");
@@ -78,8 +88,12 @@ struct Config {
             require(channels >= 1 && channels <= 32, "invalid channel count");
             (source ? f.inputs : f.outputs) = uint32_t(channels);
         }
-        require(!input.empty() && input == plan.entry_nodes.front(), "device_in must drive task");
         f.capacity = uint64_t(seconds) * f.rate;
+        if (host_replay) {
+            replay.configure(plan, f);
+            return;
+        }
+        require(!input.empty() && input == plan.entry_nodes.front(), "device_in must drive task");
         const uint32_t blocks = (f.rate / 100 + f.quantum - 1) / f.quantum;
         f.period = blocks * f.quantum;
         f.depth = 12 * blocks;
@@ -113,18 +127,26 @@ public:
     DebugExecution debug;
     std::atomic<uint64_t> next{0}, ticks{0}, last_duration_ns{0}, max_duration_ns{0};
     std::atomic<int> result{0};
-    std::atomic<bool> faulted{false};
+    std::atomic<bool> faulted{false}, terminal{false};
+    // 高 31 位是完整读回拍数，下一位标记已接纳但尚未读回的拍，低 32 位是已完成摘要。
+    std::atomic<uint64_t> replay_summary{2166136261u};
     bool started = false;
     const char* capture_format = "not_opened";
     const char* playback_format = "not_opened";
 
     Run(const Plan& plan, const Config& config, const std::string& components)
-        : io(config.format), staging_(size_t(config.format.quantum) * config.format.inputs),
+        : io(config.format), replay_(config.replay),
+          staging_(size_t(config.format.quantum) * config.format.inputs),
           out_(size_t(config.format.quantum) * config.format.outputs) {
         require(graph_.load_plan(plan, components) == ORPHEUS_OK, "debug graph load failed");
-        input_ = graph_.get_output_buffer(config.input, "out");
-        require(input_ && input_->data && input_->channels == io.format.inputs &&
-                input_->frame_capacity >= io.format.quantum, "invalid device input buffer");
+        if (!replay_.task.empty()) {
+            replay_.generate(io);
+            out_.resize(size_t(32) * io.format.quantum);
+        } else {
+            input_ = graph_.get_output_buffer(config.input, "out");
+            require(input_ && input_->data && input_->channels == io.format.inputs &&
+                    input_->frame_capacity >= io.format.quantum, "invalid device input buffer");
+        }
         if (!config.output.empty()) {
             output_ = graph_.device_output_buffer(config.output);
             output_status_ = graph_.output_status(config.output);
@@ -137,8 +159,15 @@ public:
 
     ~Run() { stop(); }
 
-    void start(bool synthetic) {
+    void start(bool synthetic, bool break_on_entry = false) {
         require(!started, "already started");
+        if (!replay_.task.empty()) {
+            // 无预设断点时仅首拍停一次，避免离线全速运行直接越过整个短片段。
+            if (break_on_entry) require(debug.command("Pause"), "不能设置回放起点");
+            started = true;
+            worker_ = std::thread(&Run::process, this);
+            return;
+        }
         const Format& f = io.format;
         if (!synthetic) {
             ma_device_config cfg = ma_device_config_init(f.outputs ? ma_device_type_duplex : ma_device_type_capture);
@@ -194,6 +223,7 @@ public:
 
 private:
     Runtime graph_;
+    const HostReplay& replay_;
     ma_device device_{};
     bool initialized_ = false;
     std::thread source_, worker_;
@@ -224,9 +254,37 @@ private:
         }
     }
 
+    void end_replay(const char* why, int rc = ORPHEUS_OK) {
+        result.store(rc);
+        terminal.store(true);
+        debug.hold_input(why); // 只允许停止、读状态和浏览；不尝试重交已有半拍。
+    }
+
+    void process_replay() {
+        const auto& f = io.format;
+        uint32_t hash = 2166136261u;
+        for (uint64_t completed = 0; !quit_.load(); ++completed) {
+            const uint64_t first = completed * f.quantum;
+            const auto rd = io.recorder->copy(first, f.quantum, staging_.data());
+            if (rd != Read::Ready) return end_replay(reason(rd));
+            if (quit_.load()) return;
+            const int submitted = replay_.submit(graph_, staging_, out_);
+            if (submitted != ORPHEUS_OK) return end_replay("HOST_SUBMIT_FAILED", submitted);
+            // 先接纳同一拍的两份完整载荷，再进入原 Task。任何拍内停点都不会重入此处。
+            current_ = first;
+            replay_summary.store((completed << 33) | (uint64_t(1) << 32) | hash);
+            const int rc = graph_.process_task(replay_.task, f.quantum);
+            if (rc != ORPHEUS_OK) return end_replay("TASK_FAILED", rc);
+            const int read = replay_.collect(graph_, out_, hash);
+            if (read != ORPHEUS_OK) return end_replay("HOST_READ_FAILED", read);
+            replay_summary.store(((completed + 1) << 33) | hash);
+        }
+    }
+
     void process() {
         const Format& f = io.format;
         try {
+            if (!replay_.task.empty()) return process_replay();
             while (!quit_.load()) {
                 const uint64_t first = next.load();
                 // 队列满只影响执行段，不破坏可独立浏览的录波。不得自动切换到录波继续跨缺口执行。
@@ -284,8 +342,9 @@ private:
 
 class Session {
 public:
-    Session(const Plan& plan, std::string components, bool synthetic, uint32_t seconds)
-        : plan_(plan), config_(plan, seconds), components_(std::move(components)), synthetic_(synthetic),
+    Session(const Plan& plan, std::string components, const std::string& source, uint32_t seconds)
+        : plan_(plan), config_(plan, seconds, source == "host-replay"),
+          components_(std::move(components)), source_(source),
           run_(new Run(plan_, config_, components_)) {}
 
     bool stopped = false;
@@ -306,7 +365,7 @@ public:
             stopped = true;
         } else if (op == "start") {
             require(!r.started, "not ready");
-            try { r.start(synthetic_); }
+            try { r.start(source_ == "synthetic", bp_kind_.empty()); }
             catch (...) { r.stop(); stopped = true; throw; }
         } else if (op == "breakpoint" || op == "watch") {
             const auto node = q.value("node", std::string());
@@ -341,7 +400,9 @@ public:
             const DebugStatus status = r.debug.status(0, 0);
             require(number(q, "run_id") == generation_ && pause && status.paused && pause == status.pause_id,
                     "stale run or pause");
+            require(!r.terminal.load(), "回放段已结束，请停止后重新打开");
             if (op == "return_live") {
+                require(source_ != "host-replay", "宿主合成回放没有现场设备");
                 // 先停止旧设备、封存旧段、退栈，之后才可开新代。绝不复用旧队列或控制状态。
                 r.stop();
                 try {
@@ -349,7 +410,7 @@ public:
                     std::unique_ptr<Run> fresh(new Run(plan_, config_, components_));
                     require(fresh->debug.set_breakpoint(bp_node_, bp_kind_, bp_port_) &&
                             fresh->debug.set_watch(watch_node_, watch_port_), "cannot restore observers");
-                    fresh->start(synthetic_);
+                    fresh->start(source_ == "synthetic");
                     previous_ = std::move(r.io.recorder);
                     run_.swap(fresh);
                     ++generation_;
@@ -383,9 +444,9 @@ public:
         j["next_source_frame"] = r.next.load();
         j["sample_rate"] = f.rate;
         j["block_size"] = f.quantum;
-        j["source"] = synthetic_ ? "synthetic" : "device";
+        j["source"] = source_;
         j["muted"] = io.muted.load() || stopped;
-        j["mute_confirmed"] = io.mute_frame.load() != UINT64_MAX || stopped;
+        j["mute_confirmed"] = source_ == "host-replay" || io.mute_frame.load() != UINT64_MAX || stopped;
         if (io.mute_frame.load() != UINT64_MAX) j["mute_frame"] = io.mute_frame.load();
         j["capture"] = {
             {"start_frame",w.begin}, {"end_frame",w.end}, {"channels",f.inputs},
@@ -413,6 +474,29 @@ public:
             {"failed",io.failed.load()}, {"ticks",r.ticks.load()}, {"last_rc",r.result.load()},
             {"last_live_tick_ns",r.last_duration_ns.load()}, {"max_live_tick_ns",r.max_duration_ns.load()}
         };
+        if (source_ == "host-replay") {
+            const auto& replay = config_.replay;
+            json ins = json::array(), outs = json::array();
+            for (const auto& p : replay.inputs)
+                ins.push_back({{"node",p.node},{"port","in"},{"channel_offset",p.offset},
+                               {"channels",p.channels},{"samples_per_tick",p.channels * f.quantum}});
+            for (const auto& p : replay.outputs)
+                outs.push_back({{"node",p.node},{"port","out"},{"channels",p.channels},
+                                {"samples_per_tick",p.channels * f.quantum}});
+            const uint64_t summary = r.replay_summary.load();
+            const uint64_t completed = summary >> 33;
+            const uint64_t accepted = completed + ((summary >> 32) & 1);
+            j["device"]["ticks"] = accepted;
+            j["next_source_frame"] = accepted * f.quantum;
+            j["host_replay"] = {
+                {"task_id",replay.task},{"synthetic",true},{"inputs",ins},{"outputs",outs},
+                {"completed_ticks",completed},{"terminal",r.terminal.load() && (stopped || j.at("paused").get<bool>())},
+                {"output_fnv1a32",uint32_t(summary)}
+            };
+            // 兼容公共状态结构，不将离线量子或占位队列解释为真实声卡配置。
+            for (const char* field : {"requested_period","queue_blocks","play_delay_frames","input_channels"})
+                j["device"][field] = 0;
+        }
         if (r.faulted.load()) j["reason"] = "WORKER_FAILED";
         return j;
     }
@@ -421,7 +505,7 @@ private:
     const Plan& plan_;
     const Config config_;
     const std::string components_;
-    const bool synthetic_;
+    const std::string source_;
     uint64_t generation_ = 1;
     std::unique_ptr<Run> run_;
     std::unique_ptr<Recorder> previous_;
@@ -502,13 +586,14 @@ int main(int argc, char** argv) {
                 seconds = unsigned(std::stoi(value));
             } else throw std::invalid_argument("unknown option");
         }
-        require((source == "synthetic" || source == "device") && seconds && seconds <= 10,
-                "expected --source synthetic|device --capture-seconds 1..10");
+        require((source == "synthetic" || source == "device" || source == "host-replay")
+                && seconds && seconds <= 10,
+                "expected --source synthetic|device|host-replay --capture-seconds 1..10");
 #ifndef _WIN32
-        require(source == "synthetic", "device debug requires Windows");
+        require(source != "device", "device debug requires Windows");
 #endif
-        const Plan plan = Plan::load_from_file(argv[1]);
-        Session session(plan, argv[2], source == "synthetic", seconds);
+        const Plan plan = source == "host-replay" ? Plan::load_local_replay(argv[1]) : Plan::load_from_file(argv[1]);
+        Session session(plan, argv[2], source, seconds);
         return serve(session);
     } catch (const std::invalid_argument& error) {
         send(json{{"id",0},{"ok",false},{"error",error.what()}}.dump());

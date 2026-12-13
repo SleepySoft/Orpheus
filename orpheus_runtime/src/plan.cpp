@@ -7,15 +7,34 @@
 #include <algorithm>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 
 using json = nlohmann::json;
 
 namespace orpheus {
 
-Plan Plan::load_from_file(const std::string& path) {
+static Plan load_plan(const std::string& path, bool replay) {
     std::ifstream f(path);
     json j;
     f >> j;
+    if (replay) {
+        const auto target = j.value("target", "win");
+        if ((target != "win" && target != "auto") ||
+            (j.contains("backend") && !j.at("backend").is_null() && j.at("backend") != "dynamic"))
+            throw std::invalid_argument("回放只支持本机动态目标");
+        for (const char* key : {"bridges","clock_domains","trigger_groups","sport_bindings","declarations","ignored_nodes"})
+            if (j.contains(key) && !j.at(key).empty())
+                throw std::invalid_argument("回放不支持外部桥、时钟域或板端绑定");
+        if (j.value("schedule", json::object()).value("multi_clock", false))
+            throw std::invalid_argument("回放仅支持单一时钟");
+        for (const auto& task : j.at("tasks"))
+            if (!task.value("clock_domain", "").empty() || !task.value("trigger_group", "").empty())
+                throw std::invalid_argument("回放不支持外部任务时钟");
+        if (j.contains("implementations"))
+            for (const auto& item : j.at("implementations"))
+                if (item != json{{"kind", "source"}})
+                    throw std::invalid_argument("回放不支持自定义组件库");
+    }
 
     Plan p;
     p.abi_version = j.value("abi_version", 1u);
@@ -237,5 +256,8 @@ Plan Plan::load_from_file(const std::string& path) {
 
     return p;
 }
+
+Plan Plan::load_from_file(const std::string& path) { return load_plan(path, false); }
+Plan Plan::load_local_replay(const std::string& path) { return load_plan(path, true); }
 
 } // namespace orpheus

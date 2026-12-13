@@ -46,7 +46,7 @@ set_target_properties(orpheus_rt_host PROPERTIES
 )
 
 # 独立调试宿主：声卡回调不进入可暂停的图执行线程。
-add_executable(orpheus_debug_host src/debug_host.cpp src/debug_capture.cpp)
+add_executable(orpheus_debug_host src/debug_host.cpp src/debug_capture.cpp src/debug_host_replay.cpp)
 target_link_libraries(orpheus_debug_host PRIVATE orpheus_runtime_lib)
 set_target_properties(orpheus_debug_host PROPERTIES
     CXX_STANDARD 11

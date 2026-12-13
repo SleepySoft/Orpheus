@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
-import { channelSamples, eventNames, sampleText } from './audioDebugModel';
+import { channelSamples, eventNames, historyChannel, sampleText } from './audioDebugModel';
 
-function Samples({ record, title }) {
+function Samples({ record, title, inputs }) {
   const [channel, setChannel] = useState(0);
   const [index, setIndex] = useState(0);
   if (!record?.samples?.length) return <p className="dbg-muted">未记录样本。无样本不等于静音。</p>;
@@ -18,7 +18,7 @@ function Samples({ record, title }) {
       <strong>{title}</strong>
       <select aria-label={title + '声道'} value={ch} onChange={(e) => setChannel(+e.target.value)}>
         {Array.from({ length: Math.min(channels, record.samples.length) }, (_, i) =>
-          <option key={i} value={i}>声道 {i + 1}</option>)}
+          <option key={i} value={i}>{historyChannel(inputs, i)}</option>)}
       </select>
       <span>{samples.length} 帧 · 自适应 ±{sampleText(peak || 1)}</span>
       {record.truncated && <span className="dbg-warning">仅样本前缀</span>}
@@ -32,7 +32,7 @@ function Samples({ record, title }) {
       <line x1={x(cursor)} x2={x(cursor)} y1="0" y2="80" stroke="#ffd493" />
     </svg>
     <div className="dbg-flex">
-      <input type="range" min="0" max={samples.length - 1} value={cursor} aria-label={title + '样本游标'}
+      <input type="range" min="0" max={samples.length - 1} value={cursor} aria-label={title + '游标'}
         onChange={(e) => setIndex(+e.target.value)} />
       <output>帧 {start == null ? '+' + cursor : start + cursor} · {sampleText(samples[cursor])}</output>
     </div>
@@ -42,6 +42,7 @@ function Samples({ record, title }) {
 export function Capture({ s, disabled, send }) {
   const [previous, setPrevious] = useState(false);
   const old = previous && !!s.previous_capture;
+  const replay = s.source === 'host_replay';
   const cap = old ? s.previous_capture : s.capture || {};
   const run = old ? cap.run_id : s.run_id;
   const readable = cap.frozen || cap.sealed;
@@ -51,7 +52,7 @@ export function Capture({ s, disabled, send }) {
   const ready = !disabled && s.state !== 'STOPPED' && s.capabilities?.history && readable
     && Number.isSafeInteger(first) && first >= cap.start_frame && count > 0;
   return <section className="dbg-card" aria-label="输入录波">
-    <div className="dbg-flex"><h3>输入录波</h3>
+    <div className="dbg-flex"><h3>{replay ? '宿主合成输入' : '输入录波'}</h3>
       {s.previous_capture && <label>查看录段<select value={old ? 'previous' : 'current'}
         onChange={(e) => { setPrevious(e.target.value === 'previous'); setStart(''); }}>
         <option value="current">本段 #{s.run_id}</option>
@@ -71,14 +72,15 @@ export function Capture({ s, disabled, send }) {
       })}>读取录波</button>
       <small>每次最多 1,024 帧，不推进执行</small>
     </div>
-    {!readable && <p className="dbg-muted">需先命中停点并留有输入记录。</p>}
-    {s.history && (s.history.run_id ?? s.run_id) === run && <Samples key={run} record={s.history} title="历史输入" />}
+    {!readable && <p className="dbg-muted">{replay ? '尚无可读记录。' : '需先命中停点并留有输入记录。'}</p>}
+    {s.history && (s.history.run_id ?? s.run_id) === run && <Samples key={run} record={s.history} title="历史输入" inputs={s.host_replay?.inputs} />}
   </section>;
 }
 
 export default function DebugTimeline({ s, selected, onSelect }) {
   const trace = s.events;
   const item = selected || (s.current?.kind ? s.current : trace[trace.length - 1]);
+  const trigger = s.nodes?.find((n) => n.id === item?.node)?.inputs?.[item?.trigger_input];
   const current = selected ? trace.findIndex((e) => e.seq === selected.seq) : trace.length - 1;
   return <div className="dbg-columns">
     <section className="dbg-card" aria-label="调用与交付记录">
@@ -106,6 +108,7 @@ export default function DebugTimeline({ s, selected, onSelect }) {
         <div className="dbg-metrics">
           <span>拍 {item.tick} · 帧 {item.frame_index}</span>
           <span>轮次 {item.epoch} · {item.sample_rate} Hz</span>
+          {trigger && <span>触发输入 {trigger}</span>}
           <span>有效 {item.valid_frames} / {item.frames} 帧</span>
           <span>调用 {item.call_id} · 父 {item.parent_call_id}</span>
           <span>发布 {item.emit_id} · 深度 {item.depth}</span>

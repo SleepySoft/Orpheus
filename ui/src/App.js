@@ -1,7 +1,7 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
 import DebugWorkspace from './DebugWorkspace';
-import { debugTarget } from './audioDebugModel';
+import { debugTarget, isHostReplayDemo } from './audioDebugModel';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
   Background,
@@ -2389,7 +2389,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           settings: () => setShowSettings(true), palette: () => setLeftOpen((value) => !value),
           inspector: () => setRightOpen((value) => !value), controlLinks: setShowControlLinks,
           driveDisplay: setDriveDisplay, debugMode: setDebugMode,
-          debugWorkspace: () => setDebug({ project: current,
+          debugWorkspace: () => setDebug({ project: current, hostDemo: isHostReplayDemo(doc?.graph?.nodes),
             target: debugTarget(activeView, viewPaths[activeView] === viewPath ? viewPath : [], selectedNode, inspectedEdge) }),
           target: setRtTarget, refreshPorts: refreshSerialPorts, baud: setSerialBaud, pace: setPaceRun,
           run: doRun, stop: doRtStop, compile: doCompile, buildComponents: doBuildComponents,
@@ -2758,7 +2758,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         </div>
       )}
     </div>
-    {debug && <DebugWorkspace project={debug.project} target={debug.target} canEdit={canEdit}
+    {debug && <DebugWorkspace project={debug.project} target={debug.target} hostDemo={debug.hostDemo} canEdit={canEdit}
         onClose={() => setDebug(null)} />}
       {loading && <ProjectLoading progress={loading} />}
     </>

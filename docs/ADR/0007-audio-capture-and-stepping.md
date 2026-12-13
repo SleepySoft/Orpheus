@@ -4,7 +4,7 @@
 - 决策日期：2026-12-13
 - 记录日期：2026-12-13
 - 关联：[ADR-0001](0001-component-owned-continuation.md)、[ADR-0002](0002-drive-and-buffer-separation.md)、[ADR-0003](0003-declared-interfaces-and-host-audio.md)、[ADR-0006](0006-configured-port-contracts.md)
-- 实现状态：Windows 单 Task 的动态 P0 已接入原生宿主、服务和工作台；受控合成路径可验收，物理设备门槛仍待实测。
+- 实现状态：Windows 单 Task 的动态 P0 已接入原生宿主、服务和工作台；受控合成路径可验收，物理设备门槛仍待实测。另有[双路合成宿主单步演示](../../examples/13_host_replay_debug/README.md)，通过真实 `task_source` 推进单 Task，不等同于完整现场回放。
 
 ## 背景与问题
 

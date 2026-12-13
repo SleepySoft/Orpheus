@@ -28,6 +28,10 @@ Probe 是运行期观测边界。组件不直接访问 UI 或文件，只把观�
 
 设备模式只在显式启动后尝试打开默认设备，可能出声；暂停后由宿主送静音。受控合成模式复用设备回调的交接代码，但不代表真实设备的时延、原生格式兼容或欠载已经验收。图内观察不引入额外算法块延迟；独立设备宿主的交接队列有意引入有限设备缓冲，应按实际设备再测。当前未接入板端、生成 C 的真单步或完整外部环境重放。工作台 API 是本机编辑租约下的会话接口，不替代普通播放或部署 Bridge。
 
+### 试用双路宿主单步
+
+从示例新建 [`13_host_replay_debug`](../../examples/13_host_replay_debug/README.md)，在同一个工作台选择 **宿主同步输入（演示）**。它不打开声卡；在有界的内存窗中提供同一拍的两路合成输入，让原 `task_source` 和下游按正常 Task 顺序执行。建议在 `select_ch0:out` 设发布断点，然后到下一交付查看 17 帧延迟。缓存结束即停，不换输入，不支持回到现场。现场文件、真实环境数据及项目自带原生组件不在这个演示范围。
+
 实现入口：[原生调试宿主](../../orpheus_runtime/src/debug_host.cpp)、[工作台 API](../../orpheus_core/orpheus_core/server/debug_session.py)、[前端工作台](../../ui/src/DebugWorkspace.js)。原理与边界见 [ADR 0007](../ADR/0007-audio-capture-and-stepping.md) 和 [详细设计](reference/audio-inspection-and-stepping.md)。
 
 ## 常见观测

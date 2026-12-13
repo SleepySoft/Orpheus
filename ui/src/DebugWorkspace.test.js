@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as api from './api';
 import DebugWorkspace from './DebugWorkspace';
-import { channelSamples, commandFields, debugTarget, mergeTrace, stepReason } from './audioDebugModel';
+import { channelSamples, commandFields, debugTarget, historyChannel, isHostReplayDemo, mergeTrace, stepReason } from './audioDebugModel';
 
 jest.mock('./api', () => ({
   debugStatus: jest.fn(), debugOpen: jest.fn(), debugCommand: jest.fn(), debugClose: jest.fn(),
@@ -24,6 +24,21 @@ test('从实际进入路径选中复用实例；定义不是一个运行实例',
   expect(debugTarget('sub:eq', path, null, edge)).toEqual({ node: 'right__gain', port: 'out' });
   expect(debugTarget('sub:eq', [], { id: 'gain' })).toBeNull();
   expect(debugTarget('main', [], { id: 'top' })).toEqual({ node: 'top', port: '' });
+});
+
+test('按图推荐宿主模式，节点重名、错误方向或声卡图不误判；拼接通道按接口布局标注', () => {
+  const nodes = [
+    ['program_clock', 'task_source'], ['vehicle', 'host_audio'], ['audio_in', 'host_audio'],
+    ['select_ch0', 'channel_selector'], ['delay_program', 'delay_line'],
+  ].map(([id, kind]) => ({ id, component: 'orpheus.builtin.' + kind }));
+  expect(isHostReplayDemo(nodes)).toBe(true);
+  expect(isHostReplayDemo([{ id: 'audio_in', component: 'orpheus.builtin.device_in' }, ...nodes])).toBe(false);
+  expect(isHostReplayDemo(nodes.map((n) => n.id === 'vehicle' ? { ...n, params: { mode: 1 } } : n))).toBe(false);
+  expect(isHostReplayDemo(nodes.filter((n) => n.id !== 'program_clock'))).toBe(false);
+  const inputs = [{ node: 'audio_in', channel_offset: 2, channels: 30 }, { node: 'vehicle', channel_offset: 0, channels: 2 }];
+  expect(historyChannel(inputs, 1)).toBe('声道 2 · vehicle 第 2 路');
+  expect(historyChannel(inputs, 2)).toBe('声道 3 · audio_in 第 1 路');
+  expect(historyChannel(inputs, 31)).toBe('声道 32 · audio_in 第 30 路');
 });
 
 test('同序号不改旧记录，历史有界，空值不替换成零', () => {
@@ -52,6 +67,10 @@ test('命令绑定 session、运行段、暂停代次与服务端状态版本，
   expect(stepReason({ ...paused, current: { kind: 'RETURN', call_id: 3 } }, 'step_over')).toBeTruthy();
   expect(stepReason({ ...paused, current: { kind: 'TICK_BEGIN' } }, 'step_into')).toBe('');
   expect(stepReason({ ...paused, paused: false }, 'step_into')).toBeTruthy();
+  for (const reason of ['HOST_SUBMIT_FAILED', 'TASK_FAILED', 'HOST_READ_FAILED']) {
+    expect(stepReason({ ...paused, reason }, 'continue')).toBeTruthy();
+  }
+  expect(stepReason({ ...paused, host_replay: { terminal: true } }, 'step_tick')).toBeTruthy();
 });
 
 describe('独立调试工作台', () => {
@@ -94,6 +113,34 @@ describe('独立调试工作台', () => {
     expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'device', capture_seconds: 10 });
     expect(el.textContent).toContain('不支持该图');
     expect(api.debugCommand).not.toHaveBeenCalled();
+  });
+
+  test('双路演示仅推荐，不自动启动；真实段末保留波形读取，不能单步或回到现场', async () => {
+    api.debugStatus.mockResolvedValue(closed);
+    const ready = {
+      ...paused, source: 'host_replay', paused: false, state: 'READY_PAUSED',
+      capabilities: { ...paused.capabilities, return_live: false, replay: true },
+      nodes: [{ id: 'select_ch0', inputs: ['a'], outputs: ['out'] }],
+      host_replay: { task_id: 'default', inputs: [{ node: 'vehicle', channels: 2 }, { node: 'audio_in', channels: 30 }] },
+      capture: { start_frame: 0, end_frame: 48000, frozen: true, sealed: true }, block_size: 32,
+      next_source_frame: 0, current: null, events: [],
+    };
+    api.debugOpen.mockResolvedValue(ready);
+    await render({ hostDemo: true });
+    expect(el.querySelector('select').value).toBe('host_replay');
+    expect(api.debugOpen).not.toHaveBeenCalled();
+    await click('建立宿主调试会话');
+    expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'host_replay', capture_seconds: 1 });
+    expect(api.debugCommand).not.toHaveBeenCalled();
+    expect(el.textContent).toContain('待提交 1500 个完整块');
+    expect(button('回到现场')).toBeUndefined();
+    api.debugCommand.mockResolvedValue({ ...ready, paused: true, state: 'PAUSED', reason: 'END', next_source_frame: 48000 });
+    await click('启动宿主调试');
+    expect(el.textContent).toContain('合成记录已读完');
+    expect(button('逐拍').disabled).toBe(true);
+    expect(button('继续调试').disabled).toBe(true);
+    expect(button('读取录波').disabled).toBe(false);
+    expect(el.textContent).not.toContain('回到现场');
   });
 
   test('历史查看不推进，不把旧轮询覆盖到新停点，失去租约隐藏记录', async () => {

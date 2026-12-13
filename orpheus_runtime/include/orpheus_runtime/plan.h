@@ -146,6 +146,8 @@ struct Plan {
     uint64_t bridge_id_map_hash = 0;
 
     static Plan load_from_file(const std::string& path);
+    // 专用入口：只允许本机动态回放；不影响常规计划布局和加载规则。
+    static Plan load_local_replay(const std::string& path);
 };
 
 } // namespace orpheus

@@ -132,13 +132,20 @@ def test_trigger_selector_obeys_pattern_in_both_backends(tmp_path, pattern, sele
     check_four_entries(case, expected)
 
 
-@pytest.mark.parametrize("name", ["trigger_source_demo", "task_sequence_demo", "trigger_async_buffer_demo"])
-def test_task_source_examples_use_real_interfaces(name):
+@pytest.mark.parametrize("recipe", [
+    "recycled/legacy-2026-12/trigger_source_demo.yaml",
+    "recycled/legacy-2026-12/task_sequence_demo.yaml",
+    "recycled/legacy-2026-12/trigger_async_buffer_demo.yaml",
+    "13_host_replay_debug/project.yaml",
+])
+def test_task_source_examples_use_real_interfaces(recipe):
     registry = Registry([ROOT / "components"])
     registry.scan()
-    project = ProjectLoader(registry).load(ROOT / "examples" / (name + ".yaml"))
+    project = ProjectLoader(registry).load(ROOT / "examples" / recipe)
     plan = GraphCompiler(registry).compile(project)
-    for nid, cfg in plan.node_configs.items():
-        if cfg["component"] == "orpheus.builtin.task_source":
-            assert cfg["output_drive_ports"] == {"out": 1}
-            assert all(edge["output_port"] == 1 for edge in plan.call_graph[nid])
+    sources = [nid for nid, cfg in plan.node_configs.items()
+               if cfg["component"] == "orpheus.builtin.task_source"]
+    assert sources
+    for nid in sources:
+        assert plan.node_configs[nid]["output_drive_ports"] == {"out": 1}
+        assert all(edge["output_port"] == 1 for edge in plan.call_graph[nid])
