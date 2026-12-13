@@ -83,7 +83,7 @@ def rig(tmp_path, monkeypatch):
     project.mkdir(parents=True)
     builtin = Path("components/orpheus/builtin")
     for cid in ("device_in", "gain", "device_out", "wav_out", "task_source", "host_audio",
-                "delay_line", "channel_selector"):
+                "delay_line", "channel_selector", "audio_reblock_fifo"):
         shutil.copytree(ROOT / builtin / cid, tmp_path / builtin / cid)
     doc = {
         "version": "0.1.0", "target": "win", "flow_mode": "task_sequence",
@@ -309,6 +309,167 @@ def test_admission_rejects_pending_or_running_local_device_only():
 def replay_example():
     path = ROOT / "examples/13_host_replay_debug/project.yaml"
     return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def fifo_example():
+    path = ROOT / "examples/14_fifo_step_debug/project.yaml"
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def test_fifo_experiment_only_allows_one_final_tick_and_one_real_write(rig):
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+
+        def refused(doc):
+            rig.path.write_text(json.dumps(doc), encoding="utf-8")
+            result = c.post(API + "/open", json=REPLAY)
+            assert result.status_code == 400, result.text
+
+        for key, value in (("capacity_frames", 128), ("input_frames", 24), ("output_frames", 64)):
+            doc = fifo_example()
+            node = next(n for n in doc["graph"]["nodes"] if n["id"] == "fifo_program")
+            node["params"][key] = value
+            refused(doc)
+        doc = fifo_example()
+        for n in doc["graph"]["nodes"]:
+            if n["id"] == "select_ch0":
+                n["params"].update(channels_out=2, indices="0,1")
+            if n["id"] in ("fifo_program", "audio_out"):
+                n["params"]["channels"] = 2
+        refused(doc)
+        for edges in ([0, 1], [0, 2, 1], [0, 1, 2, 2]):
+            doc = fifo_example()
+            doc["drive_connections"] = [doc["drive_connections"][i] for i in edges]
+            refused(doc)
+        doc = fifo_example()
+        doc["graph"]["connections"] = [e for e in doc["graph"]["connections"] if e["to"] != "fifo_program:in"]
+        refused(doc)
+        doc = fifo_example()
+        extra = next(n for n in doc["graph"]["nodes"] if n["id"] == "fifo_program")
+        doc["graph"]["nodes"].append({**extra, "id": "extra_fifo"})
+        doc["graph"]["connections"][-1]["to"] = "extra_fifo:in"
+        doc["graph"]["connections"].append({"from": "extra_fifo:out", "to": "audio_out:in"})
+        doc["drive_connections"].append({"from": "program_clock:out", "to": "extra_fifo:tick"})
+        refused(doc)
+        doc = fifo_example()
+        doc["graph"]["connections"].append({"from": "fifo_program:out", "to": "select_ch0:base"})
+        refused(doc)
+        assert not rig.builds and not rig.children
+
+        rig.path.write_text(json.dumps(fifo_example()), encoding="utf-8")
+        assert c.post(API + "/open", json=OPEN).status_code == 400
+        response = c.post(API + "/open", json=REPLAY)
+        assert response.is_success, response.text
+        fifo = next(n for n in response.json()["nodes"] if n["id"] == "fifo_program")
+        assert fifo["state_info"]["level"]["unit"] == fifo["state_info"]["head"]["unit"] == "帧"
+        assert fifo["signatures"]["tick"]["type"] == "trigger"
+        assert fifo["inputs"] == ["in", "tick"] and fifo["outputs"] == ["out"]
+
+
+def test_legacy_host_never_receives_next_call_or_snapshot(rig):
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        key = opened(c)
+        start = c.post(API + "/command", json={**key, "op": "start"}).json()
+        assert not start["capabilities"]["snapshot"] and not start["capabilities"]["next_call"]
+        for command in (
+            {"op": "next_call", "pause_id": 1},
+            {"op": "snapshot", "snapshot_id": 7, "seq": 8, "node": "gain", "direction": "input", "port": "in"},
+        ):
+            reply = c.post(API + "/command", json={**key, "run_id": 1, **command})
+            assert reply.status_code == 409
+        assert rig.log.read_text().splitlines() == ["status", "start"]
+
+
+def test_next_call_and_read_only_snapshot_have_separate_identities(rig, monkeypatch):
+    rig.path.write_text(json.dumps(fifo_example()), encoding="utf-8")
+    marker = "    print(json.dumps(result), flush=True)"
+    extra = """
+    result['inspection_limits'] = dict(snapshot_samples=32768, next_call=True)
+    if op == 'next_call':
+        assert q['run_id'] == 1 and q['pause_id'] == pause
+        pause += 1
+        result.update(pause_id=pause)
+    if pause:
+        result['current'] = dict(kind='ENTER' if pause == 1 else 'TICK_END', seq=12 if pause == 1 else 34)
+    if op == 'snapshot':
+        assert set(q) == {'id', 'op', 'run_id', 'snapshot_id'}
+        number = q['snapshot_id']
+        payload = dict(status='ok', snapshot_id=number, run_id=1, seq=12, node='audio_in',
+                       direction='input', port='in', kind='ENTER', channels=30, valid_frames=32,
+                       format='f32', stride=30, samples=[None] + [0.125]*959, non_finite=1)
+        if number == 8:
+            payload = dict(status='expired', run_id=1, snapshot_id=number)
+        if number == 9:
+            payload['run_id'] = 2
+        if number == 10:
+            payload['snapshot_id'] = 11
+        if number == 11:
+            payload['direction'] = 'output'
+        if number == 12:
+            payload['samples'][1] = False
+        if number == 13:
+            payload['samples'] = [0.125] * 32769
+        if number == 14:
+            payload['channels'] = 1
+        if number == 15:
+            payload['non_finite'] = 0
+        if number == 16:
+            payload.update(valid_frames=0, samples=[], non_finite=0)
+        if number == 17:
+            payload['kind'] = 'PUBLISH'
+        result['snapshot'] = payload
+"""
+    monkeypatch.setitem(globals(), "_FAKE", _FAKE.replace(marker, extra + marker))
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        initial = c.post(API + "/open", json=REPLAY).json()
+        assert initial["capabilities"]["next_call"] and initial["capabilities"]["snapshot"]
+        key = {"session_id": initial["session_id"], "run_id": initial["run_id"]}
+
+        def command(**fields):
+            return c.post(API + "/command", json={**key, **fields})
+
+        def fetch(**fields):
+            request = {"op": "snapshot", "snapshot_id": 7, "node": "audio_in", "port": "in",
+                       "seq": 12, "direction": "input"}
+            return command(**{**request, **fields})
+
+        assert fetch().status_code == 409  # 尚未暂停
+        first = command(op="start").json()
+        assert command(op="next_call", pause_id=2).status_code == 409
+        move = dict(op="next_call", pause_id=1, command_id=3, expected_state_revision=first["state_revision"])
+        last = command(**move).json()
+        assert last["pause_id"] == 2 and last["current"]["kind"] == "TICK_END"
+        assert command(**move).json() == last
+        assert command(op="next_call", pause_id=2).status_code == 409
+        assert rig.log.read_text().splitlines().count("next_call") == 1
+        for fields in ({"seq": 0}, {"seq": True}, {"run_id": 0}, {"snapshot_id": 1 << 53},
+                       {"command_id": 12}, {"pause_id": 1}, {"expected_state_revision": 1},
+                       {"port": "tick"}, {"node": "missing"}, {"direction": "output"}, {"port": []}):
+            assert fetch(**fields).status_code == 400
+        assert fetch(run_id=2).status_code == 409
+        assert fetch(session_id="old").status_code == 409
+        assert "snapshot" not in rig.log.read_text().splitlines()
+
+        reply = fetch()
+        assert reply.is_success and reply.headers["cache-control"] == "no-store"
+        body = reply.json()
+        assert set(body) == {"ok", "session_id", "run_id", "snapshot"}
+        assert body["snapshot"]["samples"] == [None] + [0.125] * 959
+        assert fetch().json() == body
+        assert fetch(snapshot_id=8).json()["snapshot"] == {"status": "expired", "run_id": 1, "snapshot_id": 8}
+        for fields in ({"seq": 34}, {"node": "vehicle"}, {"snapshot_id": 9},
+                       {"snapshot_id": 10}, {"snapshot_id": 11}, {"snapshot_id": 17}):
+            assert fetch(**fields).status_code == 409
+        for number in (12, 13, 14, 15):
+            assert fetch(snapshot_id=number).status_code == 502
+        empty = fetch(snapshot_id=16).json()["snapshot"]
+        assert empty["status"] == "ok" and empty["valid_frames"] == 0 and empty["samples"] == []
+        observed = c.get(API + "/status").json()
+        assert observed["state_revision"] == last["state_revision"] and observed["current"] == last["current"]
+        assert "snapshot" not in observed
+        assert command(op="stop", command_id=4, expected_state_revision=last["state_revision"]).is_success
+        assert fetch().status_code == 409
 
 
 def nested_replay():

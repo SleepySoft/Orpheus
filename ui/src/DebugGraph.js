@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReactFlow } from 'reactflow';
-import { sourceBindings, sourcePick } from './audioDebugModel';
+import { eventNames, parentPublication, sourceBindings, sourcePick } from './audioDebugModel';
 
 // 编辑器保留 React Flow 原图。标记只出现在它的显示层，不能写入 views / 工程。
 export function useDebugCanvas({ debug, setDebug, current, activeView, path, activateView, ready, canEdit, externalChange }) {
@@ -68,6 +68,16 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
   const pick = (node, edge) => {
     if (debug && canEdit && !changed) setDebug({ ...debug, pick: sourcePick(prefix, node, edge) });
   };
+  const decorateEdge = (edge) => {
+    if (edge.type !== 'audio' || !prefix || !active) return edge;
+    const at = (id) => active.bindings.byPath.get(JSON.stringify([...prefix, id]))?.id;
+    const matched = (e) => e?.pub && e.pub.node === at(edge.source) && e.pub.port === edge.sourceHandle
+      && e.node === at(edge.target) && e.inlet === edge.targetHandle;
+    const highlight = matched(active.previous) ? 'dbg-history-edge' : matched(active.delivery) ? 'dbg-live-edge' : '';
+    const data = { ...edge.data, inspectLabel: () => { pick(null, edge); edge.data?.inspectLabel?.(); } };
+    if (highlight) data.showLabelWire = true;
+    return { ...edge, data, className: [edge.className, highlight].filter(Boolean).join(' ') };
+  };
   const decorate = (node, enterNode) => {
     if (!active || !prefix) return node;
     const inside = (address) => address && prefix.every((id, i) => id === address.path[i])
@@ -82,12 +92,12 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
     if (!mapped && !enter && !stop && !history && !point && !watch) return node;
     const classes = [node.className, stop && 'dbg-stop-node', history && 'dbg-history-node',
       point && 'dbg-break-node', watch && 'dbg-watch-node'].filter(Boolean).join(' ');
-    const marker = { stop, history, point, watch, enter, nested: !mapped, disabled: active.disabled,
+    const marker = { stop, history, point, watch, enter, phase: active.phase, nested: !mapped, disabled: active.disabled,
       toggle: mapped && (() => quick.current?.(mapped.id)) };
     const zIndex = history ? 12000 : stop ? 11000 : point ? 9000 : node.zIndex;
     return { ...node, zIndex, className: classes, data: { ...node.data, debugMarker: marker } };
   };
-  return { decorate, preview, moveNodes, pick, prefix, graph: debug && {
+  return { decorate, decorateEdge, preview, moveNodes, pick, prefix, graph: debug && {
     moved: !!positions.size, resetPositions: () => setPositions(new Map()),
     ...debug, changed, locate, quick, publish: setFrame, pathKnown: !!prefix,
   } };
@@ -106,7 +116,7 @@ export function DebugMarker({ id, marker }) {
       onDoubleClick={(e) => e.stopPropagation()}
       onClick={(e) => { e.stopPropagation(); toggle(); }}>{point ? '●' : '○'}</button>}
     {nested && point && <span className="dbg-armed">内有断点</span>}
-    {stop && <span className="dbg-stop-label">{nested ? '内部停点' : '▶ 停点'}</span>}
+    {stop && <span className="dbg-stop-label">{nested ? '内部停点' : '▶ 停点 · ' + (eventNames[marker.phase] || '当前')}</span>}
     {history && <span className="dbg-history-label">{nested ? '内部历史' : '历史'}</span>}
     {watch && <span className="dbg-watch-label">{nested ? '内部观察' : '观察'}</span>}
   </div>;
@@ -131,8 +141,10 @@ export function useDebugTrace(graph, s, selected, disabled, stale) {
   const last = useRef('');
   useLayoutEffect(() => {
     if (!publish) return;
-    publish(bindings && running ? { revision: s.project_revision, bindings, stop, history, point, watch, disabled } : null);
-  }, [publish, bindings, running, s.project_revision, stop, history, point, watch, disabled]);
+    const from = (e) => e && { node: e.node, inlet: e.inspection?.driver?.port, pub: parentPublication(s.events, e) };
+    publish(bindings && running ? { revision: s.project_revision, bindings, stop, history, point, watch, disabled,
+      phase: pause?.kind, delivery: from(pause), previous: from(selected) } : null);
+  }, [publish, bindings, running, s.project_revision, stop, history, point, watch, disabled, pause, selected, s.events]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
     const key = here && JSON.stringify([s.run_id, s.pause_id, selected?.seq, here.id]);
@@ -140,6 +152,7 @@ export function useDebugTrace(graph, s, selected, disabled, stale) {
     last.current = follow ? key : '';
   }, [follow, locate, s.run_id, s.pause_id, selected, here]);
   const target = graph?.pick && { node: bindings && bindings.byPath.get(JSON.stringify(graph.pick.path))?.id,
+    receiver: bindings && bindings.byPath.get(JSON.stringify(graph.pick.receiver))?.id,
     port: graph.pick.port, pick: graph.pick };
   return { linked, target, follow, setFollow, here, locate, unmapped: !here && !!(selected || pause)?.node };
 }

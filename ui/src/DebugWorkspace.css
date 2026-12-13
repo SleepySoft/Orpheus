@@ -69,7 +69,33 @@
 .audio-debug .dbg-fields label:first-child { grid-column: 1 / -1; }
 .audio-debug .dbg-fields select { display: block; width: 100%; margin-top: 3px; }
 .audio-debug .dbg-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.audio-debug .dbg-columns:not(.dbg-focused) .dbg-selection { grid-row: 1; }
+.audio-debug .dbg-advanced { display: contents; }
+.audio-debug .dbg-follow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.audio-debug .dbg-columns:not(.dbg-focused) > .dbg-selection-wrap { grid-row: 1; }
+.audio-debug .dbg-mode { justify-content: space-between; }
+.audio-debug .dbg-mode strong { font-size: 16px; }
+.audio-debug .dbg-follow .dbg-control { position: static; box-shadow: none; }
+.audio-debug .dbg-follow .dbg-control > * + * { margin-top: 6px; }
+.audio-debug .dbg-follow .dbg-focus-line b { flex-basis: 100%; font-size: 15px; }
+.audio-debug .dbg-follow .dbg-link { border: 0; padding: 0; font-size: 12px; }
+.audio-debug .dbg-follow .dbg-buttons { gap: 7px; }
+.audio-debug .dbg-follow .dbg-buttons .dbg-primary { background: #7be0c9; border-color: #7be0c9; padding: 7px 16px; }
+.audio-debug .dbg-follow .dbg-link button { min-height: 26px; font-size: 12px; }
+.audio-debug .dbg-follow .dbg-snapshot { scroll-margin-top: 4px; }
+.audio-debug .dbg-follow .dbg-evidence { padding: 7px; }
+.audio-debug .dbg-full { color: #a7ebd9; font-size: 12px; }
+.audio-debug .dbg-parent { padding: 4px 9px; margin: 4px 0; color: #c3ddff; border-color: #5083bb; text-align: left; }
+.audio-debug .dbg-queue { margin: 6px 0; background: #1d3649; padding: 8px; border-radius: 6px; }
+.audio-debug .dbg-queue meter { width: 100%; height: 13px; display: block; margin: 2px 0; }
+.audio-debug .dbg-queue meter::-webkit-meter-optimum-value { background: #55cdba; }
+.audio-debug .dbg-data { max-height: 100px; overflow-y: auto; }
+.audio-debug .dbg-card[hidden] { display: none; }
+.debugging .dbg-live-edge .audio-edge-path:not(.mismatch) .react-flow__edge-path {
+  stroke: #b26b04 !important; stroke-width: 5 !important;
+}
+.debugging .dbg-history-edge .audio-edge-path:not(.mismatch) .react-flow__edge-path {
+  stroke: #2864d4 !important; stroke-width: 5 !important; stroke-dasharray: 6 3;
+}
 .audio-debug .dbg-snapshot { border-color: #486787; }
 .audio-debug .dbg-evidence {
   padding: 8px;

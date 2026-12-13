@@ -38,6 +38,7 @@ int orpheus_builtin_audio_reblock_fifo_validate(const orpheus_builtin_audio_rebl
 int orpheus_builtin_audio_reblock_fifo_prepare(orpheus_builtin_audio_reblock_fifo_State* state, const OrpheusConfig* config);
 int orpheus_builtin_audio_reblock_fifo_reset(orpheus_builtin_audio_reblock_fifo_State* state);
 int orpheus_builtin_audio_reblock_fifo_destroy(orpheus_builtin_audio_reblock_fifo_State* state);
+int orpheus_builtin_audio_reblock_fifo_register_slots(orpheus_builtin_audio_reblock_fifo_State* state, const OrpheusRegistry* reg);
 #if defined(__cplusplus)
 }
 #endif

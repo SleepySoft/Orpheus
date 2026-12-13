@@ -7,6 +7,7 @@
 #include <condition_variable>
 #include <cstring>
 #include <mutex>
+#include <stdexcept>
 
 namespace orpheus {
 namespace {
@@ -14,6 +15,7 @@ namespace {
 using Lock = std::unique_lock<std::mutex>;
 constexpr size_t kHistory = 256, kSamples = 128, kValues = 16, kDepth = 256, kPorts = 8;
 constexpr size_t kTickSamples = 4096, kTickValues = 512;
+constexpr size_t kViews = 64, kViewSamples = 32768, kSegmentSamples = 8 * kViewSamples;
 
 // 调试线程只写预留空间；字符串和 JSON 在控制线程物化，绝不持有现场地址。
 template<size_t N> bool copy_name(char (&dst)[N], const std::string& src) {
@@ -42,6 +44,8 @@ struct Position {
     const char* driver = "unavailable";
     char driver_port[128]{};
     uint64_t published = 0;
+    uint64_t publish_seq = 0, snapshot_id = 0;
+    uint64_t parent_publish_seq = 0, parent_snapshot_id = 0;
 };
 
 // 保留的是一次调用在确定边界的自有前缀。未触发的绑定可能来自旧拍，不替它补时间戳。
@@ -50,7 +54,63 @@ struct Clip {
     const char *source = "unbound", *status = "unbound", *format = "";
     uint32_t channels = 0, valid = 0;
     size_t start = 0, length = 0;
+    uint64_t snapshot_id = 0;
+    const char* snapshot_status = "not_recorded";
     bool truncated = false, timed = false;
+};
+
+// 仅独立调试线程写。原始字节与事件预览分开限额，到控制线程查询时才解包。
+struct SavedBlock {
+    Selector point;
+    uint64_t id = 0, seq = 0;
+    uint32_t channels = 0, frames = 0;
+    bool floating = false, pinned = false;
+    unsigned char bytes[kViewSamples * 4];
+};
+
+struct Archive {
+    std::unique_ptr<SavedBlock[]> blocks{new SavedBlock[kViews]};
+    uint64_t serial = 0;
+    size_t cursor = 0, left = kSegmentSamples;
+
+    void clear() {
+        // 同一个调试器 reset 不能复用旧 ID；换宿主由外层再校验 run_id。
+        for (size_t i = 0; i < kViews; ++i) {
+            blocks[i].id = 0;
+            blocks[i].pinned = false;
+        }
+        cursor = 0;
+        left = kSegmentSamples;
+    }
+
+    SavedBlock* lookup(uint64_t id) const {
+        if (id) for (size_t i = 0; i < kViews; ++i)
+            if (blocks[i].id == id) return &blocks[i];
+        return nullptr;
+    }
+
+    void save(Clip& clip, const Selector& point, uint64_t seq, const OrpheusBuffer& src, bool pin) {
+        const uint64_t n = uint64_t(src.channels) * src.frame_count;
+        clip.snapshot_status = "budget";
+        if (n > kViewSamples || n > left) return;
+        for (size_t attempt = 0; attempt < kViews; ++attempt) {
+            SavedBlock& b = blocks[cursor++ % kViews];
+            // 正在向下游发布的原始块保留至对应 emit 退栈，兄弟分支不会挤掉它。
+            if (b.pinned) continue;
+            b.point = point;
+            std::memcpy(b.point.port, clip.port, sizeof(clip.port));
+            b.pinned = pin;
+            b.seq = seq;
+            b.channels = src.channels;
+            b.frames = src.frame_count;
+            b.floating = src.format == ORPHEUS_FORMAT_F32;
+            if (n) std::memcpy(b.bytes, src.data, size_t(n) * 4);
+            left -= size_t(n);
+            clip.snapshot_id = b.id = ++serial;
+            clip.snapshot_status = "saved";
+            return;
+        }
+    }
 };
 
 struct Budget {
@@ -100,18 +160,24 @@ struct Record {
     Clip clips[kPorts];
     struct Value { char key[96]; double number; bool setting; } values[kValues]{};
 
-    void capture(Clip& c, const OrpheusBuffer& buffer, Budget& budget) {
+    void capture(Clip& c, const OrpheusBuffer& buffer, Budget& budget, bool selected,
+                 Archive* archive) {
+        if (!selected) c.status = "not_watched";
+        if (!selected && !archive) return;
         c.channels = buffer.channels;
         c.valid = buffer.frame_count;
         if (!buffer.interleaved || !c.channels || c.valid > buffer.frame_capacity ||
             (c.valid && !buffer.data) ||
             (buffer.format != ORPHEUS_FORMAT_F32 && buffer.format != ORPHEUS_FORMAT_I32)) {
-            c.status = c.format = "unsupported";
+            c.snapshot_status = c.status = c.format = "unsupported";
             c.truncated = truncated = true;
             return;
         }
         const bool fp = buffer.format == ORPHEUS_FORMAT_F32;
         c.format = fp ? "f32" : "i32";
+        if (!c.valid) c.snapshot_status = "empty";
+        else if (archive) archive->save(c, point, seq, buffer, output);
+        if (!selected) return;
         const uint64_t n = uint64_t(c.channels) * c.valid;
         c.start = used;
         c.length = size_t(std::min<uint64_t>(n, std::min(kSamples - used, budget.samples)));
@@ -127,7 +193,7 @@ struct Record {
     }
 
     void inputs(const Instance& inst, const NodeConfig& cfg, const OrpheusProcessContext& ctx,
-                const Selector& watch, Budget& budget) {
+                const Selector& watch, Budget& budget, Archive* archive) {
         const size_t n = std::min<size_t>(cfg.input_ports.size(), ctx.input_count);
         const bool delivered = ctx.delivery && ctx.trigger_input < n;
         truncated |= n > kPorts || n != cfg.input_ports.size();
@@ -151,27 +217,32 @@ struct Record {
                 if (hp.port == c.port && !hp.connected && hp.access == "write") {
                     c.source = "host";
                     c.status = "unavailable";
-                    if (selected && host_buffer(inst, cfg, hp, ctx.frame_count, host)) {
+                    if ((selected || archive) && host_buffer(inst, cfg, hp, ctx.frame_count, host)) {
                         buffer = &host;
                         c.timed = true;
                     }
                 }
             }
-            if (!selected) c.status = "not_watched";
-            else if (buffer) capture(c, *buffer, budget);
-            else if (driver) c.status = "no_payload";
+            // 未触发的绑定可供当前预览，但不把旧块当成这次接收保存。
+            if (buffer) capture(c, *buffer, budget, selected, c.timed ? archive : nullptr);
+            else {
+                if (driver) c.snapshot_status = c.status = "no_payload";
+                if (!selected) c.status = "not_watched";
+            }
         }
     }
 
-    void publish(const OrpheusBuffer* buffer, Budget& budget) {
+    void publish(const OrpheusBuffer* buffer, Budget& budget, Archive* archive) {
         output = true;
         Clip& c = clips[ports++];
         std::memcpy(c.port, point.port, sizeof(c.port));
         c.timed = true;
         c.source = buffer ? "delivery" : "trigger";
-        if (!watched) c.status = "not_watched";
-        else if (buffer) capture(c, *buffer, budget);
-        else c.status = "no_payload";
+        if (buffer) capture(c, *buffer, budget, watched, archive);
+        else {
+            c.snapshot_status = "no_payload";
+            c.status = watched ? "no_payload" : "not_watched";
+        }
     }
 
     void observe_slots(const Instance& inst, const NodeConfig& cfg, Budget& budget) {
@@ -207,6 +278,7 @@ struct Record {
         e.seq = seq; e.tick = tick; e.depth = depth; e.watch_generation = generation;
         e.call_id = pos.call; e.parent_call_id = pos.parent;
         e.emit_id = pos.emit; e.parent_emit_id = pos.parent_emit;
+        e.parent_publish_seq = pos.parent_publish_seq; e.parent_snapshot_id = pos.parent_snapshot_id;
         e.frame_index = pos.index; e.epoch = pos.epoch; e.timeline_flags = pos.flags;
         e.frames = pos.frames; e.valid_frames = pos.valid; e.sample_rate = pos.rate;
         e.trigger_input = pos.trigger;
@@ -223,6 +295,7 @@ struct Record {
             p.port = c.port; p.source = c.source; p.status = c.status; p.format = c.format;
             p.valid_frames = c.valid; p.channels = c.channels;
             p.timed = c.timed; p.truncated = c.truncated;
+            p.snapshot_id = c.snapshot_id; p.snapshot_status = c.snapshot_status;
             p.samples.assign(data + c.start, data + c.start + c.length);
             for (double x : p.samples) if (!std::isfinite(x)) ++p.non_finite;
             // 旧字段仍只指本次交付的端口。不能把宿主的 PCM 冒充 tick 参数。
@@ -254,7 +327,8 @@ nlohmann::json encode_ports(const DebugEvent& e, const std::vector<DebugPort>& p
             {"channels",p.channels},{"stride",p.channels},{"valid_frames",p.valid_frames},
             {"frame_index",p.timed ? json(e.frame_index) : json(nullptr)},
             {"epoch",p.timed ? json(e.epoch) : json(nullptr)},
-            {"samples",p.samples},{"truncated",p.truncated},{"non_finite",p.non_finite}
+            {"samples",p.samples},{"truncated",p.truncated},{"non_finite",p.non_finite},
+            {"snapshot_id",p.snapshot_id},{"snapshot_status",p.snapshot_status}
         });
     return result;
 }
@@ -272,6 +346,7 @@ nlohmann::json encode(const DebugEvent& e) {
         {"kind",e.kind}, {"node",e.node}, {"port",e.port}, {"seq",e.seq}, {"tick",e.tick},
         {"call_id",e.call_id}, {"parent_call_id",e.parent_call_id}, {"emit_id",e.emit_id},
         {"parent_emit_id",e.parent_emit_id}, {"depth",e.depth}, {"trigger_input",e.trigger_input},
+        {"parent_publish_seq",e.parent_publish_seq},{"parent_snapshot_id",e.parent_snapshot_id},
         {"frame_index",e.frame_index}, {"epoch",e.epoch}, {"timeline_flags",e.timeline_flags},
         {"frames",e.frames}, {"valid_frames",e.valid_frames}, {"channels",e.channels},
         {"format",e.format}, {"sample_rate",e.sample_rate}, {"values",e.values},
@@ -282,7 +357,7 @@ nlohmann::json encode(const DebugEvent& e) {
     };
 }
 
-enum class Move { Run, Pause, Into, Over, Out, Delivery, Tick };
+enum class Move { Run, Pause, Into, Over, Out, Delivery, Tick, NextCall };
 } // namespace
 
 struct DebugExecution::Impl {
@@ -306,6 +381,8 @@ struct DebugExecution::Impl {
     Position root, stack[kDepth];
     bool overflow = false;
     Budget budget;
+    Archive archive;
+    bool holding = false;
 
     Record& last() { return current; }
 
@@ -329,6 +406,11 @@ struct DebugExecution::Impl {
                     && (is("RETURN") || is("ENTRY_REJECTED")) && r.rc)))
             return "Breakpoint";
         switch (move) {
+        case Move::NextCall:
+            if (is("ENTER")) return "NextCall";
+            if (is("ENTRY_REJECTED")) return "ENTRY_REJECTED";
+            if ((is("RETURN") || is("RESUME")) && (r.rc || r.raw)) return "FAULT";
+            break;
         case Move::Into:
             if ((is("ENTER") && r.pos.parent == origin.call)
                 || (is("RETURN") && r.pos.call == origin.call)) return "StepInto";
@@ -359,6 +441,7 @@ struct DebugExecution::Impl {
         if (draining) return;
         if (!std::strcmp(kind, "TICK_BEGIN")) {
             budget = Budget{};
+            archive.left = kSegmentSamples;
             watch = pending;
             generation = pending_generation;
         }
@@ -373,8 +456,12 @@ struct DebugExecution::Impl {
             if (port && !copy_name(r.point.port, *port)) r.truncated = true;
             if (inst->fault) r.fault_generation = orpheus_fault_load(&inst->fault->words[5]);
             r.watched = watch.matches(r.point.node, r.point.port);
-            if (entry && config) r.inputs(*inst, *config, *entry, watch, budget);
-            else if (port) r.publish(buffer, budget);
+            // 默认连续运行不复制全图。单步、已布断点或显式指定节点时才留短历史。
+            const bool keep = move != Move::Run || *breakpoint.kind ||
+                (*watch.node && !std::strcmp(watch.node, r.point.node));
+            Archive* target = keep && *r.point.node ? &archive : nullptr;
+            if (entry && config) r.inputs(*inst, *config, *entry, watch, budget, target);
+            else if (port) r.publish(buffer, budget, *r.point.port ? target : nullptr);
             if (r.watched && pos.entered && config) r.observe_slots(*inst, *config, budget);
         }
         // 正常推进时不等待历史读取者；丢记录不丢断点和当前停点。
@@ -430,7 +517,8 @@ bool DebugExecution::command(const std::string& action, uint64_t expected_pause_
     const Record& r = d.last();
     const auto is = [&](const char* kind) { return !std::strcmp(r.point.kind, kind); };
     const bool active = is("ENTER") || is("PUBLISH") || is("RESUME");
-    if (action == "StepTick") d.move = Move::Tick;
+    if (action == "NextCall" && d.sequence && !d.holding && !is("TICK_END")) d.move = Move::NextCall;
+    else if (action == "StepTick") d.move = Move::Tick;
     else if (action == "Continue") d.move = Move::Run;
     else if (action == "StepDelivery" && d.sequence && !is("TICK_END")) d.move = Move::Delivery;
     else if (action == "StepInto" && (active || is("TICK_BEGIN"))) d.move = Move::Into;
@@ -438,6 +526,7 @@ bool DebugExecution::command(const std::string& action, uint64_t expected_pause_
     else if (action == "StepOut" && r.pos.parent && r.pos.parent_emit) d.move = Move::Out;
     else return false;
     d.origin = r.pos;
+    d.archive.left = kSegmentSamples;
     d.reason[0] = 0;
     d.paused = false;
     d.wake.notify_all();
@@ -447,7 +536,9 @@ bool DebugExecution::command(const std::string& action, uint64_t expected_pause_
 bool DebugExecution::hold_input(const std::string& reason) {
     auto& d = *impl_;
     Lock lock(d.mutex);
+    d.holding = true;
     d.wait(lock, reason.c_str());
+    d.holding = false;
     return !d.draining;
 }
 
@@ -468,6 +559,7 @@ void DebugExecution::reset() {
     d.move = Move::Run;
     d.current = Record{};
     d.stored = 0;
+    d.archive.clear();
 }
 
 DebugStatus DebugExecution::status(uint64_t since, size_t limit) const {
@@ -511,12 +603,55 @@ std::string DebugExecution::status_json(uint64_t since, size_t limit) const {
     for (const auto& e : s.events) events.push_back(encode(e));
     return nlohmann::json({
         {"inspection_limits", {{"ports",kPorts},{"samples",kSamples},{"scalars",kValues},
-            {"samples_per_tick",kTickSamples},{"scalars_per_tick",kTickValues},{"events",kHistory}}},
+            {"samples_per_tick",kTickSamples},{"scalars_per_tick",kTickValues},{"events",kHistory},
+            {"next_call",true},{"snapshot_samples",kViewSamples},{"snapshot_slots",kViews},
+            {"snapshot_samples_per_segment",kSegmentSamples}}},
         {"paused",s.paused}, {"draining",s.draining}, {"reason",s.reason},
         {"seq",s.seq}, {"pause_id",s.pause_id}, {"dropped",s.dropped},
         {"watch_generation",s.watch_generation}, {"current",encode(s.current)},
         {"events",events}
     }).dump();
+}
+
+std::string DebugExecution::snapshot_json(uint64_t id) const {
+    using json = nlohmann::json;
+    auto& d = *impl_;
+    std::unique_ptr<SavedBlock> copy(new SavedBlock);
+    {
+        Lock lock(d.mutex);
+        if (!d.paused || d.draining) throw std::invalid_argument("请先暂停再查看历史快照");
+        const auto* b = d.archive.lookup(id);
+        if (b) {
+            copy->point = b->point;
+            copy->seq = b->seq;
+            copy->id = b->id;
+            copy->frames = b->frames;
+            copy->channels = b->channels;
+            copy->floating = b->floating;
+            std::memcpy(copy->bytes, b->bytes, size_t(b->frames) * b->channels * 4);
+        }
+    }
+    if (!copy->id) return json({{"status","expired"},{"snapshot_id",id}}).dump();
+    json samples = json::array();
+    size_t non_finite = 0;
+    for (size_t i = 0; i < size_t(copy->frames) * copy->channels; ++i) {
+        if (copy->floating) {
+            float v;
+            std::memcpy(&v, copy->bytes + i * 4, sizeof(v));
+            if (!std::isfinite(v)) { ++non_finite; samples.push_back(nullptr); }
+            else samples.push_back(v);
+        } else {
+            int32_t v;
+            std::memcpy(&v, copy->bytes + i * 4, sizeof(v));
+            samples.push_back(v);
+        }
+    }
+    const auto& p = copy->point;
+    return json({{"status","ok"},{"snapshot_id",id},{"seq",copy->seq},{"node",p.node},
+                 {"kind",p.kind},{"direction",!std::strcmp(p.kind,"ENTER") ? "input" : "output"},
+                 {"port",p.port},{"format",copy->floating ? "f32" : "i32"},
+                 {"channels",copy->channels},{"stride",copy->channels},{"valid_frames",copy->frames},
+                 {"non_finite",non_finite},{"samples",std::move(samples)}}).dump();
 }
 
 void DebugExecution::tick_begin(uint64_t tick, uint64_t index, uint64_t epoch,
@@ -544,6 +679,8 @@ void DebugExecution::begin_call() {
     if (depth) {
         pending.parent = d.stack[depth - 1].call;
         pending.parent_emit = d.stack[depth - 1].emit;
+        pending.parent_publish_seq = d.stack[depth - 1].publish_seq;
+        pending.parent_snapshot_id = d.stack[depth - 1].snapshot_id;
     }
 }
 
@@ -587,6 +724,8 @@ void DebugExecution::publish(const Instance& inst, const NodeConfig& cfg,
             if (entry.second == port) { name = &entry.first; break; }
     }
     d.record("PUBLISH", pub, &inst, name, delivery ? delivery->buffer : nullptr, 0, 0, &cfg);
+    frame.publish_seq = d.current.seq;
+    frame.snapshot_id = name ? d.current.clips[0].snapshot_id : 0;
 }
 
 void DebugExecution::resume(const Instance& inst, const NodeConfig& cfg, int rc) {
@@ -595,7 +734,8 @@ void DebugExecution::resume(const Instance& inst, const NodeConfig& cfg, int rc)
     auto& frame = d.stack[d.depth - 1];
     // 没有成功发布时 emit_id 为零，不把故障抑制误当新数据。
     d.record("RESUME", frame, &inst, nullptr, nullptr, rc, rc, &cfg);
-    frame.emit = 0;
+    if (auto* b = d.archive.lookup(frame.snapshot_id)) b->pinned = false;
+    frame.emit = frame.publish_seq = frame.snapshot_id = 0;
 }
 
 void DebugExecution::finish(const Instance& inst, const NodeConfig& cfg, int raw, int rc) {

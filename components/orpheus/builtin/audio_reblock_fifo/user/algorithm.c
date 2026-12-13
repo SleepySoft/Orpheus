@@ -30,6 +30,22 @@ int orpheus_builtin_audio_reblock_fifo_destroy(orpheus_builtin_audio_reblock_fif
     return ORPHEUS_OK;
 }
 
+int orpheus_builtin_audio_reblock_fifo_register_slots(orpheus_builtin_audio_reblock_fifo_State* s,
+    const OrpheusRegistry* reg) {
+#if defined(ORPHEUS_BUILDING_COMPONENT)
+    /* 仅动态调试的只读帧计数。写位置由 (head + level) % capacity_frames 得出。
+       注册失败只影响可观测性，不改变处理路径；不提供环内存，也不增加参数或桥地址。 */
+    (void)ORPHEUS_REG_SLOT(reg,s,algorithm.head,ORPHEUS_SLOT_STATE,
+        "head","读位置",ORPHEUS_VALUE_INT,.unit="帧",.flags=ORPHEUS_SLOT_READBACK);
+    (void)ORPHEUS_REG_SLOT(reg,s,algorithm.level,ORPHEUS_SLOT_STATE,
+        "level","已存帧数",ORPHEUS_VALUE_INT,.unit="帧",.flags=ORPHEUS_SLOT_READBACK);
+#else
+    (void)s;
+    (void)reg;
+#endif
+    return ORPHEUS_OK;
+}
+
 int orpheus_builtin_audio_reblock_fifo_algorithm(orpheus_builtin_audio_reblock_fifo_State* s,
     orpheus_builtin_audio_reblock_fifo_IO* io, const OrpheusProcessContext* ctx) {
     orpheus_builtin_audio_reblock_fifo_AlgorithmState* fifo = &s->algorithm;

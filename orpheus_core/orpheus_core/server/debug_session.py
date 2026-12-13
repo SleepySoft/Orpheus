@@ -31,13 +31,16 @@ _SAFE_COMPONENTS = frozenset("orpheus.builtin." + name for name in (
 ).split())
 _TASK_SOURCE = "orpheus.builtin.task_source"
 _HOST_AUDIO = "orpheus.builtin.host_audio"
+_FIFO = "orpheus.builtin.audio_reblock_fifo"
 _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
-                      | {_TASK_SOURCE, _HOST_AUDIO})
+                      | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
 _NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay"}
-_MOVES = {"step_into", "step_over", "step_out", "step_delivery", "step_tick",
+_MOVES = {"next_call", "step_into", "step_over", "step_out", "step_delivery", "step_tick",
           "continue", "return_live"}
 _KINDS = {"ENTER", "PUBLISH", "RETURN", "TICK_BEGIN", "TICK_END", "FAULT", ""}
 _MAX_ID = (1 << 53) - 1
+_MAX_SNAPSHOT_SAMPLES = 32768
+_F32_MAX = 3.4028234663852886e38
 _REPLY_SECONDS = 5
 _CLOSE_SECONDS = 2
 # 同一回复可能包含逐事件的端口快照和 1024 帧 × 32 路历史输入，仍需限制单行长度。
@@ -82,14 +85,32 @@ def _replay_inputs(plan: ExecutionPlan) -> list[dict]:
             or clock["params"].get("frequency_hz") != plan.sample_rate // plan.block_size):
         raise HTTPException(400, "宿主回放需要 48 kHz / 32 帧、1500 Hz 单 task_source，不支持外部时钟或控制链")
 
-    # 控制线程只允许一棵逐拍调用树。时钟边无 PCM，其余调用应与图中音频边一一对应。
+    # 只放行同拍 FIFO：两个宿主源先同步执行，最后从根额外调用一次 FIFO.tick 读取。
+    # 这条纯触发边以外的所有节点（包括 FIFO.in）仍须满足原有单父音频树约束。
+    fifos = [n for n, cfg in plan.node_configs.items() if cfg["component"] == _FIFO]
+    clock_edges = plan.call_graph[root]
+    fifo_tick = None
+    if fifos:
+        if len(fifos) != 1 or not fifos[0] or len(clock_edges) != 3:
+            raise HTTPException(400, "宿主回放仅支持一个同拍 FIFO 和一次末尾读取")
+        fifo_tick = clock_edges[-1]
+        params = plan.node_configs[fifos[0]]["params"]
+        fixed = {"channels": 1, "input_frames": 32, "output_frames": 32, "capacity_frames": 64}
+        if (fifo_tick["node"] != fifos[0] or fifo_tick.get("target_interface") != "tick"
+                or fifo_tick.get("input_port") != 1 or any(
+                    type(params.get(k)) is not int or params[k] != v for k, v in fixed.items())):
+            raise HTTPException(400, "同拍 FIFO 必须单声道、32 帧写入/读取、容量 64 帧，最后由根触发 tick")
     callers, audio = {}, set()
     for parent, edges in plan.call_graph.items():
         for edge in edges:
             node = edge["node"]
-            if (node == root or node in callers or edge["every"] != 1 or edge["phase"] != 0
+            if (node == root or edge["every"] != 1 or edge["phase"] != 0
                     or edge.get("output_port") != 1 or edge.get("source_interface") != "out"):
                 raise HTTPException(400, "宿主回放不支持多次驱动、分频或非标准交付")
+            if edge is fifo_tick:
+                continue
+            if node in callers:
+                raise HTTPException(400, "宿主回放不支持重复驱动同一节点")
             callers[node] = (parent, edge)
             if parent != root:
                 audio.add((f"{parent}:out", f"{node}:{edge.get('target_interface')}"))
@@ -113,6 +134,16 @@ def _replay_inputs(plan: ExecutionPlan) -> list[dict]:
             raise HTTPException(400, f"宿主回放节点 {node} 不在同一拍")
         if cfg["component"] == _TASK_SOURCE and node != root:
             raise HTTPException(400, "宿主回放只能有一个 task_source")
+        if cfg["component"] == _FIFO:
+            parent, edge = callers[node]
+            if (parent == root or edge.get("target_interface") != "in" or edge.get("input_port") != 0
+                    or plan.node_configs[parent]["output_port_channels"].get("out") != 1
+                    or cfg["input_ports"] != ["in", "tick"] or cfg["output_ports"] != ["out"]
+                    or cfg["output_drive_ports"].get("out") != 1
+                    or cfg["output_port_channels"].get("out") != 1
+                    or cfg["output_port_block_sizes"].get("out") != 32
+                    or cfg["output_port_sample_formats"].get("out") != "f32"):
+                raise HTTPException(400, "同拍 FIFO 需要唯一上游音频输入 in")
         if cfg["component"] != _HOST_AUDIO:
             continue
         params = cfg["params"]
@@ -136,7 +167,7 @@ def _replay_inputs(plan: ExecutionPlan) -> list[dict]:
             if parent == root or edge.get("target_interface") != "in" or plan.call_graph[node]:
                 raise HTTPException(400, f"宿主输出 {node} 只允许单路音频驱动的只读末端")
             outputs += channels
-    order = [edge["node"] for edge in plan.call_graph[root]]
+    order = [edge["node"] for edge in clock_edges if edge is not fifo_tick]
     if len(inputs) != 2 or len(order) != 2 or set(order) != inputs.keys():
         raise HTTPException(400, "宿主回放需要 task_source 按顺序直驱两个独立 host_audio 输入")
     if sum(inputs.values()) > 32 or outputs > 32:
@@ -223,6 +254,18 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
     if not isinstance(op, str):
         raise HTTPException(400, "缺少调试命令")
     args = {"op": op}
+    if op == "snapshot":
+        # 请求绑定原始事件和端口；不是控制命令，不接受执行点或命令编号。
+        _keys(body, {"op", "session_id", "run_id", "snapshot_id", "seq", "node", "direction", "port"})
+        _integer(body.get("seq"), "seq", 1)
+        node, direction, port = body.get("node"), body.get("direction"), body.get("port")
+        cfg = plan.node_configs.get(node) if isinstance(node, str) and node else None
+        if (not cfg or direction not in ("input", "output") or not isinstance(port, str)
+                or not port or port not in cfg[direction + "_ports"]
+                or cfg["port_signatures"][port]["type"] != "audio"):
+            raise HTTPException(400, "快照必须指定本次调试计划中的音频端口和方向")
+        return {"op": op, "run_id": _integer(body.get("run_id"), "run_id", 1),
+                "snapshot_id": _integer(body.get("snapshot_id"), "snapshot_id", 1)}
     if op == "status":
         args.update(since=_integer(body.get("since", 0), "since"),
                     limit=_integer(body.get("limit", 64), "limit", 1, 128))
@@ -252,7 +295,7 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
         raise HTTPException(400, "不支持的调试命令")
     for key in ("run_id", "pause_id"):
         if key in body or op in _MOVES:
-            args[key] = _integer(body.get(key), key)
+            args[key] = _integer(body.get(key), key, 1 if op == "next_call" else 0)
     _keys(body, set(args) | {"session_id", "command_id", "expected_state_revision"})
     return args
 
@@ -307,7 +350,7 @@ class _Host:
         except (queue.Empty, queue.Full) as exc:
             raise HTTPException(504, "调试宿主响应超时，已中断本次会话") from exc
         try:
-            if not line.endswith("\n") or len(line) > _MAX_REPLY:
+            if not line.endswith("\n") or len(line.encode("utf-8")) > _MAX_REPLY:
                 raise ValueError
             reply = json.loads(line)
             json.dumps(reply, allow_nan=False)  # 不接受无法交给浏览器的非有限值
@@ -398,6 +441,10 @@ def _config_snapshot(cfg: dict, registry) -> dict:
     # 动态宿主额外注册的只读状态槽。仅作标签，旧 DLL 未采集时绝不填值。
     if cfg["component"] == "orpheus.builtin.delay_line":
         labels["write_pos"] = {"label": "环形缓冲写入位置", "unit": "交错样本"}
+    elif cfg["component"] == _FIFO:
+        labels["head"] = {"label": "FIFO 读游标", "unit": "帧"}
+        labels["level"] = {"label": "FIFO 水位", "unit": "帧"}
+        labels.setdefault("capacity_frames", {})["unit"] = "帧"
     return {"config": config, "config_truncated": bool(omitted), "state_info": labels}
 
 
@@ -419,6 +466,7 @@ class _Session:
             "graph_hash": str(plan.bridge_identity["graph_hash"]),
             "project_revision": rec.revision,
         }
+        self.snapshot_limit = 0
         self.confirmed = {"breakpoint": None, "watch": None}
         self.last_seen = time.monotonic()
         self.last = {}
@@ -452,6 +500,13 @@ class _Session:
                 or reply.get("sample_rate") != self.plan.sample_rate
                 or reply.get("block_size") != self.plan.block_size):
             raise HTTPException(503, "调试宿主未按所选源和处理格式在首拍前就绪")
+        limits = reply.get("inspection_limits")
+        limits = limits if isinstance(limits, dict) else {}
+        maximum = limits.get("snapshot_samples")
+        if type(maximum) is int and 0 < maximum <= _MAX_SNAPSHOT_SAMPLES:
+            self.snapshot_limit = maximum
+        self.identity["capabilities"].update(
+            next_call=limits.get("next_call") is True, snapshot=bool(self.snapshot_limit))
         if self.replay_inputs:
             replay, capture = reply.get("host_replay"), reply.get("capture")
             frames = self.identity["capture_seconds"] * self.plan.sample_rate
@@ -464,6 +519,46 @@ class _Session:
                     or capture.get("capacity_frames") != frames
                     or capture.get("frozen") is not True or capture.get("sealed") is not True):
                 raise HTTPException(503, "宿主未按本次计划封存同拍输入，已拒绝回放")
+
+    def _snapshot(self, body: dict, reply: dict) -> dict:
+        """只返回请求的历史端口，不用本次读取推进、刷新或回写调试现场。"""
+        snap = reply.get("snapshot")
+        run, number = body["run_id"], body["snapshot_id"]
+        if (reply["state"] != "PAUSED" or reply["run_id"] != run
+                or reply["pause_id"] != self.last["pause_id"] or not isinstance(snap, dict)
+                or type(snap.get("run_id")) is not int or snap["run_id"] != run
+                or type(snap.get("snapshot_id")) is not int or snap["snapshot_id"] != number):
+            raise HTTPException(409, "调试宿主未确认请求的快照或运行代次")
+        data = {"status": snap.get("status"), "run_id": run, "snapshot_id": number}
+        result = {"ok": True, "session_id": self.identity["session_id"], "run_id": run, "snapshot": data}
+        if data["status"] == "expired":
+            return result
+
+        identity = {key: body[key] for key in ("seq", "node", "direction", "port")}
+        identity["kind"] = "ENTER" if body["direction"] == "input" else "PUBLISH"
+        if (data["status"] != "ok" or type(snap.get("seq")) is not int
+                or any(snap.get(k) != v for k, v in identity.items())):
+            raise HTTPException(409, "快照与请求的事件、端口或方向不符")
+
+        sig = self.plan.node_configs[body["node"]]["port_signatures"][body["port"]]
+        channels, frames = snap.get("channels"), snap.get("valid_frames")
+        fmt, samples = snap.get("format"), snap.get("samples")
+        if (type(channels) is not int or channels != sig["channels"] or channels <= 0
+                or type(snap.get("stride")) is not int or snap["stride"] != channels
+                or type(frames) is not int or not 0 <= frames <= sig["frames"]
+                or fmt not in ("f32", "i32") or fmt != sig["sample_format"]
+                or not isinstance(samples, list) or not len(samples) == channels * frames <= self.snapshot_limit
+                or type(snap.get("non_finite")) is not int or snap["non_finite"] != samples.count(None)):
+            raise HTTPException(502, "调试宿主返回的快照形状或长度无效")
+        for x in samples:
+            if x is None and fmt == "f32":
+                continue
+            if (type(x) not in (int, float) or not -_F32_MAX <= x <= _F32_MAX
+                    or (fmt == "i32" and (type(x) is not int or not -(1 << 31) <= x < (1 << 31)))):
+                raise HTTPException(502, "调试宿主返回的快照样本无效")
+        data.update(identity, channels=channels, valid_frames=frames, stride=channels, format=fmt,
+                    samples=samples, non_finite=snap["non_finite"])
+        return result
 
     def execute(self, body: dict) -> dict:
         args = _wire_command(body, self.plan)
@@ -493,6 +588,13 @@ class _Session:
             if op in ("status", "stop"):
                 return {**self.last, **self.identity, "state_revision": self.revision}
             raise HTTPException(409, "调试已停止，请重新打开")
+        if op in ("snapshot", "next_call"):
+            if not self.identity["capabilities"].get(op):
+                raise HTTPException(409, "当前调试宿主不支持该操作，请更新后重开调试")
+            if self.last.get("state") != "PAUSED":
+                raise HTTPException(409, "请先暂停调试")
+            if op == "next_call" and self.last.get("current", {}).get("kind") == "TICK_END":
+                raise HTTPException(409, "本拍已结束，请使用下一拍")
         if command is not None:
             self.high_water = command
         try:
@@ -507,6 +609,9 @@ class _Session:
                 self.last = {**reply, "reason": reply.get("reason") or "宿主已停止"}
                 self.finish(acknowledged=True)
             raise HTTPException(409, str(reply.get("error") or "调试宿主拒绝命令")[:512])
+        if op == "snapshot":
+            return self._snapshot(body, reply)
+        reply.pop("snapshot", None)
         if op == "history" and "capture_run_id" in args:
             # 旧宿主可能无声忽略额外参数；不能把当前段波形错标为上一段。
             history = reply.get("history")

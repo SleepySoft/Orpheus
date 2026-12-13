@@ -66,8 +66,9 @@ struct Config {
             const std::string prefix = "orpheus.builtin.";
             const bool host_audio = host_replay && n.component == prefix + "host_audio";
             const bool clock = host_replay && n.component == prefix + "task_source";
+            const bool fifo = host_replay && n.component == prefix + "audio_reblock_fifo";
             require(n.component.compare(0, prefix.size(), prefix) == 0 && n.library_path.empty() &&
-                    (host_audio || (n.host_ports.empty() && (clock || allowed.count(n.component.substr(prefix.size()))))),
+                    (host_audio || (n.host_ports.empty() && (clock || fifo || allowed.count(n.component.substr(prefix.size()))))),
                     "unsupported debug component or external binding");
             if (host_replay) {
                 require(n.component != prefix + "device_in" && n.component != prefix + "device_out",
@@ -382,6 +383,14 @@ public:
             }
         } else if (op == "pause") {
             require(r.started && r.debug.command("Pause"), "not running");
+        } else if (op == "snapshot") {
+            const uint64_t id = number(q, "snapshot_id");
+            require(number(q, "run_id") == generation_ && id, "快照不属于本次调试");
+            json detail = json::parse(r.debug.snapshot_json(id));
+            detail["run_id"] = generation_;
+            json reply = snapshot(0, 0);
+            reply["snapshot"] = std::move(detail);
+            return reply;
         } else if (op == "history") {
             const auto start = number(q, "start_frame");
             const auto count = number(q, "count");
@@ -417,7 +426,7 @@ public:
                 } catch (...) { stopped = true; throw; }
             } else {
                 static const std::map<std::string, std::string> actions = {
-                    {"step_into", "StepInto"}, {"step_over", "StepOver"}, {"step_out", "StepOut"},
+                    {"next_call", "NextCall"}, {"step_into", "StepInto"}, {"step_over", "StepOver"}, {"step_out", "StepOut"},
                     {"step_delivery", "StepDelivery"}, {"step_tick", "StepTick"}, {"continue", "Continue"}
                 };
                 const auto it = actions.find(op);

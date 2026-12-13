@@ -15,7 +15,8 @@ struct NodeConfig;
 
 // 仅在控制线程物化这些自有副本；事件里不含图或组件的地址。
 struct DebugPort {
-    std::string port, source, status, format;
+    std::string port, source, status, format, snapshot_status;
+    uint64_t snapshot_id = 0;
     uint32_t channels = 0, valid_frames = 0, non_finite = 0;
     bool truncated = false, timed = false;
     std::vector<double> samples;
@@ -32,7 +33,7 @@ struct DebugInspection {
 struct DebugEvent {
     uint64_t seq = 0, tick = 0, call_id = 0, parent_call_id = 0;
     uint64_t emit_id = 0, parent_emit_id = 0, frame_index = 0, epoch = 0;
-    uint64_t watch_generation = 0;
+    uint64_t watch_generation = 0, parent_publish_seq = 0, parent_snapshot_id = 0;
     std::string node, kind, port, format;
     uint32_t frames = 0, channels = 0, valid_frames = 0, trigger_input = UINT32_MAX;
     uint32_t depth = 0, timeline_flags = 0, non_finite = 0, fault_generation = 0;
@@ -69,6 +70,9 @@ public:
     bool command(const std::string& action, uint64_t expected_pause_id = 0);
     DebugStatus status(uint64_t since = 0, size_t limit = 64) const;
     std::string status_json(uint64_t since = 0, size_t limit = 64) const;
+
+    // 进程内短历史：只在暂停时读整份不可变拷贝；不用图内指针，也不推进图。
+    std::string snapshot_json(uint64_t id) const;
 
     // 仅图线程在拍间调用，不消费输入；返回 false 表示已请求退出。
     bool hold_input(const std::string& reason);

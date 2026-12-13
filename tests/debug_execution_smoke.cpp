@@ -1,5 +1,6 @@
 #include "orpheus_runtime/debug_execution.h"
 #include "orpheus_runtime/runtime.h"
+#include "json.hpp"
 
 #include <chrono>
 #include <cstdio>
@@ -229,11 +230,208 @@ static int inspection_budget(const char* dir) {
     return 0;
 }
 
+// 有头空块不是触发事件；超过快照容量时仍保留原预览，不能把半块标成整块。
+static int snapshot_shape(const char* dir, uint32_t frames, const char* expected) {
+    auto p = fixture();
+    p.node_configs.at("signal_gen").frames = frames;
+    if (frames) for (auto& entry : p.buffers) entry.second.frame_count = frames;
+    Runtime rt;
+    DebugExecution d;
+    CHECK(!rt.load_plan(p, dir) && rt.set_inspector(&d));
+    CHECK(d.set_breakpoint("signal_gen", "PUBLISH"));
+    int rc = 0;
+    std::thread worker([&] { rc = rt.process_block(frames); });
+    Join guard{d, worker};
+    const auto s = paused(d);
+    CHECK(s.paused && s.current.inspection.outputs.size() == 1);
+    const auto& view = s.current.inspection.outputs.front();
+    CHECK(view.snapshot_status == expected && view.valid_frames == frames);
+    CHECK(view.source == "delivery" && view.channels == 1 && view.status == "captured");
+    CHECK(view.samples.size() == (frames ? 128 : 0));
+    if (frames == 32768) {
+        CHECK(view.snapshot_id);
+        auto saved = nlohmann::json::parse(d.snapshot_json(view.snapshot_id));
+        CHECK(saved.at("samples").size() == frames && saved.at("non_finite") == 0);
+    } else CHECK(!view.snapshot_id);
+    d.drain();
+    worker.join();
+    CHECK(!rc);
+    return 0;
+}
+
+// 故意将两个连接指向同一块：增益原地改写后，另一消费者实收的数据与源发布时不同。
+// 即使嵌套分支填满短历史，活跃的父发布也必须可查，不能错把最近一次发布当成来源。
+static int alias_and_fanout(const char* dir, size_t repeats) {
+    auto p = fixture();
+    p.connections[1].buffer = p.connections[0].buffer;
+    p.nodes.push_back("peer");
+    p.execution_order.push_back("peer");
+    p.tasks[0].nodes.push_back("peer");
+    p.tasks[0].execution_order.push_back("peer");
+    p.modules[0].leaves.push_back({"peer", 0});
+    p.node_configs["peer"] = p.node_configs.at("null_sink");
+    p.node_configs["peer"].id = "peer";
+    p.connections.push_back({"signal_gen:out", "peer:in", "linear_gain"});
+    auto& branches = p.call_graph["signal_gen"];
+    const auto first = branches.front();
+    branches.assign(repeats, first);
+    auto peer = first;
+    peer.node = "peer";
+    branches.push_back(peer);
+
+    Runtime rt;
+    DebugExecution d;
+    CHECK(!rt.load_plan(p, dir) && rt.set_inspector(&d));
+    CHECK(d.set_breakpoint("linear_gain", "ENTER"));
+    int rc = -1;
+    std::thread worker([&] { rc = rt.process_block(32); });
+    Join guard{d, worker};
+    auto s = paused(d);
+    CHECK(s.paused && s.current.node == "linear_gain");
+    const auto id = s.current.parent_snapshot_id;
+    const auto delivered = s.current.inspection.inputs.at(0).snapshot_id;
+    CHECK(id && delivered && id != delivered);
+    const auto original = nlohmann::json::parse(d.snapshot_json(id));
+    CHECK(original.at("status") == "ok" && original.at("node") == "signal_gen");
+    CHECK(original.at("seq") == s.current.parent_publish_seq);
+    const double first_sample = original.at("samples").at(1).get<double>();
+    CHECK(first_sample > 0);
+    CHECK(d.set_breakpoint("peer", "ENTER"));
+    if (repeats == 1) {
+        CHECK(d.command("NextCall", s.pause_id));
+        s = paused(d);
+        CHECK(s.current.node == "null_sink" && s.current.kind == "ENTER");
+        CHECK(s.reason == "NextCall" && s.current.parent_snapshot_id != id);
+        CHECK(d.set_breakpoint("", ""));
+        CHECK(d.command("NextCall", s.pause_id));
+    } else {
+        CHECK(d.command("Continue", s.pause_id));
+    }
+    s = paused(d);
+    CHECK(s.current.node == "peer" && s.current.kind == "ENTER");
+    CHECK(s.current.parent_snapshot_id == id && s.current.parent_publish_seq == original.at("seq"));
+    CHECK(nlohmann::json::parse(d.snapshot_json(id)) == original);
+    const auto old_in = nlohmann::json::parse(d.snapshot_json(delivered));
+    if (repeats == 1) {
+        CHECK(old_in.at("samples") == original.at("samples"));
+        CHECK(s.current.samples.at(1) == 2 * first_sample);
+        const auto received = nlohmann::json::parse(d.snapshot_json(s.current.inspection.inputs.at(0).snapshot_id));
+        CHECK(received.at("samples").at(1) == 2 * first_sample);
+    } else {
+        CHECK(old_in.at("status") == "expired" && !old_in.contains("samples"));
+    }
+    CHECK(d.command("NextCall", s.pause_id));
+    s = paused(d);
+    CHECK(s.current.kind == "TICK_END" && !d.command("NextCall"));
+    d.drain();
+    worker.join();
+    CHECK(rc == 0);
+    return 0;
+}
+
+// 直接构造原生测试计划。独立的 24→32 调用边界不放宽仅支持 32→32 的宿主回放准入。
+static int fifo_state(const char* dir, bool early) {
+    auto p = fixture();
+    p.flow_mode = "task_sequence";
+    p.schedule_tick = p.block_size = 24;
+    p.node_configs["signal_gen"].frames = p.node_configs["signal_gen"].block_size = 24;
+    p.buffers.at("linear_gain").frame_count = 24;
+    auto& fifo = p.node_configs.at("linear_gain");
+    fifo.component = "orpheus.builtin.audio_reblock_fifo";
+    fifo.params = {{"channels", "1"}, {"input_frames", "24"}, {"output_frames", "32"},
+                   {"capacity_frames", "64"}};
+    fifo.input_ports = {"in", "tick"};
+    fifo.input_is_audio = {true, false};
+    fifo.input_is_audio_payload = {true, false};
+    auto& clock = p.node_configs["read_clock"];
+    clock.id = "read_clock";
+    clock.component = "orpheus.builtin.task_source";
+    clock.task = "main";
+    clock.frames = clock.block_size = 24;
+    clock.sample_rate = 48000;
+    clock.params["frequency_hz"] = "2000";
+    clock.output_ports = clock.trigger_output_ports = {"out"};
+    clock.output_drive_ports["out"] = 1;
+    clock.period = early ? 1 : 2;
+    clock.phase = early ? 0 : 1;
+    p.nodes.push_back(clock.id);
+    p.execution_order.push_back(clock.id);
+    p.entry_nodes.push_back(clock.id);
+    p.modules.front().leaves.push_back({clock.id, 0});
+    auto& task = p.tasks.front();
+    task.nodes = p.nodes; task.entry_nodes = p.entry_nodes;
+    task.execution_order = p.execution_order;
+    task.block_size = task.schedule_tick = 24;
+    task.periods[clock.id] = clock.period;
+    task.phases[clock.id] = clock.phase;
+    CallConfig tick;
+    tick.node = fifo.id;
+    tick.output_port = tick.input_port = 1;
+    p.call_graph[clock.id] = {tick};
+    Runtime rt;
+    DebugExecution d;
+    CHECK(!rt.load_plan(p, dir) && rt.set_inspector(&d));
+    OrpheusValue v{};
+    v.type = ORPHEUS_VALUE_INT;
+    v.value.i32 = 55;
+    CHECK(rt.set_parameter(fifo.id, "head", v) != ORPHEUS_OK);
+    CHECK(rt.set_parameter(fifo.id, "level", v) != ORPHEUS_OK);
+    CHECK(d.set_breakpoint(fifo.id, "ENTER"));
+    int rc = 0;
+    std::thread worker([&] {
+        for (int i = 0; i < (early ? 1 : 2); ++i)
+            if ((rc = rt.process_task("main", 24)) != ORPHEUS_OK) break;
+    });
+    Join guard{d, worker};
+    auto s = paused(d);
+    CHECK(s.current.node == fifo.id && s.current.port == "in");
+    CHECK(s.current.inspection.state.at("level") == 0);
+    CHECK(s.current.inspection.settings.at("capacity_frames") == 64);
+    CHECK(d.set_breakpoint(fifo.id, "ENTER", "tick"));
+    CHECK(d.command("Continue", s.pause_id));
+    s = paused(d);
+    CHECK(s.current.node == fifo.id && s.current.port == "tick");
+    CHECK(s.current.inspection.driver_kind == "trigger");
+    CHECK(s.current.inspection.inputs.at(0).snapshot_status == "no_payload");
+    CHECK(!s.current.inspection.inputs.at(1).snapshot_id);
+    CHECK(s.current.inspection.state.at("level") == (early ? 24 : 48));
+    CHECK(d.set_breakpoint("", ""));
+    CHECK(d.command("NextCall", s.pause_id));
+    s = paused(d);
+    if (early) {
+        CHECK(s.reason == "FAULT" && s.current.node == fifo.id && s.current.kind == "RETURN");
+        CHECK(s.current.rc == ORPHEUS_ERR_PROCESSING && !s.current.inspection.published_count);
+        CHECK(s.current.inspection.state.at("level") == 24 && s.current.inspection.state.at("head") == 0);
+    } else {
+        CHECK(s.current.node == "null_sink" && s.current.kind == "ENTER");
+        CHECK(s.current.samples.size() == 32 && s.current.frame_index == 0);
+        bool emitted = false;
+        for (const auto& e : d.status().events) {
+            if (e.node != fifo.id || e.kind != "PUBLISH") continue;
+            CHECK(e.inspection.state.at("level") == 16 && e.inspection.state.at("head") == 32);
+            CHECK(e.seq == s.current.parent_publish_seq && e.samples == s.current.samples);
+            emitted = true;
+        }
+        CHECK(emitted);
+    }
+    d.drain();
+    worker.join();
+    CHECK(rc == (early ? ORPHEUS_ERR_PROCESSING : ORPHEUS_OK));
+    return 0;
+}
+
 int main(int argc, char** argv) {
     CHECK(argc == 2);
     CHECK(!exercise(argv[1], false));
     CHECK(!exercise(argv[1], true));
     CHECK(!inspection_budget(argv[1]));
+    CHECK(!snapshot_shape(argv[1], 0, "empty"));
+    CHECK(!snapshot_shape(argv[1], 32768, "saved"));
+    CHECK(!snapshot_shape(argv[1], 32769, "budget"));
+    CHECK(!alias_and_fanout(argv[1], 1));
+    CHECK(!alias_and_fanout(argv[1], 25));
+    CHECK(!fifo_state(argv[1], true));
+    CHECK(!fifo_state(argv[1], false));
 
     // 首个入口缺少强制交付时不得进入算法，也不能污染并列根的调用栈。
     auto plan = fixture();
@@ -243,7 +441,19 @@ int main(int argc, char** argv) {
     DebugExecution d;
     CHECK(!bad.load_plan(plan, argv[1]));
     CHECK(bad.set_inspector(&d));
-    CHECK(bad.process_block(32) != 0);
+    {
+        CHECK(d.set_breakpoint("", "TICK_BEGIN"));
+        int rc = 0;
+        std::thread worker([&] { rc = bad.process_block(32); });
+        Join guard{d, worker};
+        auto s = paused(d);
+        CHECK(s.paused && d.command("NextCall", s.pause_id));
+        s = paused(d);
+        CHECK(s.reason == "ENTRY_REJECTED" && s.current.node == "linear_gain");
+        CHECK(d.set_breakpoint("", "") && d.command("Continue", s.pause_id));
+        worker.join();
+        CHECK(rc != 0);
+    }
     auto s = d.status();
     CHECK(s.events.size() >= 4 && s.events[1].kind == "ENTRY_REJECTED");
     CHECK(s.events[1].rc == ORPHEUS_ERR_INVALID_ARG);

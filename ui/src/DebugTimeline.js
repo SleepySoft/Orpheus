@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { channelSamples, eventNames, historyChannel, inspectCall, inspectPorts, sampleText } from './audioDebugModel';
+import { channelSamples, eventNames, historyChannel, inspectCall, inspectPorts, parentPublication, sampleText } from './audioDebugModel';
+import { BlockPayload, BufferState } from './DebugBlock';
 
 const statusMessages = {
   not_watched: '当时未观察此口。选择整个实例或观察全部，从下一拍开始记录。',
@@ -25,13 +26,22 @@ function Samples({ record, title, inputs }) {
   const cursor = Math.min(index, samples.length - 1);
   const finite = samples.filter(Number.isFinite);
   const peak = finite.reduce((v, n) => Math.max(v, Math.abs(n)), 0);
-  const x = (i) => 4 + i / Math.max(samples.length - 1, 1) * 592;
-  const y = (v) => 40 - 35 * v / (peak || 1);
+  const width = Math.max(samples.length, record.valid_frames || 0);
+  const x = (i) => 4 + i / Math.max(width - 1, 1) * 592;
+  const audio = record.format === 'f32';
+  const scale = audio ? Math.max(1, peak) : peak || 1;
+  const y = (v) => 40 - 35 * v / scale;
   const start = record.start_frame ?? record.frame_index;
   const short = record.truncated || record.valid_frames > samples.length || available < channels;
+  const scalar = ['control', 'scalar'].includes(record.dataType);
+  if (scalar || record.dataType === 'bulk' || record.dataType === 'trigger') {
+    return <p className="dbg-data">{scalar ? '标量' : record.dataType === 'trigger' ? '触发' : '数据向量'}：
+      <code>{record.samples.map(sampleText).join('，')}</code>{short && '（仅前缀）'}</p>;
+  }
   return <div className="dbg-scope">
     <div className="dbg-flex">
       <strong>{title}</strong>
+      {record.full && <b className="dbg-full">整块</b>}
       <select aria-label={title + '声道'} value={ch} onChange={(e) => setChannel(+e.target.value)}>
         {Array.from({ length: available }, (_, i) =>
           <option key={i} value={i}>{historyChannel(inputs, i)}</option>)}
@@ -42,7 +52,7 @@ function Samples({ record, title, inputs }) {
       {record.non_finite > 0 && <span className="dbg-warning">非有限 {record.non_finite}</span>}
     </div>
     <svg role="img" aria-label={title + '波形'} viewBox="0 0 600 80" preserveAspectRatio="none">
-      <title>横轴为本声道保留帧，纵轴自适应 ±{sampleText(peak || 1)}。断线表示非有限值。</title>
+      <title>横轴为本声道保留帧，纵轴 ±{sampleText(scale)}。断线表示非有限值。</title>
       <path stroke="#36556c" d="M0 40H600" />
       <path fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"
         d={samples.map((v, i) => Number.isFinite(v)
@@ -55,15 +65,16 @@ function Samples({ record, title, inputs }) {
       <output title={'块内 +' + cursor + ' · ' + (samples[cursor] ?? '非有限')}>
         帧 {start == null ? '+' + cursor : start + cursor} · {sampleText(samples[cursor])}
       </output>
-      <small>±{sampleText(peak || 1)}</small>
+      <small className={audio && scale > 1 ? 'dbg-warning' : ''}>{audio ? (scale > 1 ? '已扩至 ' : '') : '独立缩放 '}±{sampleText(scale)}</small>
     </div>
   </div>;
 }
 
-function PortGroup({ event, output = false }) {
+function PortGroup({ event, node, reader, output = false }) {
   const ports = inspectPorts(event, output ? 'outputs' : 'inputs');
   const [choice, setChoice] = useState(null);
-  const sampled = ports.filter((p) => p.status === 'captured');
+  const empty = (p) => p.snapshot_status === 'empty' || (p.valid_frames === 0 && p.status === 'captured' && p.channels > 0);
+  const sampled = ports.filter((p) => !empty(p) && (p.status === 'captured' || (reader && p.snapshot_status === 'saved')));
   const current = sampled.find((p) => p.port === choice) || sampled[0];
   return <>
     {!ports.length && <p className="dbg-muted">{output ? '已发布，未记录输出负载。'
@@ -71,9 +82,11 @@ function PortGroup({ event, output = false }) {
     {ports.map((p, i) => <div key={i} className="dbg-port">
       <b>{p.port || '无端口名'}</b>
       {sourceNames[p.source] && <span>{sourceNames[p.source]}</span>}
-      {p.status === 'captured' ? <span>{p.format || '—'} · {p.channels} 路 × {p.valid_frames ?? '—'} 帧
+      {empty(p) ? <span>本次交付 0 个有效帧</span>
+        : p.status === 'captured' || (reader && p.snapshot_status === 'saved') ? <span>{p.format || '—'} · {p.channels} 路 × {p.valid_frames ?? '—'} 帧
         {p.frame_index != null && ' · 起点 ' + p.frame_index}
-        {p.truncated && <strong className="dbg-warning"> · 已截断</strong>}</span>
+        {p.status === 'not_watched' && <span> · 预览未观察</span>}
+        {p.truncated && !reader && <strong className="dbg-warning"> · 预览已截断</strong>}</span>
         : <span className="dbg-muted">{statusMessages[p.status] || '未记录此口的样本。'}</span>}
     </div>)}
     {ports.some((p) => p.source === 'bound') && <small>绑定槽只表示入口时可见，不能据此认定本拍有新数据或算法读过它。</small>}
@@ -81,17 +94,20 @@ function PortGroup({ event, output = false }) {
       value={current.port} onChange={(e) => setChoice(e.target.value)}>
       {sampled.map((p) => <option key={p.port}>{p.port}</option>)}
     </select></label>}
-    {current && <Samples key={current.port} record={current} title={output ? '事件样本' : '输入样本'} />}
+    {current && <BlockPayload key={current.port} event={event} output={output} port={current} reader={reader}
+      type={node?.signatures?.[current.port]?.type}>
+      {(record) => <Samples record={record} title={output ? '事件样本' : '输入样本'} />}
+    </BlockPayload>}
     {event.inspection?.truncated && !ports.some((p) => p.truncated) && <small className="dbg-warning">事件快照不完整。</small>}
   </>;
 }
 
-function Output({ item, call }) {
+function Output({ item, call, node, reader, concise }) {
   const { outputs, published, missing } = call;
   const [seq, setSeq] = useState(null);
   const event = outputs.find((p) => p.seq === seq) || outputs[outputs.length - 1];
   const message = item.kind === 'ENTRY_REJECTED' ? '入口被拒绝，未进入处理。'
-    : item.kind === 'ENTER' ? '刚进入组件，尚未发布。用“下一交付”查看本拍的下一次发布，可能来自其他组件。'
+    : item.kind === 'ENTER' ? (concise ? '刚进入，尚未发布。' : '刚进入组件，尚未发布。用“下一交付”查看本拍的下一次发布，可能来自其他组件。')
       : missing ? '发布记录已缺失，无法查看样本。'
         : published === 0 ? (item.kind === 'RETURN' ? '本次调用已返回，没有发布。' : '截至此处尚未发布。')
           : '没有可核对的发布记录，不能推断为零输出。';
@@ -103,7 +119,7 @@ function Output({ item, call }) {
         {outputs.map((out) => <option key={out.seq} value={out.seq}>#{out.emit_id} · {out.port || '未命名'}</option>)}
       </select></label>}
     </div>
-    {event ? <PortGroup key={event.seq} event={event} output /> : <p className="dbg-muted">{message}</p>}
+    {event ? <PortGroup key={event.seq} event={event} output node={node} reader={reader} /> : <p className="dbg-muted">{message}</p>}
     {missing && <p className="dbg-warning">此调用已发布 {published} 次，当前只保留 {outputs.length} 次。</p>}
   </section>;
 }
@@ -142,22 +158,25 @@ function State({ item, entry, node }) {
   return <section className="dbg-evidence dbg-state" aria-label="内部状态">
     <div className="dbg-flex"><h4>内部状态</h4><small>{now.length && before && Object.keys(before).length
       ? '入口 → 所选事件' : '所选事件'} · 已公开的状态与探针</small></div>
+    <BufferState node={node} item={item} entry={entry} />
     {now.length ? <Readings rows={now} before={before} info={node?.state_info} /> : <p className="dbg-muted">{hint}</p>}
-    {data?.truncated && <small className="dbg-warning">快照受限，仅显示已记录项。</small>}
+    {data?.state_reason === 'budget' && <small className="dbg-warning">状态记录超过预算。</small>}
     {!!legacy?.length && <><b>旧版注册槽读值（类型未区分）</b><Readings rows={legacy} /></>}
-    {!!settings.length && <><b>设置槽读回</b> <small>不是算法内部实际生效值的证明</small>
-      <Readings rows={settings} info={node?.state_info} /></>}
+    {!!settings.length && <details><summary>设置槽读回 · {settings.length} 项（可能尚未生效）</summary>
+      <Readings rows={settings} info={node?.state_info} /></details>}
     <details><summary>编译配置 · {config.length} 项{node?.config_truncated && '，部分省略'}（含默认值，不是运行状态）</summary>
       {config.length ? <Readings rows={config} /> : <p>未提供可显示的配置项。</p>}
     </details>
   </section>;
 }
 
-function CallSnapshot({ item, trace, node }) {
+function CallSnapshot({ item, trace, node, reader, concise, onSelect }) {
   const call = inspectCall(trace, item);
   const { entry } = call;
   const driver = entry?.inspection?.driver || item.inspection?.driver;
   const port = driver?.port || entry?.port || node?.inputs?.[item.trigger_input];
+  const parent = parentPublication(trace, entry || item);
+  const activeState = concise && Object.keys(item.inspection?.state || {}).length > 0;
   return <>
     <div className="dbg-flex dbg-stamp">
       <span>拍 {item.tick} · 帧 {item.frame_index}</span>
@@ -167,15 +186,20 @@ function CallSnapshot({ item, trace, node }) {
         {item.kind === 'RESUME' ? '续调' : '调用'}返回码 {item.rc}
       </strong>}
     </div>
+    {activeState && <State item={item} entry={entry} node={node} />}
     <section className="dbg-evidence dbg-input" aria-label="调用输入">
       <div className="dbg-flex"><h4>调用输入</h4>
         <span>{driverNames[driver?.kind] || '入口'}{port && ' · ' + port}{entry && ' · 事件 #' + entry.seq}</span>
       </div>
-      {entry ? <PortGroup event={entry} /> : <p className="dbg-muted">{item.kind === 'ENTRY_REJECTED'
+      {concise && parent && <button className="dbg-parent" onClick={() => onSelect(parent)}>
+        看上游 · {parent.node}{parent.port && ':' + parent.port}　#{parent.seq}
+      </button>}
+      {concise && !parent && !!item.parent_emit_id && <small>未保留可核对的父发布。</small>}
+      {entry ? <PortGroup event={entry} node={node} reader={reader} /> : <p className="dbg-muted">{item.kind === 'ENTRY_REJECTED'
         ? '组件未执行。' : '本次入口不在保留记录中，不沿用其他调用的输入。'}</p>}
     </section>
-    <Output item={item} call={call} />
-    <State item={item} entry={entry} node={node} />
+    <Output item={item} call={call} node={node} reader={reader} concise={concise} />
+    {!activeState && <State item={item} entry={entry} node={node} />}
     <details><summary>调用关系与时间轴</summary>
       <div className="dbg-metrics">
         <span>轮次 {item.epoch} · 帧标志 {item.timeline_flags}</span>
@@ -186,7 +210,7 @@ function CallSnapshot({ item, trace, node }) {
         <span>故障代次 {item.fault_generation ?? '—'}</span>
         {['RETURN', 'ENTRY_REJECTED'].includes(item.kind) && <span>原始返回码 {item.raw_rc}</span>}
       </div>
-      <small>帧号按各接口的时间轴。波形纵轴独立缩放，比较幅度请看数值。发布是交给下游，不代表已从扬声器播放。</small>
+      <small>帧号按各接口的时间轴。浮点音频默认 ±1，超过时单独标记扩展；其他刻度分别标注。发布是交给下游，不代表已从扬声器播放。</small>
     </details>
   </>;
 }
@@ -229,9 +253,9 @@ export function Capture({ s, disabled, send }) {
   </section>;
 }
 
-export default function DebugTimeline({ s, selected, onSelect, stale, children }) {
+export default function DebugTimeline({ s, selected, onSelect, stale, children, concise, reader, emptyPick }) {
   const trace = s.events;
-  const item = selected?.event || (s.current?.kind ? s.current : trace[trace.length - 1]);
+  const item = emptyPick ? null : selected?.event || (s.current?.kind ? s.current : trace[trace.length - 1]);
   const current = trace.findIndex((e) => e.seq === item?.seq);
   const node = s.nodes?.find((n) => n.id === item?.node);
   const snapshot = useRef(null);
@@ -241,43 +265,50 @@ export default function DebugTimeline({ s, selected, onSelect, stale, children }
   // 用户主动换事件或真实停点变化时才回到本次证据；轮询、拖动、查看配置均不抢滚动。
   useLayoutEffect(() => {
     const body = snapshot.current?.closest('.dbg-body');
-    if (body && focusId) {
+    if (body && focusId && !concise) {
       const toolbar = body.querySelector('.dbg-control');
       const offset = getComputedStyle(toolbar).position === 'sticky' ? toolbar.offsetHeight + 5 : 0;
       body.scrollTop += snapshot.current.getBoundingClientRect().top - body.getBoundingClientRect().top - offset;
     }
-  }, [focusId]);
+    if (body && focusId && concise) body.scrollTop = 0;
+  }, [focusId, concise]);
   const name = item?.kind === 'ENTRY_REJECTED' ? '入口被拒绝' : eventNames[item?.kind] || item?.kind;
+  const list = <section className="dbg-card" aria-label="调用与交付记录">
+    <div className="dbg-flex"><h3>事件记录</h3><small>最近 {trace.length} 条 · 记录丢弃 {s.dropped ?? '—'}</small></div>
+    <p className="dbg-muted">新 → 旧。只看记录，不重执行。未记录不等于未交付。</p>
+    <div className="dbg-events">
+      {!trace.length && <p>暂无事件</p>}
+      {trace.slice().reverse().map((e) => <button key={e.seq} className="dbg-event"
+        aria-pressed={item?.seq === e.seq} onClick={() => onSelect(e)}>
+        <span>#{e.seq}</span><span>{eventNames[e.kind] || e.kind}</span>
+        <b title={e.node}>{e.node || '任务'}{e.port ? ':' + e.port : ''}</b>
+        <span>{e.frame_index ?? '—'}</span>
+      </button>)}
+    </div>
+  </section>;
   return <div className={'dbg-columns' + (focus ? ' dbg-focused' : '')}>
-    <section className="dbg-card dbg-snapshot" aria-label="调试快照" ref={snapshot}>
+    <section className="dbg-card dbg-snapshot" aria-label="调试快照" ref={snapshot}
+      hidden={concise && !selected && !emptyPick && !paused}>
       <div className="dbg-flex">
-        <h3>{selected ? '历史查看' : stale ? '上次记录 · 状态待确认' : paused ? '执行停点' : '最近事件'}</h3>
+        <h3>{emptyPick ? '图上选择' : selected ? '历史查看' : stale ? '上次记录 · 状态待确认' : paused ? '执行停点' : '最近事件'}</h3>
         <button disabled={current <= 0} onClick={() => onSelect(trace[current - 1])}>上一事件</button>
         <button disabled={current < 0 || current >= trace.length - 1} onClick={() => onSelect(trace[current + 1])}>下一事件</button>
-        <button disabled={!selected} onClick={() => onSelect(null)}>回到执行点</button>
+        {!concise && <button disabled={!selected} onClick={() => onSelect(null)}>回到执行点</button>}
       </div>
-      {!item ? <p className="dbg-muted">设置输出端口的发布断点，启动后可对照本次输入、输出和内部状态。</p> : <>
+      {emptyPick && <p className="dbg-muted">{emptyPick}</p>}
+      {!item && !emptyPick && <p className="dbg-muted">设置输出端口的发布断点，启动后可对照本次输入、输出和内部状态。</p>}
+      {item && <>
         <p className={selected ? 'dbg-trace-history' : 'dbg-trace-stop'}><strong>
           {name} · #{item.seq} {item.kind}　{item.node || '任务'}{item.port && ':' + item.port}
         </strong></p>
-        {item.node ? <CallSnapshot key={s.run_id + ':' + item.seq} item={item} trace={selected?.trace || trace} node={node} /> :
-          <p className="dbg-muted">拍 {item.tick} · 帧 {item.frame_index}。这里是任务边界，不是组件输出。
-            {item.kind === 'TICK_BEGIN' ? '可点“进入”查看第一个调用。' : '在下方事件记录中选择“发布”查看数据。'}</p>}
+        {item.node ? <CallSnapshot key={s.run_id + ':' + item.seq} item={item} trace={selected?.trace || trace}
+          node={node} reader={reader} concise={concise} onSelect={onSelect} /> :
+          <p className="dbg-muted">拍 {item.tick} · 帧 {item.frame_index}。这是任务边界，不是组件输出。
+            {item.kind === 'TICK_BEGIN' ? (concise ? '点“到下一节点”看第一个实际调用。' : '可点“进入”查看第一个调用。')
+              : '点击刚执行过的节点或边，回看本拍数据。'}</p>}
       </>}
     </section>
     {children}
-    <section className="dbg-card" aria-label="调用与交付记录">
-      <div className="dbg-flex"><h3>事件记录</h3><small>最近 {trace.length} 条 · 记录丢弃 {s.dropped ?? '—'}</small></div>
-      <p className="dbg-muted">新 → 旧。点击只查看快照，不重执行。未记录不等于未交付。</p>
-      <div className="dbg-events">
-        {!trace.length && <p>暂无事件</p>}
-        {trace.slice().reverse().map((e) => <button key={e.seq} className="dbg-event"
-          aria-pressed={item?.seq === e.seq} onClick={() => onSelect(e)}>
-          <span>#{e.seq}</span><span>{eventNames[e.kind] || e.kind}</span>
-          <b title={e.node}>{e.node || '任务'}{e.port ? ':' + e.port : ''}</b>
-          <span>{e.frame_index ?? '—'}</span>
-        </button>)}
-      </div>
-    </section>
+    {concise ? <details className="dbg-card"><summary>调用顺序 · {trace.length} 条</summary>{list}</details> : list}
   </div>;
 }

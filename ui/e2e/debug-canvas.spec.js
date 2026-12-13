@@ -59,6 +59,7 @@ test('在原画布上设断点、跟随交付和查看历史，跨层定位不�
     await panel.getByLabel('输入来源').selectOption('host_replay');
     await button('建立宿主调试会话').click();
     await expect(panel).toContainText('已核对保存版本', { timeout: 180000 });
+    await button('高级调试').click();
   };
   const close = async () => {
     await button('停止调试').click();

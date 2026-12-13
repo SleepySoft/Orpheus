@@ -48,12 +48,33 @@ void HostReplay::configure(const Plan& plan, Format& f) {
     task = t.id;
     const auto& clock = plan.node_configs.at(root);
     const auto& triggers = plan.call_graph.at(root);
+    // 允许且仅允许一个同拍 FIFO；它先接单路音频写入，最后由根的纯触发读出。
+    std::string fifo;
+    for (const auto& item : plan.node_configs) {
+        const auto& n = item.second;
+        if (n.component != "orpheus.builtin.audio_reblock_fifo") continue;
+        check(fifo.empty() && !item.first.empty() && n.params.at("channels") == "1" &&
+              n.params.at("input_frames") == "32" && n.params.at("output_frames") == "32" &&
+              n.params.at("capacity_frames") == "64" &&
+              n.input_ports == std::vector<std::string>{"in", "tick"} &&
+              n.output_ports == std::vector<std::string>{"out"} &&
+              n.output_drive_ports.at("out") == 1 && n.output_port_channels.at("out") == 1 &&
+              n.output_port_block_sizes.at("out") == frames && n.output_port_sample_formats.at("out") == "f32",
+              "仅允许一个 1 路、32 进 32 出、容量 64 帧的同拍 FIFO");
+        fifo = item.first;
+    }
     check(clock.component == "orpheus.builtin.task_source" && clock.params.at("frequency_hz") == "1500" &&
-          clock.output_drive_ports.at("out") == 1 && triggers.size() == 2,
+          clock.output_drive_ports.at("out") == 1 && triggers.size() == (fifo.empty() ? 2u : 3u),
           "需要单个 1500 Hz 纯任务驱动源，直接触发两路宿主输入");
 
     // 按真实触发顺序确定录波通道，不取节点字典序，也不替换原图入口。
-    for (const auto& edge : triggers) {
+    if (!fifo.empty()) {
+        const auto& read = triggers.back();
+        check(read.node == fifo && read.input_port == 1 && read.output_port == 1 &&
+              read.every == 1 && read.phase == 0, "FIFO 必须在两个宿主输入写完后由同一时钟触发");
+    }
+    for (size_t i = 0; i < 2; ++i) {
+        const auto& edge = triggers[i];
         const auto& hp = binding(plan.node_configs.at(edge.node), true);
         check(edge.input_port == 1 && edge.output_port == 1 && f.inputs + hp.channels <= 32,
               "宿主输入触发或总通道数不满足回放要求");
@@ -84,13 +105,14 @@ void HostReplay::configure(const Plan& plan, Format& f) {
         check(list->size() == ids.size() && std::set<std::string>(list->begin(), list->end()) == ids,
               "任务节点清单不完整");
 
-    // 只收一棵每节点恰好一次的调用树。时钟边无 PCM；其他调用必须与实际数据边逐一对应。
+    // 除验证过的 FIFO 读触发，仍只收一棵每节点一次的调用树。读触发不能替代实际写入。
     std::set<std::string> reached{root};
     std::map<std::pair<std::string, std::string>, uint32_t> audio;
     for (const auto& id : t.execution_order) {
         check(reached.count(id) != 0, "存在未驱动的回放支路");
         const auto& src = plan.node_configs.at(id);
         for (const auto& e : plan.call_graph.at(id)) {
+            if (!fifo.empty() && id == root && e.node == fifo) continue;
             check(e.every == 1 && e.phase == 0 && reached.insert(e.node).second,
                   "禁止重复驱动、回环或跳拍");
             if (id == root) continue;
@@ -98,6 +120,9 @@ void HostReplay::configure(const Plan& plan, Format& f) {
             const auto& port = dst.input_ports.at(e.input_port);
             check(dst.input_is_audio.at(e.input_port) && e.output_port == 1 &&
                   src.output_drive_ports.at("out") == 1, "回放要求单一同步音频驱动");
+            if (!fifo.empty() && e.node == fifo)
+                check(e.input_port == 0 && src.output_port_channels.at("out") == 1,
+                      "FIFO 需要唯一单声道音频写入");
             audio[{id + ":out", e.node + ":" + port}] = src.output_port_channels.at("out");
         }
     }

@@ -50,6 +50,7 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   expect(opens).toHaveLength(0);
   await btn('建立宿主调试会话').click();
   await expect(state).toContainText('就绪', { timeout: 180000 });
+  await btn('高级调试').click();
   expect(opens).toEqual([{ source: 'host_replay', capture_seconds: 1 }]);
   await expect(state).toContainText('未连接声卡');
   await expect(state).toContainText('待提交 1500 个完整块');

@@ -33,6 +33,7 @@ test('合成输入：断点、原栈单步、缓存续拍、历史与新段', as
   const state = panel.getByRole('region', { name: '执行控制' });
   await btn('建立合成调试会话').click();
   await expect(state).toContainText('就绪', { timeout: 180000 });
+  await btn('高级调试').click();
   await panel.getByLabel('运行实例').selectOption('gain');
   await panel.getByLabel('观察端口').selectOption('out');
   await btn('应用观察').click();

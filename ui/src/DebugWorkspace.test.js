@@ -2,7 +2,11 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as api from './api';
 import DebugWorkspace from './DebugWorkspace';
-import { channelSamples, commandFields, sourceBindings, sourcePick, historyChannel, isHostReplayDemo, mergeTrace, stepReason } from './audioDebugModel';
+import { snapshotStore } from './DebugBlock';
+import {
+  channelSamples, commandFields, sourceBindings, sourcePick, historyChannel, isHostReplayDemo, mergeTrace,
+  stepReason, eventForPick, parentPublication, fifoReadout,
+} from './audioDebugModel';
 
 jest.mock('./api', () => ({
   debugStatus: jest.fn(), debugOpen: jest.fn(), debugCommand: jest.fn(), debugClose: jest.fn(),
@@ -81,6 +85,35 @@ test('命令绑定 session、运行段、暂停代次与服务端状态版本，
     expect(stepReason({ ...paused, reason }, 'continue')).toBeTruthy();
   }
   expect(stepReason({ ...paused, host_replay: { terminal: true } }, 'step_tick')).toBeTruthy();
+});
+
+test('选边优先精确父发布；同拍兄弟、过期、未来和上次调用不能补值', () => {
+  const source = { ...publish, tick: 0, emit_id: 7 };
+  const sibling = { ...source, seq: 3, call_id: 6, emit_id: 8 };
+  const child = { seq: 4, tick: 0, node: 's', kind: 'ENTER', parent_call_id: 4,
+    parent_emit_id: 7, parent_publish_seq: 2, inspection: { driver: { port: 'in' } } };
+  const route = { node: source.node, port: 'out', receiver: child.node, pick: { inlet: 'in' } };
+  expect(parentPublication([source, sibling], child)).toBe(source);
+  expect(parentPublication([sibling], child)).toBeNull();
+  expect(parentPublication([source], { ...child, parent_publish_seq: 1 })).toBeNull();
+  expect(eventForPick([source, sibling, child], child, route)).toBe(source);
+  expect(eventForPick([source], { ...child, tick: 1 }, route)).toBeNull();
+  expect(eventForPick([{ ...source, seq: 5 }], child, { node: source.node })).toBeNull();
+  const latest = { ...sibling, kind: 'RETURN' };
+  expect(eventForPick([source, latest], child, { node: source.node })).toBe(latest);
+});
+
+test('FIFO 仅以同次调用确认水位和读写；读位置不是当前存帧数', () => {
+  const node = { component: 'orpheus.builtin.audio_reblock_fifo' };
+  const point = (port, kind, level, head) => ({ kind, rc: 0,
+    inspection: { driver: { port }, settings: { capacity_frames: 64 }, state: { head, level } } });
+  const enter = point('in', 'ENTER', 0, 0);
+  const saved = point('in', 'RETURN', 32, 0);
+  expect(fifoReadout(node, enter, saved)).toMatchObject({ transfer: '写入 32 帧', tail: 32, before: 0, level: 32 });
+  expect(fifoReadout(node, point('tick', 'ENTER', 32, 0), point('tick', 'PUBLISH', 0, 32)))
+    .toMatchObject({ transfer: '读出 32 帧', head: 32, tail: 32, level: 0 });
+  expect(fifoReadout(node, enter, { ...saved, rc: -1 }).transfer).toBe('');
+  expect(fifoReadout({ component: 'orpheus.builtin.delay_line' }, enter, saved)).toBeNull();
 });
 
 describe('独立调试工作台', () => {
@@ -302,6 +335,76 @@ describe('独立调试工作台', () => {
     await click('上一事件');
     expect(point()).toContain('尚未发布');
     expect(el.querySelector('[aria-label="事件样本游标"]')).toBeNull();
+  });
+
+  test('标量 control 不画波形；合法零帧与触发分开，不当作静音', async () => {
+    const set = (type, seq, output) => {
+      const current = { ...publish, seq, inspection: { outputs: [{ port: 'out', status: 'captured',
+        format: 'f32', channels: 1, ...output }] } };
+      const node = { ...paused.nodes[1], signatures: { out: { type } } };
+      api.debugStatus.mockResolvedValue({ ...paused, nodes: [node], current, events: [current] });
+    };
+    set('control', 2, { valid_frames: 1, samples: [0.125] });
+    await render();
+    const output = () => el.querySelector('[aria-label="本次输出"]');
+    expect(output().textContent).toContain('标量：0.125');
+    expect(output().querySelector('svg')).toBeNull();
+    set('audio', 3, { snapshot_status: 'empty', valid_frames: 0, samples: [] });
+    await click('刷新状态');
+    expect(output().textContent).toContain('本次交付 0 个有效帧');
+    expect(output().textContent).not.toContain('静音');
+    expect(output().querySelector('svg')).toBeNull();
+    set('trigger', 4, { snapshot_status: 'no_payload', status: 'no_payload' });
+    await click('刷新状态');
+    expect(output().textContent).toContain('不含样本');
+    expect(output().textContent).not.toContain('0 个有效帧');
+    set('audio', 5, { valid_frames: 2, samples: [0, 0.25] });
+    await click('刷新状态');
+    expect(output().textContent).toContain('±1');
+    set('audio', 6, { valid_frames: 2, samples: [0, 1.5] });
+    await click('刷新状态');
+    expect(output().textContent).toContain('已扩至 ±1.5');
+  });
+
+  test('能力显式开启跟块单步；旧宿主不把其他单步冒充下一节点', async () => {
+    const active = { ...paused, capabilities: { ...paused.capabilities, next_call: true } };
+    expect(stepReason(paused, 'next_call')).toBeTruthy();
+    expect(stepReason(active, 'next_call')).toBe('');
+    expect(stepReason({ ...active, current: { seq: 4, kind: 'TICK_END' } }, 'next_call')).toBeTruthy();
+    api.debugStatus.mockResolvedValue(active);
+    api.debugCommand.mockResolvedValue(active);
+    await render();
+    expect(button('越过')).toBeUndefined();
+    await click('到下一节点');
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
+      op: 'next_call', session_id: 'test-session', run_id: 8, pause_id: 2, expected_state_revision: 5,
+    }));
+    await click('高级调试');
+    expect(button('越过')).toBeDefined();
+  });
+
+  test('整块读取复用同一份证据；过期、跨段、错口、残块不得替换原前缀或工作台状态', async () => {
+    const key = JSON.stringify([44, 2, 'right__gain', 'out', 'output', 2, 2, 'f32']);
+    const block = { status: 'ok', run_id: 8, snapshot_id: 44, seq: 2, node: 'right__gain', port: 'out',
+      direction: 'output', kind: 'PUBLISH', channels: 2, stride: 2, valid_frames: 2, format: 'f32',
+      samples: [0.25, 0.5, 0.75, 1], non_finite: 0 };
+    const reply = { ok: true, session_id: 'test-session', run_id: 8, snapshot: block };
+    const store = () => snapshotStore('Test/Nested', 'test-session', 8);
+    api.debugCommand.mockResolvedValue(reply);
+    const read = store();
+    expect(read(key)).toBe(read(key));
+    expect(await read(key)).toEqual({ block });
+    expect(api.debugCommand).toHaveBeenCalledTimes(1);
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', {
+      op: 'snapshot', session_id: 'test-session', run_id: 8, snapshot_id: 44, seq: 2, node: 'right__gain',
+      port: 'out', direction: 'output',
+    });
+    api.debugCommand.mockResolvedValueOnce({ ...reply, snapshot: { status: 'expired', run_id: 8, snapshot_id: 44 } });
+    expect(await store()(key)).toEqual({ error: '整块快照已过期' });
+    for (const patch of [{ run_id: 9 }, { seq: 3 }, { direction: 'input' }, { samples: [1, 2] }]) {
+      api.debugCommand.mockResolvedValueOnce({ ...reply, snapshot: { ...block, ...patch } });
+      expect(await store()(key)).toMatchObject({ retry: true, error: expect.any(String) });
+    }
   });
 
   test('历史按代次读取，录段未锚定时不能提前读取', async () => {

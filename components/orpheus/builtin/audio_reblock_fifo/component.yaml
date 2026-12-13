@@ -7,7 +7,7 @@ version: 1.0.0
 abi_version: 7
 package_type: source
 description: 同 Task 内同步缓冲。in 写入完整块；tick 读取指定长度并调用下游。欠载或溢出报错，不丢帧、不补零。
-algorithm: {lifecycle: [validate, prepare, reset, destroy]}
+algorithm: {lifecycle: [validate, prepare, reset, destroy, register_slots]}
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:input_frames", process: true}
   tick: {direction: input, type: trigger, process: true}

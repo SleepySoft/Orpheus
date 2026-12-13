@@ -36,7 +36,8 @@ if(TARGET orpheus_runtime_lib AND TARGET orpheus_builtin_signal_gen)
     add_executable(debug_execution_smoke debug_execution_smoke.cpp)
     target_link_libraries(debug_execution_smoke PRIVATE orpheus_runtime_lib)
     add_dependencies(debug_execution_smoke
-        orpheus_builtin_signal_gen orpheus_builtin_linear_gain orpheus_builtin_null_sink)
+        orpheus_builtin_signal_gen orpheus_builtin_linear_gain orpheus_builtin_null_sink
+        orpheus_builtin_task_source orpheus_builtin_audio_reblock_fifo)
     add_test(NAME debug_execution_smoke
         COMMAND debug_execution_smoke $<TARGET_FILE_DIR:orpheus_builtin_signal_gen>)
     set_tests_properties(debug_execution_smoke PROPERTIES TIMEOUT 25)

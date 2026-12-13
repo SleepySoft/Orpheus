@@ -175,3 +175,129 @@ def test_debug_workbench_keeps_contiguous_input_and_delay_history(tmp_path, monk
         assert _body(client.get(f"{url}/status"))["session_id"] is None
     assert project.read_bytes() == original
     assert list(project.parent.glob("*.plan.json")) == []
+
+
+
+@pytest.mark.parametrize("example,stop", [
+    ("13_host_replay_debug", "select_ch0"),
+    ("14_fifo_step_debug", "fifo_program"),
+])
+def test_follow_block_keeps_prior_payload_and_fifo_state(tmp_path, monkeypatch, example, stop):
+    build = Path(os.environ.get("ORPHEUS_DEBUG_BUILD_DIR", ROOT / "build"))
+    host = build / "orpheus_debug_host.exe"
+    if not host.is_file() and "ORPHEUS_DEBUG_BUILD_DIR" not in os.environ:
+        pytest.skip("先构建新版 orpheus_debug_host 和示例组件")
+    root = tmp_path / "or"
+    libs = root / "build" / "components"
+    libs.mkdir(parents=True)
+    shutil.copy2(host, root / "build")
+    components = ("task_source", "host_audio", "channel_selector",
+                  "delay_line" if example.startswith("13") else "audio_reblock_fifo")
+    for component in components:
+        name = f"liborpheus_builtin_{component}.dll"
+        shutil.copy2(build / "components" / name, libs)
+        subdir = Path("components", "orpheus", "builtin", component)
+        shutil.copytree(ROOT / subdir, root / subdir)
+    project = root / "workspace" / "follow_fixture" / "project.yaml"
+    project.parent.mkdir(parents=True)
+    shutil.copy2(ROOT / "examples" / example / "project.yaml", project)
+    original = project.read_bytes()
+
+    app_module = importlib.import_module("orpheus_core.server.app")
+
+    def prebuilt_target(self, target, output, before_build=None):
+        assert target == "orpheus_debug_host" and output.is_file()
+        return output
+
+    def prebuilt_component(info, builder):
+        assert info.id.split(".")[-1] in components and builder.find_library(info.id).is_file()
+        return {"build": {"current": True}}
+
+    # 只替换构建步骤。项目加载、计划、边界验证、编辑租约、HTTP 与原生 IPC 用实际实现。
+    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", prebuilt_target)
+    monkeypatch.setattr(app_module, "component_status", prebuilt_component)
+    url = "/api/projects/follow_fixture/debug"
+    with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
+        state = _body(client.post(f"{url}/open", json={"source": "host_replay", "capture_seconds": 1}))
+        sid = state["session_id"]
+        assert state["capabilities"]["next_call"] and state["capabilities"]["snapshot"]
+        ticket = 0
+
+        def command(op, at=None, **kwargs):
+            nonlocal ticket
+            ticket += 1
+            req = {"op": op, "session_id": sid, "command_id": ticket, **kwargs}
+            if at is not None:
+                req.update(run_id=at["run_id"], pause_id=at["pause_id"])
+            return _body(client.post(f"{url}/command", json=req))
+
+        def step(at, to):
+            command("next_call", at)
+            checked = _until(client, f"{url}/status",
+                             lambda s: s["state"] == "PAUSED" and s["pause_id"] != at["pause_id"])
+            assert checked["current"]["kind"] == "ENTER" and checked["current"]["node"] == to, checked
+            assert checked["run_id"] == at["run_id"] and checked["next_source_frame"] == at["next_source_frame"]
+            return checked
+
+        def snapshot_request(at, event, direction, port):
+            ports = event["inspection"][direction + "s"]
+            point = next(item for item in ports if item["port"] == port)
+            assert point["snapshot_id"] > 0 and point["snapshot_status"] == "saved", point
+            return {
+                "op": "snapshot", "session_id": sid, "run_id": at["run_id"],
+                "snapshot_id": point["snapshot_id"], "seq": event["seq"], "node": event["node"],
+                "port": port, "direction": direction,
+            }
+
+        try:
+            command("watch", node="", port="")
+            command("breakpoint", node=stop, kind="ENTER")
+            command("start")
+            first = _until(client, f"{url}/status", lambda s: s["state"] == "PAUSED")
+            assert first["current"]["node"] == stop and first["current"]["kind"] == "ENTER"
+            event = first["current"]
+            assert first["next_source_frame"] == 32
+            port = "a" if example.startswith("13") else "in"
+            request = snapshot_request(first, event, "input", port)
+            got = _body(client.post(f"{url}/command", json=request))["snapshot"]
+            assert got["status"] == "ok"
+            command("breakpoint", first, node="", kind="")
+
+            if example.startswith("13"):
+                assert got["channels"] == 30 and got["valid_frames"] == 32
+                expected = [((frame + 17 * (channel + 2)) % 1024 - 512) / 1024
+                            for frame in range(32) for channel in range(30)]
+                assert len(event["inspection"]["inputs"][0]["samples"]) < len(expected)
+                assert got["samples"] == expected
+                previous = next(e for e in first["events"] if e["seq"] == event["parent_publish_seq"])
+                assert previous["node"] == "audio_in" and previous["emit_id"] == event["parent_emit_id"]
+                producer = snapshot_request(first, previous, "output", "out")
+                assert _body(client.post(f"{url}/command", json=producer))["snapshot"]["samples"] == expected
+                later = step(first, "delay_program")
+            else:
+                assert got["channels"] == 1 and got["valid_frames"] == 32
+                assert event["inspection"]["state"]["level"] == 0
+                tick = step(first, "fifo_program")
+                assert tick["current"]["port"] == "tick" and tick["current"]["inspection"]["state"]["level"] == 32
+                assert tick["current"]["inspection"]["inputs"][0]["status"] == "no_payload"
+                write_return = next(e for e in tick["events"]
+                                    if e["call_id"] == event["call_id"] and e["kind"] == "RETURN")
+                assert write_return["inspection"]["published_count"] == 0
+                assert write_return["inspection"]["state"]["level"] == 32
+                later = step(tick, "audio_out")
+                pub = next(e for e in later["events"] if e["seq"] == later["current"]["parent_publish_seq"])
+                assert pub["node"] == "fifo_program" and pub["inspection"]["state"]["level"] == 0
+                assert pub["inspection"]["state"]["head"] == 32
+                emitted = snapshot_request(later, pub, "output", "out")
+                assert _body(client.post(f"{url}/command", json=emitted))["snapshot"]["samples"] == got["samples"]
+
+            # 上次停点的私有副本仍可读，但不能拿错事件或改变当前 DSP。
+            assert _body(client.post(f"{url}/command", json=request))["snapshot"] == got
+            wrong = client.post(f"{url}/command", json={**request, "seq": request["seq"] + 1})
+            assert wrong.status_code == 409
+            still = _body(client.get(f"{url}/status"))
+            assert (still["pause_id"], still["current"]["seq"], still["next_source_frame"]) == (
+                later["pause_id"], later["current"]["seq"], later["next_source_frame"])
+        finally:
+            _body(client.post(f"{url}/close", json={"session_id": sid}))
+    assert project.read_bytes() == original

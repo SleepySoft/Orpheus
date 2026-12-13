@@ -173,7 +173,7 @@ static int register_slots(void* state, const OrpheusRegistry* reg) {
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, capacity_frames, ORPHEUS_SLOT_SETTING, "capacity_frames", "缓冲容量（帧）", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_i32=1, .max_i32=1048576)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    return ORPHEUS_OK;
+    return orpheus_builtin_audio_reblock_fifo_register_slots(s, reg);
 }
 static int valid_buffer(const OrpheusBuffer* buffer, uint32_t channels,
         OrpheusSampleFormat format, size_t sample_size, size_t alignment) {

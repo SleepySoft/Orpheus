@@ -33,7 +33,8 @@ export function sourceBindings(views, nodes = []) {
 export function sourcePick(prefix, node, edge) {
   const leaf = edge?.source || node?.id;
   if (!leaf) return null;
-  return { path: prefix && [...prefix, leaf], port: edge?.type === 'audio' ? edge.sourceHandle || '' : '' };
+  return { path: prefix && [...prefix, leaf], port: edge?.type === 'audio' ? edge.sourceHandle || '' : '',
+    ...(edge?.target && prefix ? { receiver: [...prefix, edge.target], inlet: edge.targetHandle } : {}) };
 }
 
 // 导入后工程可改名。只按已保存主图的演示结构推荐，不代替服务端校验，也不自动启动。
@@ -43,7 +44,8 @@ export function isHostReplayDemo(nodes) {
     && node.component === 'orpheus.builtin.' + kind && (mode == null || (node.params?.mode ?? 0) === mode));
   return matches('program_clock', 'task_source') && matches('vehicle', 'host_audio', 0)
     && matches('audio_in', 'host_audio', 0) && matches('select_ch0', 'channel_selector')
-    && matches('delay_program', 'delay_line') && !nodes.some((n) => n.component === 'orpheus.builtin.device_in');
+    && (matches('delay_program', 'delay_line') || nodes.some((n) => n.component === 'orpheus.builtin.audio_reblock_fifo'))
+    && !nodes.some((n) => n.component === 'orpheus.builtin.device_in');
 }
 
 export function historyChannel(inputs, ch) {
@@ -82,6 +84,7 @@ export function stepReason(s, op) {
   const current = s.current || {};
   if (op === 'step_tick' || op === 'continue') return '';
   if (current.kind === 'TICK_END' || s.reason === 'WAIT_INPUT') return '拍末仅可逐拍或继续调试';
+  if (op === 'next_call') return s.capabilities.next_call && current.seq ? '' : '宿主未提供到下一节点';
   if (op === 'step_delivery') return current.seq ? '' : '尚未发生交付事件';
   if (current.kind === 'TICK_BEGIN' && op === 'step_into') return '';
   if (op === 'step_out') return current.parent_call_id && current.parent_emit_id ? '' : '没有父续调';
@@ -114,6 +117,50 @@ function copyInspection(data) {
   const ports = (items = []) => items.map((p) => ({ ...p, samples: [...(p.samples || [])] }));
   return data && { ...data, driver: { ...data.driver }, inputs: ports(data.inputs), outputs: ports(data.outputs),
     state: { ...data.state }, settings: { ...data.settings } };
+}
+
+// 一个发布可能派发到多个子调用。必须用实际的父调用和发布标识，不能拿最近的全局输出。
+export function parentPublication(events, child) {
+  if (!child?.parent_emit_id || !child.parent_call_id) return null;
+  const matches = events.filter((event) => event.kind === 'PUBLISH' && event.tick === child.tick
+    && event.seq < child.seq && event.emit_id === child.parent_emit_id && event.call_id === child.parent_call_id
+    && (!child.parent_publish_seq || event.seq === child.parent_publish_seq));
+  return matches.length === 1 ? matches[0] : null;
+}
+
+// 默认只在当前运行段的本拍选点；换拍、换段或分支没有执行时不能借用上次的值。
+export function eventForPick(events, current, target) {
+  if (!target?.node || !current?.seq) return null;
+  const recent = events.filter((e) => e.tick === current.tick && e.seq <= current.seq).reverse();
+  if (target.port) {
+    const child = recent.find((e) => e.node === target.receiver && e.kind === 'ENTER'
+      && e.inspection?.driver?.port === target.pick.inlet);
+    const pub = parentPublication(recent, child);
+    if (pub?.node === target.node && pub.port === target.port) return pub;
+    // 边只用于选择源端，不推断下游是否已收到。反馈槽可能对应别的调用。
+    return recent.find((e) => e.kind === 'PUBLISH' && e.node === target.node && e.port === target.port) || null;
+  }
+  if (current.node === target.node) return current;
+  const last = recent.find((e) => e.node === target.node);
+  const call = recent.filter((e) => e.node === target.node && e.call_id === last?.call_id);
+  return call.find((e) => e.kind === 'PUBLISH') || last || null;
+}
+
+export function fifoReadout(node, entry, item) {
+  if (node?.component !== 'orpheus.builtin.audio_reblock_fifo') return null;
+  const data = item.inspection;
+  const { head, level } = data?.state || {};
+  const capacity = data?.settings?.capacity_frames ?? node.config?.find((c) => c.name === 'capacity_frames')?.value;
+  if (![head, level, capacity].every(Number.isSafeInteger)
+    || head < 0 || head >= capacity || level < 0 || level > capacity) return null;
+  const start = entry?.inspection?.state?.level;
+  const before = item !== entry && Number.isSafeInteger(start) && start >= 0 && start <= capacity ? start : null;
+  const port = entry?.inspection?.driver?.port;
+  const change = before === null ? null : level - before;
+  const transfer = port === 'in' && item.kind === 'RETURN' && item.rc === 0 && change > 0
+    ? '写入 ' + change + ' 帧' : port === 'tick' && item.kind === 'PUBLISH' && change < 0
+      ? '读出 ' + (-change) + ' 帧' : '';
+  return { head, tail: (head + level) % capacity, level, capacity, before, transfer };
 }
 
 // 执行游标与查看游标分开。相同事件绝不因重复轮询而再追加一次。

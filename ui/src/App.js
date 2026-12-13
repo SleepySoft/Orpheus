@@ -2540,7 +2540,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
             nodes={debug ? previewNodes.map((n) => debugCanvas.decorate(n, onNodeDoubleClick)) : canvasNodes}
-            edges={displayEdges}
+            edges={debug ? displayEdges.map(debugCanvas.decorateEdge) : displayEdges}
             onNodesChange={debug ? (changes) => {
               debugCanvas.moveNodes(changes);
               onNodesChange(changes); // 调试时仅接收尺寸和选择，位置不会落盘
