@@ -1,0 +1,125 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useReactFlow } from 'reactflow';
+import { sourceBindings, sourcePick } from './audioDebugModel';
+
+// 编辑器保留 React Flow 原图。标记只出现在它的显示层，不能写入 views / 工程。
+export function useDebugCanvas({ debug, setDebug, current, activeView, path, activateView, ready, canEdit, externalChange }) {
+  const { fitView, getNode, getZoom, setCenter } = useReactFlow();
+  const [frame, setFrame] = useState(null);
+  const [move, setMove] = useState(null);
+  const quick = useRef(null);
+  const prefix = activeView === 'main' ? [] : path?.slice(1).map((p) => p.nodeId) || null;
+  const location = useRef(null);
+  location.current = { activeView, prefix };
+  const changed = !!debug && (externalChange || current !== debug.project);
+  const active = debug && !changed && canEdit && frame?.revision === debug.revision ? frame : null;
+  const locate = useCallback((address) => {
+    const here = location.current;
+    if (address && (address.viewKey !== here.activeView
+        || JSON.stringify(address.path.slice(0, -1)) !== JSON.stringify(here.prefix))) {
+      activateView(address.viewKey, address.trail);
+    }
+    setMove({ address });
+  }, [activateView]);
+
+  const open = !!debug;
+  useEffect(() => {
+    if (open) setMove({ address: null });
+    else { setFrame(null); setMove(null); }
+  }, [open]);
+
+  // 页面挂载、跨层切换及 React Flow 测量是异步的。只消费一次定位请求，不在轮询时抢回视野。
+  useEffect(() => {
+    if (!open || !move || !ready || (move.address && (!active || move.address.viewKey !== activeView))) return;
+    let id;
+    const center = () => {
+      if (!move.address) fitView({ padding: 0.14 });
+      else {
+        const node = getNode(move.address.leaf);
+        if (!node?.width || !node.height) return;
+        setCenter(node.position.x + node.width / 2, node.position.y + node.height / 2,
+          { zoom: Math.max(0.82, Math.min(1.35, getZoom())) });
+      }
+      setMove(null);
+    };
+    id = requestAnimationFrame(() => { id = requestAnimationFrame(center); });
+    return () => cancelAnimationFrame(id);
+  }, [open, ready, move, activeView, active, fitView, getNode, getZoom, setCenter]);
+
+  const pick = (node, edge) => {
+    if (debug && canEdit && !changed) setDebug({ ...debug, pick: sourcePick(prefix, node, edge) });
+  };
+  const decorate = (node, enterNode) => {
+    if (!active || !prefix) return node;
+    const inside = (address) => address && prefix.every((id, i) => id === address.path[i])
+      && address.path[prefix.length] === node.id;
+    const mapped = active.bindings.byPath.get(JSON.stringify([...prefix, node.id]));
+    const stop = inside(active.stop);
+    const history = inside(active.history);
+    const point = inside(active.point);
+    const watch = inside(active.watch);
+    const enter = node.data.component?.startsWith('sub:') && debug.views[node.data.component]
+      ? () => enterNode(null, node) : null;
+    if (!mapped && !enter && !stop && !history && !point && !watch) return node;
+    const classes = [node.className, stop && 'dbg-stop-node', history && 'dbg-history-node',
+      point && 'dbg-break-node', watch && 'dbg-watch-node'].filter(Boolean).join(' ');
+    const marker = { stop, history, point, watch, enter, nested: !mapped, disabled: active.disabled,
+      toggle: mapped && (() => quick.current?.(mapped.id)) };
+    const zIndex = history ? 12000 : stop ? 11000 : point ? 9000 : node.zIndex;
+    return { ...node, zIndex, className: classes, data: { ...node.data, debugMarker: marker } };
+  };
+  return { decorate, pick, prefix, graph: debug && {
+    ...debug, changed, locate, quick, publish: setFrame, pathKnown: !!prefix,
+  } };
+}
+
+export function DebugMarker({ id, marker }) {
+  if (!marker) return null;
+  const { stop, history, point, watch, enter, nested, toggle, disabled } = marker;
+  const title = (point ? '清除断点' : '设置入口断点') + '：' + id;
+  return <div className="dbg-node-marker">
+    {enter && <button className="nodrag nopan dbg-enter" type="button" aria-label={'进入复合组件：' + id}
+      title={'进入复合组件：' + id} onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); enter(); }}>↳</button>}
+    {toggle && <button type="button" className="nodrag nopan" title={title} aria-label={title}
+      aria-pressed={!!point} disabled={disabled}
+      onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); toggle(); }}>{point ? '●' : '○'}</button>}
+    {nested && point && <span className="dbg-armed">内有断点</span>}
+    {stop && <span className="dbg-stop-label">{nested ? '内部停点' : '▶ 停点'}</span>}
+    {history && <span className="dbg-history-label">{nested ? '内部历史' : '历史'}</span>}
+    {watch && <span className="dbg-watch-label">{nested ? '内部观察' : '观察'}</span>}
+  </div>;
+}
+
+// 历史查看与执行点独立。只发布已验证、已确认的地址，不能从普通选择推测暂停位置。
+export function useDebugTrace(graph, s, selected, disabled, stale) {
+  const [follow, setFollow] = useState(true);
+  const linked = !!graph?.revision && !graph.changed && !stale && graph.revision === s.project_revision;
+  const views = graph?.views;
+  const bindings = useMemo(() => linked && sourceBindings(views, s.nodes), [linked, views, s.nodes]);
+  const running = s.state !== 'STOPPED';
+  const pause = s.state === 'PAUSED' && s.paused && !s.draining ? s.current : null;
+  const find = (event) => running && bindings && bindings.byId.get(event?.node);
+  const stop = find(pause);
+  const history = find(selected);
+  const point = find(s.breakpoint);
+  const watch = find(s.watch);
+  const here = selected ? history : stop;
+  const publish = graph?.publish;
+  const locate = graph?.locate;
+  const last = useRef('');
+  useLayoutEffect(() => {
+    if (!publish) return;
+    publish(bindings && running ? { revision: s.project_revision, bindings, stop, history, point, watch, disabled } : null);
+  }, [publish, bindings, running, s.project_revision, stop, history, point, watch, disabled]);
+  useLayoutEffect(() => () => publish?.(null), [publish]);
+  useEffect(() => {
+    const key = here && JSON.stringify([s.run_id, s.pause_id, selected?.seq, here.id]);
+    if (key && follow && key !== last.current) locate(here);
+    last.current = follow ? key : '';
+  }, [follow, locate, s.run_id, s.pause_id, selected, here]);
+  const target = graph?.pick && { node: bindings && bindings.byPath.get(JSON.stringify(graph.pick.path))?.id,
+    port: graph.pick.port, pick: graph.pick };
+  return { linked, target, follow, setFollow, here, locate, unmapped: !here && !!(selected || pause)?.node };
+}

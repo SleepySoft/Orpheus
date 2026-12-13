@@ -160,6 +160,8 @@ def _expand_graph(
     stack: tuple[str, ...],
     context: Project,
     registry: Registry | None,
+    source_paths: dict[str, tuple[str, ...]] | None,
+    instance_path: tuple[str, ...] = (),
 ) -> Graph:
     """Return a flattened copy of `graph` with all node ids prefixed."""
     flat = Graph()
@@ -169,6 +171,11 @@ def _expand_graph(
         if not is_subcomponent_ref(node.component, subs):
             cloned = copy.deepcopy(node)
             cloned.id = prefix + node.id
+            if source_paths is not None:
+                # 实例 ID 可含 "__"；只在真正生成叶子 ID 的位置记录，不能反向切分。
+                if cloned.id in source_paths:
+                    raise CompileError(f"展开后的节点 ID 冲突：{cloned.id}，无法唯一定位原图实例")
+                source_paths[cloned.id] = (*instance_path, node.id)
             flat.nodes[cloned.id] = cloned
             continue
 
@@ -180,8 +187,10 @@ def _expand_graph(
             cycle = " -> ".join((*stack, sub_id))
             raise CompileError(f"subcomponent cycle: {cycle}")
         inner_source = instantiate_subgraph(node, sub)
-        inner = _expand_graph(inner_source, subs, f"{prefix}{node.id}{NODE_SEP}", (*stack, sub_id),
-                              context, registry)
+        inner = _expand_graph(
+            inner_source, subs, f"{prefix}{node.id}{NODE_SEP}", (*stack, sub_id),
+            context, registry, source_paths, (*instance_path, node.id) if source_paths is not None else (),
+        )
         public_node = replace(node, params={
             **{p.id: p.default for p in sub.public_parameters if p.default is not None},
             **node.params,
@@ -286,7 +295,24 @@ def _expand_graph(
 
 def flatten_project(project: Project, registry: Registry | None = None) -> Project:
     """Return a new Project whose graph contains only atomic components."""
+    return _flatten_project(project, registry, None)
+
+
+def flatten_project_with_sources(
+    project: Project, registry: Registry | None = None,
+) -> tuple[Project, dict[str, tuple[str, ...]]]:
+    """在调试编译的同一次展开中收集原图实例链，绝不带入工程或执行计划。"""
+    sources: dict[str, tuple[str, ...]] = {}
+    flat = _flatten_project(project, registry, sources)
+    return flat, sources
+
+
+def _flatten_project(
+    project: Project, registry: Registry | None, source_paths: dict[str, tuple[str, ...]] | None,
+) -> Project:
     subs = {s.id: s for s in project.subcomponents}
+    if source_paths is not None and len(subs) != len(project.subcomponents):
+        raise CompileError("复合组件定义 ID 重复，无法唯一定位原图实例")
     for sub in subs.values():
         _validate_subcomponent(sub, subs)
 
@@ -317,7 +343,7 @@ def flatten_project(project: Project, registry: Registry | None = None) -> Proje
     flat.interface_bindings = []
     flat.parameter_bindings = []
     flat.graph = _expand_graph(graph, subs, prefix="", stack=(),
-                               context=flat, registry=registry or project.registry)
+                               context=flat, registry=registry or project.registry, source_paths=source_paths)
     flat.drive_connections = flat.graph.drive_connections
     flat.graph.drive_connections = []
     flat.bridges = copy.deepcopy(project.bridges)

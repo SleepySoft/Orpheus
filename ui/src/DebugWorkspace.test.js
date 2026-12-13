@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as api from './api';
 import DebugWorkspace from './DebugWorkspace';
-import { channelSamples, commandFields, debugTarget, historyChannel, isHostReplayDemo, mergeTrace, stepReason } from './audioDebugModel';
+import { channelSamples, commandFields, sourceBindings, sourcePick, historyChannel, isHostReplayDemo, mergeTrace, stepReason } from './audioDebugModel';
 
 jest.mock('./api', () => ({
   debugStatus: jest.fn(), debugOpen: jest.fn(), debugCommand: jest.fn(), debugClose: jest.fn(),
@@ -18,12 +18,22 @@ const paused = {
   current: publish, events: [{ seq: 1, kind: 'ENTER' }, publish], capture: { start_frame: 0, end_frame: 64, frozen: true },
 };
 
-test('从实际进入路径选中复用实例；定义不是一个运行实例', () => {
-  const path = [{ viewKey: 'main' }, { viewKey: 'sub:eq', nodeId: 'right' }];
-  const edge = { type: 'audio', source: 'gain', sourceHandle: 'out' };
-  expect(debugTarget('sub:eq', path, null, edge)).toEqual({ node: 'right__gain', port: 'out' });
-  expect(debugTarget('sub:eq', [], { id: 'gain' })).toBeNull();
-  expect(debugTarget('main', [], { id: 'top' })).toEqual({ node: 'top', port: '' });
+test('只从后端确认的原图路径定位，双下划线不是分隔符；未知、冲突和错误类型不猜', () => {
+  const views = {
+    main: { nodes: ['left__ear', 'right'].map((id) => ({ id, data: { component: 'sub:eq' } })) },
+    'sub:eq': { nodes: [{ id: 'gain__a', data: { component: 'gain' } }] },
+  };
+  const path = ['left__ear', 'gain__a'];
+  const expected = { id: 'opaque', component: 'gain', source_path: path };
+  const edge = { type: 'audio', source: 'gain__a', sourceHandle: 'out' };
+  expect(sourcePick(['left__ear'], null, edge)).toEqual({ path, port: 'out' });
+  expect(sourcePick(null, { id: 'gain__a' }).path).toBeNull();
+  const address = sourceBindings(views, [expected]).byId.get('opaque');
+  expect(address.trail).toEqual([{ viewKey: 'main' }, { viewKey: 'sub:eq', nodeId: 'left__ear' }]);
+  expect(sourceBindings(views, [{ ...expected, source_path: null }]).byId.size).toBe(0);
+  expect(sourceBindings(views, [{ ...expected, component: 'delay' }]).byId.size).toBe(0);
+  expect(sourceBindings(views, [expected, { ...expected, id: 'other' }]).byId.size).toBe(0);
+  expect(sourceBindings(views, [{ ...expected, source_path: ['left', 'ear', 'gain__a'] }]).byId.size).toBe(0);
 });
 
 test('按图推荐宿主模式，节点重名、错误方向或声卡图不误判；拼接通道按接口布局标注', () => {
@@ -89,9 +99,6 @@ describe('独立调试工作台', () => {
     el = document.createElement('div');
     document.body.appendChild(el);
     root = createRoot(el);
-    const proto = Object.getPrototypeOf(document.createElement('dialog'));
-    proto.showModal = function open() { this.setAttribute('open', ''); };
-    proto.close = function close() { this.removeAttribute('open'); };
   });
   afterEach(() => {
     act(() => root.unmount());
@@ -164,6 +171,58 @@ describe('独立调试工作台', () => {
     await render({ canEdit: false });
     expect(el.textContent).not.toContain('right__gain');
     expect(el.textContent).toContain('编辑权已失效');
+  });
+
+  test('原图只在已保存版本吻合时跟随真停点，历史独立，磁盘变化或失去租约立即撤去标记', async () => {
+    const graph = {
+      revision: '"A"', views: { main: { nodes: ['left__gain', 'right__gain'].map((id) =>
+        ({ id, data: { component: 'gain' } })) } },
+      pathKnown: true, publish: jest.fn(), locate: jest.fn(), quick: { current: null },
+    };
+    const state = { ...paused, project_revision: '"A"', nodes: paused.nodes.map((n) => ({ ...n, source_path: [n.id] })),
+      events: [{ seq: 1, node: 'left__gain', kind: 'ENTER' }, publish] };
+    api.debugStatus.mockResolvedValue(state);
+    const last = () => graph.publish.mock.calls.at(-1)?.[0];
+    await render({ graph });
+    expect(last().stop.path).toEqual(['right__gain']);
+    expect(graph.locate).toHaveBeenCalledTimes(1);
+    await click('刷新状态');
+    expect(graph.locate).toHaveBeenCalledTimes(1);
+    await click('上一事件');
+    expect(last().history.path).toEqual(['left__gain']);
+    expect(last().stop.path).toEqual(['right__gain']);
+    await render({ graph: { ...graph, changed: true } });
+    expect(last()).toBeNull();
+    expect(el.textContent).toContain('保存版本不一致');
+    expect(button('设置断点').disabled).toBe(true);
+    await render({ graph: { ...graph, revision: 'A' } });
+    expect(last()).toBeNull();
+    await render({ graph, canEdit: false });
+    expect(last()).toBeNull();
+  });
+
+  test('先完成并发读，只同步同一停点的版本；其他停点禁止补发，读失败仍能停止', async () => {
+    await render();
+    let resolve;
+    api.debugStatus.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    await click('刷新状态');
+    await click('逐拍');
+    expect(api.debugCommand).not.toHaveBeenCalled();
+    await act(async () => resolve({ ...paused, state_revision: 6, watch_generation: 8 }));
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
+      op: 'step_tick', expected_state_revision: 6, pause_id: 2, run_id: 8,
+    }));
+    api.debugStatus.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    await click('刷新状态');
+    await click('继续调试');
+    await act(async () => resolve({ ...paused, state_revision: 7, pause_id: 3 }));
+    expect(api.debugCommand).toHaveBeenCalledTimes(1);
+    expect(el.textContent).toContain('本次操作未发送');
+    api.debugStatus.mockRejectedValueOnce(new Error('读取超时'));
+    await click('刷新状态');
+    expect(button('逐拍').disabled).toBe(true);
+    await click('停止调试');
+    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'stop' }));
   });
 
   test('历史按代次读取，录段未锚定时不能提前读取', async () => {

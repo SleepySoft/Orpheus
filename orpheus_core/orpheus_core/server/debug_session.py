@@ -20,7 +20,7 @@ from fastapi import HTTPException, Request, Response
 from orpheus_core.compiler import CompileError, ExecutionPlan, GraphCompiler
 from orpheus_core.server.edit_lease import EDIT_HEADER, LEASE_SECONDS
 from orpheus_core.server.manager import ProjectError, ProjectRecord
-from orpheus_core.subgraph import flatten_project
+from orpheus_core.subgraph import flatten_project_with_sources
 
 # 与 orpheus_debug_host 的能力取交集。新组件即使自称 realtime_safe 也不能默认接入。
 _SAFE_COMPONENTS = frozenset("orpheus.builtin." + name for name in (
@@ -149,7 +149,7 @@ def _replay_inputs(plan: ExecutionPlan) -> list[dict]:
 
 
 def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
-             source: str) -> tuple[ExecutionPlan, list[dict]]:
+             source: str) -> tuple[ExecutionPlan, list[dict], dict[str, tuple[str, ...]]]:
     """只编译已保存的工程快照，不能覆盖用户的 .plan.json 或启动其它宿主。"""
     project = rec.project
     if project.target not in ("auto", "win") or len(project.tasks) > 1:
@@ -158,7 +158,7 @@ def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
     allowed = _REPLAY_COMPONENTS if replay else _SAFE_COMPONENTS
     registry = project.registry or registry
     try:
-        flat = flatten_project(project)
+        flat, source_paths = flatten_project_with_sources(project)
         if len(flat.tasks) > 1 or flat.bridges or flat.sport_bindings or flat.trigger_groups:
             raise HTTPException(400, "调试不支持多 Task、外部触发或访问桥")
         if replay and any(n.component not in allowed for n in flat.graph.nodes.values()):
@@ -205,7 +205,14 @@ def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
         channels = plan.node_configs[sources[0]]["output_port_channels"]["out"]
     if channels * seconds * plan.sample_rate * 4 > 128 * 1024 * 1024:
         raise HTTPException(400, "原始输入录波超过 128 MiB，请缩短窗口")
-    return plan, layout
+    # 只为同一来源的实际执行节点提供路径。调试宿主的事件 ID 是 256 字节 C 字符串；
+    # 不能表示时事件会是空 ID，不可将其误认为原图节点。
+    paths = {
+        node: path for node, path in source_paths.items()
+        if all(path) and "\0" not in node and len(node.encode("utf-8")) < 256
+        and node in plan.node_configs and plan.node_configs[node]["component"] == flat.graph.nodes[node].component
+    }
+    return plan, layout, paths
 
 
 def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
@@ -346,7 +353,7 @@ class _Host:
 
 
 class _Session:
-    def __init__(self, owner, rec, plan, source, seconds, host, layout):
+    def __init__(self, owner, rec, plan, source, seconds, host, layout, paths):
         self.replay_inputs = layout
         self.owner, self.name, self.plan, self.host = owner, rec.name, plan, host
         self.identity = {
@@ -355,13 +362,15 @@ class _Session:
             "capabilities": {"stepping": True, "history": True, "device": source == "device",
                              "replay": bool(layout), "return_live": not layout},
             "nodes": [{"id": n, "component": c["component"], "inputs": c["input_ports"],
-                       "outputs": c["output_ports"], "signatures": c["port_signatures"]}
+                       "outputs": c["output_ports"], "signatures": c["port_signatures"],
+                       "source_path": paths.get(n)}
                       for n, c in plan.node_configs.items()],
             # JS 无法精确表示 64 位身份值。
             "plan_hash": str(plan.bridge_identity["plan_hash"]),
             "graph_hash": str(plan.bridge_identity["graph_hash"]),
             "project_revision": rec.revision,
         }
+        self.confirmed = {"breakpoint": None, "watch": None}
         self.last_seen = time.monotonic()
         self.last = {}
         self.revision = 0
@@ -459,6 +468,13 @@ class _Session:
             for k in ("state", "run_id", "pause_id", "watch_generation", "reason")
         ):
             self.revision += 1
+        # 仅回显宿主确认的配置。watch 会在下一次 TICK_BEGIN 生效，
+        # 当前样本适用的观察代次仍以原生事件中的 watch_generation 为准。
+        if op == "breakpoint":
+            self.confirmed[op] = {k: args[k] for k in ("node", "kind", "port")} if args["kind"] else None
+        elif op == "watch":
+            self.confirmed[op] = {k: args[k] for k in ("node", "port")}
+        reply = {**reply, **self.confirmed}
         self.last = {k: v for k, v in reply.items() if k != "history"}
         if op == "stop" or reply["state"] == "STOPPED":
             done = self.finish(acknowledged=reply["state"] == "STOPPED", abort=True)
@@ -534,14 +550,21 @@ class DebugSessionManager:
             except ProjectError as exc:
                 raise HTTPException(exc.status_code, exc.message) from exc
             root = self.projects.project_root
-            plan, layout = _compile(root, rec, self.registry, seconds, source)
+            plan, layout, paths = _compile(root, rec, self.registry, seconds, source)
             exe = "orpheus_debug_host" + (".exe" if sys.platform == "win32" else "")
             binary = build_target("orpheus_debug_host", exe)
             build_components(rec, plan)
             if not self.lease.owns(owner):
                 raise HTTPException(409, "构建期间调试租约失效")
+            # 构建不持工程锁，若其间另存了工程或改了依赖，不把旧图交给新构建。
+            try:
+                unchanged = rec.current_dependency_versions() == rec.dependency_versions
+            except OSError:
+                unchanged = False
+            if not unchanged:
+                raise HTTPException(409, "构建期间工程或依赖已更改，请重新加载后打开调试")
             host = _Host(binary, root / "build" / "components", plan, _NATIVE_SOURCES[source], seconds)
-            session = _Session(owner, rec, plan, source, seconds, host, layout)
+            session = _Session(owner, rec, plan, source, seconds, host, layout, paths)
             status = session.execute({"op": "status"})
             with self.lock:
                 if self.shutdown or not self.lease.owns(owner):

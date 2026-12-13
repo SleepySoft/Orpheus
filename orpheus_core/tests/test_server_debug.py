@@ -59,6 +59,8 @@ for line in sys.stdin:
         result['history'] = {'run_id': q.get('capture_run_id', 1), 'samples': [0.25, 0.5]}
         if q.get('start_frame') == 99:
             del result['history']['run_id']
+    if op in ('watch', 'breakpoint') and q.get('node') == 'src':
+        result.update(ok=False, error='rejected')
     if op == 'step_out':
         result.update(ok=False, error='no parent')
     if op == 'step_over':
@@ -107,7 +109,9 @@ def rig(tmp_path, monkeypatch):
     def launch(args, **kwargs):
         temporary = Path(args[1])
         assert temporary.name == "plan.json" and not temporary.is_relative_to(project)
-        entry = json.loads(temporary.read_text(encoding="utf-8"))["entry_nodes"]
+        raw = temporary.read_text(encoding="utf-8")
+        assert '"source_path"' not in raw
+        entry = json.loads(raw)["entry_nodes"]
         assert entry in (["src"], ["program_clock"])
         source = "host-replay" if entry == ["program_clock"] else "synthetic"
         assert args[2] == str(tmp_path / "build" / "components")
@@ -305,6 +309,167 @@ def test_admission_rejects_pending_or_running_local_device_only():
 def replay_example():
     path = ROOT / "examples/13_host_replay_debug/project.yaml"
     return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
+def nested_replay():
+    """同一二层复合定义使用两次，实例、内部引用、叶子和普通顶层 ID 都可以含有 __。"""
+    doc = replay_example()
+    graph = doc["graph"]
+    leaf = graph["nodes"].pop(-2)
+    assert leaf["id"] == "delay_program"
+    leaf.update(id="delay__program", position={"x": 200, "y": 160})
+
+    def composite(name, child):
+        return {
+            "id": name, "name": name,
+            "ports": [{"id": p, "direction": direction, "maps_to": child["id"] + ":" + p}
+                      for p, direction in [("in", "input"), ("out", "output")]],
+            "graph": {"nodes": [child], "connections": []},
+        }
+
+    doc["subcomponents"] = [
+        composite("inner", leaf),
+        composite("outer", {"id": "slot__1", "component": "sub:inner", "position": {"x": 200, "y": 160}}),
+    ]
+    graph["nodes"][-1].update(id="audio__out", position={"x": 1640, "y": 350})
+    graph["nodes"][-1:-1] = [
+        {"id": "left__ear", "component": "sub:outer", "position": {"x": 1040, "y": 350}},
+        {"id": "right", "component": "sub:outer", "position": {"x": 1340, "y": 350}},
+    ]
+    graph["connections"][-2:] = [
+        {"from": "select_ch0:out", "to": "left__ear:in"},
+        {"from": "left__ear:out", "to": "right:in"},
+        {"from": "right:out", "to": "audio__out:in"},
+    ]
+    return doc
+
+
+def test_nested_sources_are_bound_to_the_compiled_revision(rig):
+    doc = nested_replay()
+    rig.path.write_text(json.dumps(doc), encoding="utf-8")
+    left, right = "left__ear__slot__1__delay__program", "right__slot__1__delay__program"
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        revision = c.get(BASE).headers["ETag"]
+        assert revision == c.get(BASE + "/revision").json()["revision"]
+        result = c.post(API + "/open", json=REPLAY)
+        assert result.status_code == 200, result.text
+        first = result.json()
+        assert first["project_revision"] == revision
+        paths = {node["id"]: node["source_path"] for node in first["nodes"]}
+        assert paths[left] == ["left__ear", "slot__1", "delay__program"]
+        assert paths[right] == ["right", "slot__1", "delay__program"]
+        assert paths["audio__out"] == ["audio__out"]
+        assert all("params" not in node for node in first["nodes"])
+        assert str(rig.path.parent) not in json.dumps(first, ensure_ascii=False).replace("\\\\", "\\")
+        key = {"session_id": first["session_id"]}
+        ack = c.post(API + "/command", json={**key, "op": "breakpoint", "node": right, "kind": "ENTER"})
+        assert ack.json()["nodes"] == first["nodes"]
+
+        # 把右侧复合实例换成普通节点。同一执行 ID、组件和连线，不再指向原来的子图。
+        graph = doc["graph"]
+        index = next(i for i, n in enumerate(graph["nodes"]) if n["id"] == "right")
+        graph["nodes"][index] = {**doc["subcomponents"][0]["graph"]["nodes"][0], "id": right}
+        graph["connections"][-2]["to"] = right + ":in"
+        graph["connections"][-1]["from"] = right + ":out"
+        saved = c.put(BASE, headers={"If-Match": revision}, json=doc)
+        assert saved.is_success, saved.text
+        new_revision = saved.json()["revision"]
+        assert new_revision != revision and new_revision == c.get(BASE).headers["ETag"]
+        old = c.get(API + "/status").json()
+        assert old["project_revision"] == revision and old["nodes"] == first["nodes"]
+        assert c.post(API + "/close", json=key).is_success
+        second = c.post(API + "/open", json=REPLAY).json()
+        assert second["project_revision"] == new_revision
+        assert {n["id"]: n["source_path"] for n in second["nodes"]} == {**paths, right: [right]}
+        assert second["breakpoint"] is None
+
+
+@pytest.mark.parametrize("first", [False, True])
+def test_ambiguous_flattened_id_rejected_before_build(rig, first):
+    doc = nested_replay()
+    nodes = doc["graph"]["nodes"]
+    nodes.insert(0 if first else len(nodes), {
+        "id": "right__slot__1__delay__program", "component": "orpheus.builtin.delay_line",
+    })
+    rig.path.write_text(json.dumps(doc), encoding="utf-8")
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        result = c.post(API + "/open", json=REPLAY)
+        assert result.status_code == 400 and "节点 ID 冲突" in result.json()["detail"]
+        assert not rig.builds and not rig.children
+
+
+def test_event_id_too_long_for_native_debugger_has_no_source(rig):
+    name = "声" * 85 + "x"  # 256 UTF-8 字节；宿主事件无法无损携带。
+    graph = rig.doc["graph"]
+    graph["nodes"][1]["id"] = name
+    graph["connections"][0]["to"] = name + ":in"
+    graph["connections"][1]["from"] = name + ":out"
+    rig.path.write_text(json.dumps(rig.doc), encoding="utf-8")
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        result = c.post(API + "/open", json=OPEN)
+        assert result.is_success, result.text
+        assert {n["id"]: n["source_path"] for n in result.json()["nodes"]} == {
+            "src": ["src"], name: None, "out": ["out"],
+        }
+
+
+def test_layout_change_during_build_rejects_old_snapshot(rig, monkeypatch):
+    build = app.ComponentBuilder.build_runtime_target
+
+    def change_layout(*args, **kwargs):
+        result = build(*args, **kwargs)
+        # 布局不是组件构建指纹的一部分，但属于当前画布的 ETag。
+        path = rig.path.with_suffix(".layout.yaml")
+        layout = yaml.safe_load(path.read_text(encoding="utf-8"))
+        layout["views"]["main"]["nodes"]["gain"] = {"x": 120, "y": 30}
+        path.write_text(yaml.safe_dump(layout), encoding="utf-8")
+        return result
+
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        saved = c.put(BASE, headers={"If-Match": c.get(BASE).headers["ETag"]}, json=rig.doc)
+        assert saved.is_success, saved.text
+        revision = saved.json()["revision"]
+        with monkeypatch.context() as m:
+            m.setattr(app.ComponentBuilder, "build_runtime_target", change_layout)
+            result = c.post(API + "/open", json=OPEN)
+            assert result.status_code == 409 and "工程或依赖" in result.json()["detail"], result.text
+            assert not rig.children
+        assert revision != c.get(BASE + "/revision").json()["revision"]
+        opened(c)
+
+
+def test_status_only_recalls_acknowledged_observers(rig):
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        key = opened(c)
+
+        def call(op, **kw):
+            return c.post(API + "/command", json={**key, "op": op, **kw})
+
+        status = c.get(API + "/status").json()
+        assert status["breakpoint"] is status["watch"] is None
+        bp = {"node": "gain", "kind": "PUBLISH", "port": "out"}
+        watch = {"node": "gain", "port": "in"}
+        initial = call("breakpoint", **bp, command_id=10).json()
+        assert initial["breakpoint"] == bp and initial["state_revision"] == status["state_revision"] + 1
+        acknowledged = call("watch", **watch, command_id=11).json()
+        assert acknowledged["watch"] == watch and acknowledged["state_revision"] == initial["state_revision"] + 1
+        for op, kw in [("breakpoint", {"kind": "ENTER"}), ("watch", {})]:
+            assert call(op, node="src", **kw).status_code == 409  # 宿主拒绝
+        status = c.get(API + "/status").json()
+        assert status["breakpoint"] == bp and status["watch"] == watch
+        assert status["state_revision"] == acknowledged["state_revision"]
+        cleared = call("breakpoint", kind="", command_id=12).json()
+        assert cleared["breakpoint"] is None
+        assert call("breakpoint", **bp, command_id=10).json() == initial  # 只读旧回执
+        status = c.get(API + "/status").json()
+        assert status["breakpoint"] is None and status["state_revision"] == cleared["state_revision"]
+        assert call("watch").json()["watch"] == {"node": "", "port": ""}
+        assert call("stop").json()["breakpoint"] is None
+        assert c.get(API + "/status").json()["watch"] == {"node": "", "port": ""}
 
 
 def test_replay_source_and_order_are_isolated_from_device_debug(rig):

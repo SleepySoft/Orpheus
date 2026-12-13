@@ -1,7 +1,8 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
 import DebugWorkspace from './DebugWorkspace';
-import { debugTarget, isHostReplayDemo } from './audioDebugModel';
+import { sourcePick, isHostReplayDemo } from './audioDebugModel';
+import { DebugMarker, useDebugCanvas } from './DebugGraph';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
   Background,
@@ -85,7 +86,10 @@ import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
 import { interfaceState, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
 
-const nodeTypes = { orpheus: OrpheusNode };
+function CanvasNode(props) {
+  return <><OrpheusNode {...props} /><DebugMarker id={props.id} marker={props.data.debugMarker} /></>;
+}
+const nodeTypes = { orpheus: CanvasNode };
 const edgeTypes = { audio: AudioEdge, control: ControlEdge, drive: DriveEdge };
 const AUTOSAVE_DELAY_MS = 1500;
 const EMPTY_VIEW = { nodes: [], edges: [] };
@@ -155,7 +159,7 @@ const portSetSignature = (ports) =>
 
 function Editor() {
   const editLease = useEditLease();
-  const { canEdit, canEditRef } = editLease;
+  const { canEditRef } = editLease;
   const [catalog, setCatalog] = useState([]);
   const [projects, setProjects] = useState([]);
   const [examples, setExamples] = useState([]);
@@ -187,6 +191,9 @@ function Editor() {
   const pasteCountRef = useRef(0);
   const [showParams, setShowParams] = useState(false);
   const [debug, setDebug] = useState(null);
+  // 仅冻结工程编辑。保留调试所需的编辑租约，绝不把只读画布当作失去租约。
+  const canEdit = editLease.canEdit && !debug;
+  const debugging = !!debug;
   const [showLesson, setShowLesson] = useState(false);
   const [lessonResult, setLessonResult] = useState(null);
   const [lessonChecking, setLessonChecking] = useState(false);
@@ -486,7 +493,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         if (controller.signal.aborted || snapshot !== snapshotRef.current
             || loadControllerRef.current || saveBusyRef.current || layoutPendingRef.current
             || draggingRef.current || revision === snapshot?.revision) return;
-        if (dirtyRef.current || nodeNotesDirty) {
+        if (debugging || dirtyRef.current || nodeNotesDirty) {
           setExternalChange(true);
           setStatus('检测到磁盘更新，已暂停自动保存；当前草稿仍保留。');
         } else {
@@ -499,7 +506,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       }
     }, 1500);
     return () => { controller.abort(); clearInterval(timer); };
-  }, [current, loading, externalChange, nodeNotesDirty, reloadCurrent]);
+  }, [current, loading, externalChange, nodeNotesDirty, reloadCurrent, debugging]);
 
   useEffect(() => {
     if (loading?.stage !== 'render' || (view.nodes.length && !nodesInitialized)) return undefined;
@@ -679,12 +686,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
-        doSave();
+        if (!debugging) doSave();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [doSave]);
+  }, [doSave, debugging]);
 
   // ---------------------------------------------------------- editing
 
@@ -768,7 +775,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   const onNodesChange = useCallback(
     (changes) => {
-      if (!canEditRef.current) changes = changes.filter((change) => ['select', 'dimensions', 'position'].includes(change.type));
+      if (debugging) changes = changes.filter((c) => c.type === 'select' || c.type === 'dimensions');
+      else if (!canEditRef.current) changes = changes.filter((change) => ['select', 'dimensions', 'position'].includes(change.type));
+      if (!changes.length) return;
       const removed = changes.filter((c) => c.type === 'remove').map((c) => c.id);
       updateView(activeView, (v) => {
         const gone = new Set(removed);
@@ -802,7 +811,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         return { id: change.id, position };
       }));
     },
-    [activeView, selectedId, updateView, canEditRef, saveViewPositions]
+    [activeView, selectedId, updateView, canEditRef, saveViewPositions, debugging]
   );
 
   /** 显式删除选中节点（多选/单选通用；连边一并清理）。 */
@@ -878,14 +887,15 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   const onEdgesChange = useCallback(
     (changes) => {
-      if (!canEditRef.current) changes = changes.filter((change) => change.type === 'select');
+      if (debugging || !canEditRef.current) changes = changes.filter((change) => change.type === 'select');
       updateView(activeView, (v) => ({ ...v, edges: applyEdgeChanges(changes, v.edges) }));
       if (changes.some((c) => ['remove', 'add'].includes(c.type))) setDirty(true);
     },
-    [activeView, updateView, canEditRef]
+    [activeView, updateView, canEditRef, debugging]
   );
 
   useEffect(() => {
+    if (debugging) return undefined;
     const onKey = (event) => {
       if (!(event.ctrlKey || event.metaKey) || event.altKey || !current) return;
       if (event.target?.closest?.('input, textarea, select, [contenteditable="true"]')) return;
@@ -911,7 +921,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeView, current, selectedIds, updateView, view, canEditRef]);
+  }, [activeView, current, selectedIds, updateView, view, canEditRef, debugging]);
 
   const [connectingStep, setConnectingStep] = useState(null);
   const onConnect = useCallback(
@@ -1276,6 +1286,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setSelectedIds([]);
   }, []);
 
+  const debugCanvas = useDebugCanvas({
+    debug, setDebug, current, activeView, activateView, ready: nodesInitialized, canEdit: editLease.canEdit,
+    path: viewPaths[activeView] === viewPath ? viewPath : null, externalChange,
+  });
+
   const onLocateParam = useCallback(
     (viewKey, nodeId) => {
       activateView(viewKey);
@@ -1437,9 +1452,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     (_, node) => {
       const key = node.data.component;
       if (!isSubRef(key) || !views[key]) return;
+      if (debugging && activeView !== 'main' && viewPaths[activeView] !== viewPath) {
+        setStatus('请从主图逐层进入复合实例。');
+        return;
+      }
       activateView(key, [...viewPath, { viewKey: key, nodeId: node.id }]);
     },
-    [activateView, viewPath, views]
+    [activateView, viewPath, views, debugging, activeView, viewPaths]
   );
 
   const closeTab = useCallback(
@@ -2370,8 +2389,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   return (
     <>
-    <div className="app" aria-busy={!!loading} inert={loading || debug ? '' : undefined}>
-      <EditorHeader project={current} projects={projects} examples={examples}
+    <div className={debugging ? 'app debugging' : 'app'} aria-busy={!!loading} inert={loading ? '' : undefined}>
+      {!debug && <EditorHeader project={current} projects={projects} examples={examples}
         editing={{ canEdit, leaseStatus: editLease.status, leaseMessage: editLease.message,
           dirty, notesDirty: nodeNotesDirty, saving, autoSave, externalChange }}
         canvas={{ selectedCount: selectedIds.length, nodeCount: view.nodes.length,
@@ -2389,8 +2408,15 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           settings: () => setShowSettings(true), palette: () => setLeftOpen((value) => !value),
           inspector: () => setRightOpen((value) => !value), controlLinks: setShowControlLinks,
           driveDisplay: setDriveDisplay, debugMode: setDebugMode,
-          debugWorkspace: () => setDebug({ project: current, hostDemo: isHostReplayDemo(doc?.graph?.nodes),
-            target: debugTarget(activeView, viewPaths[activeView] === viewPath ? viewPath : [], selectedNode, inspectedEdge) }),
+          debugWorkspace: () => {
+            if (!snapshotRef.current?.revision || snapshotRef.current.name !== current || dirtyRef.current
+                || layoutPendingRef.current || saveBusyRef.current || draggingRef.current) {
+              setStatus('请先等待工程和布局保存完成，再进入音频调试。');
+              return;
+            }
+            setDebug({ project: current, revision: snapshotRef.current.revision, views,
+              hostDemo: isHostReplayDemo(doc?.graph?.nodes), pick: sourcePick(debugCanvas.prefix, selectedNode, inspectedEdge) });
+          },
           target: setRtTarget, refreshPorts: refreshSerialPorts, baud: setSerialBaud, pace: setPaceRun,
           run: doRun, stop: doRtStop, compile: doCompile, buildComponents: doBuildComponents,
           generate: doGenerate, runGenerated: doRunGenerated,
@@ -2398,7 +2424,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           reload: () => {
             if (window.confirm('重新加载将放弃此页面未保存的工程和节点笔记。')) reloadCurrent();
           },
-        }} />
+        }} />}
       {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
       <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
       <ViewNavigation current={current} views={views} openTabs={openTabs} activeView={activeView}
@@ -2406,14 +2432,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         onActivate={activateView} onClose={closeTab}
         onRetainChain={() => setOpenTabs((tabs) => retainChainTabs(tabs, viewPath))} />
       <div className="main">
-        <button
+        {!debug && <button
           className="side-toggle side-toggle-left"
           onClick={() => setLeftOpen((v) => !v)}
           title={leftOpen ? '收起组件库' : '展开组件库'}
         >
           {leftOpen ? '«' : '»'}
-        </button>
-        {leftOpen && (
+        </button>}
+        {!debug && leftOpen && (
           <>
           <div className="side-panel side-panel-left" style={{ width: leftWidth }}>
             <div className="side-panel-header">
@@ -2502,26 +2528,31 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             setStatus(`已注册源码组件 ${report.component.name}`);
           }}
         />}
-        <div className={`canvas canvas-style-${canvasStyle.id} ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={onDrop} onDragOver={onDragOver}>
-          <CanvasStylePicker value={canvasStyle.id} onChange={changeCanvasStyle} />
+        <div className={`canvas canvas-style-${canvasStyle.id} ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={debug ? undefined : onDrop} onDragOver={debug ? undefined : onDragOver}>
+          {!debug && <CanvasStylePicker value={canvasStyle.id} onChange={changeCanvasStyle} />}
           <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} driveDisplay={driveDisplay} />
           <CanvasStyleContext.Provider value={canvasStyle}>
-          <NodeActionsContext.Provider value={{ showResources: handleShowResources, showControlLinks, revealSubExport,
+          <NodeActionsContext.Provider value={{ showResources: debug ? () => {} : handleShowResources,
+            showControlLinks, revealSubExport: debug ? () => {} : revealSubExport,
             showNodeReading: (nodeId, tab, ownerDocument) => openNodeReading(activeView, nodeId, tab, null, ownerDocument),
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
-            nodes={canvasNodes}
+            nodes={debug ? canvasNodes.map((n) => debugCanvas.decorate(n, onNodeDoubleClick)) : canvasNodes}
             edges={displayEdges}
             onNodesChange={onNodesChange}
             onEdgesChange={onEdgesChange}
-            onConnect={onConnect}
-            onConnectStart={onConnectStart}
-            onConnectEnd={onConnectEnd}
-            onEdgeUpdate={(edge, params) => onConnect(params, edge)}
-            onNodeClick={(_, node) => { setHighlightedExport(null); setEdgeInspection(null); setSelectedId(node.id); }}
+            onConnect={debug ? undefined : onConnect}
+            onConnectStart={debug ? undefined : onConnectStart}
+            onConnectEnd={debug ? undefined : onConnectEnd}
+            onEdgeUpdate={debug ? undefined : (edge, params) => onConnect(params, edge)}
+            onNodeClick={(_, node) => {
+              setHighlightedExport(null); setEdgeInspection(null); setSelectedId(node.id);
+              if (debug) debugCanvas.pick(node);
+            }}
             onEdgeClick={(_, edge) => {
               setHighlightedExport(null);
+              if (debug && edge.type === 'audio') debugCanvas.pick(null, edge);
               if (edge.type === 'audio'
                 || (edge.type === 'control' && edge.data?.mismatch)) {
                 inspectEdge(edge.id);
@@ -2541,7 +2572,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             }}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
-            nodesDraggable
+            nodesDraggable={!debugging}
+            zoomOnDoubleClick={!debugging}
+            elevateNodesOnSelect={!debugging}
             nodesConnectable={canEdit}
             edgesUpdatable={canEdit}
             deleteKeyCode={canEdit ? ['Delete', 'Backspace'] : null}
@@ -2551,13 +2584,15 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             fitView
           >
             <Background />
-            <Controls />
+            <Controls showInteractive={!debugging} />
             <MiniMap />
           </ReactFlow>
           <AlterGroupOverlay nodes={displayNodes} />
           </NodeActionsContext.Provider>
           </CanvasStyleContext.Provider>
         </div>
+        {debug ? <DebugWorkspace project={debug.project} hostDemo={debug.hostDemo} canEdit={editLease.canEdit}
+          graph={debugCanvas.graph} onClose={() => setDebug(null)} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
           contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
           module={activeSub} node={selectedNode} edge={inspectedEdge}
@@ -2617,6 +2652,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         >
           {rightOpen ? '»' : '«'}
         </button>
+        </>}
       </div>
       {showSettings && doc && (
         <ProjectSettings
@@ -2667,7 +2703,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
         initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
         onClose={() => setNodeReading(null)} />}
-      {(log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
+      {!debug && (log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div
             className="bottombar-header"
@@ -2758,9 +2794,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         </div>
       )}
     </div>
-    {debug && <DebugWorkspace project={debug.project} target={debug.target} hostDemo={debug.hostDemo} canEdit={canEdit}
-        onClose={() => setDebug(null)} />}
-      {loading && <ProjectLoading progress={loading} />}
+    {loading && <ProjectLoading progress={loading} />}
     </>
   );
 }

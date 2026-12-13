@@ -1,12 +1,39 @@
-// 编辑器中的“定义”可能有多处挂载，只有从主图进入的完整路径才可匹配运行实例。
-export function debugTarget(viewKey, path, node, edge) {
-  const id = edge?.source || node?.id;
-  if (!id) return null;
-  const nested = viewKey !== 'main';
-  if (nested && (path?.length < 2 || path?.[0]?.viewKey !== 'main' || path[path.length - 1].viewKey !== viewKey
-      || !path.slice(1).every((item) => item.nodeId))) return null;
-  return { node: [...(nested ? path.slice(1).map((item) => item.nodeId) : []), id].join('__'),
-    port: edge?.type === 'audio' ? edge.sourceHandle || '' : '' };
+// 只能使用宿主给出的源实例链。含 "__" 的普通名字不具备路径语义。
+// 每一层都在进入调试时的原图中核对；同一地址多次绑定宁可留空。
+export function sourceBindings(views, nodes = []) {
+  const byId = new Map();
+  const byPath = new Map();
+  const duplicates = new Set();
+  for (const item of nodes) {
+    const path = item.source_path;
+    if (!Array.isArray(path) || !path.length || !path.every((x) => typeof x === 'string' && x)) continue;
+    const trail = [{ viewKey: 'main' }];
+    let viewKey = 'main';
+    for (const id of path.slice(0, -1)) {
+      const child = views[viewKey]?.nodes.find((n) => n.id === id)?.data.component;
+      if (!child?.startsWith('sub:') || !views[child]) break;
+      viewKey = child;
+      trail.push({ viewKey: child, nodeId: id });
+    }
+    const leaf = path[path.length - 1];
+    if (path.length !== trail.length || !views[viewKey]?.nodes.some((n) =>
+      n.id === leaf && n.data.component === item.component)) continue;
+    const key = JSON.stringify(path);
+    if (byPath.has(key)) duplicates.add(key);
+    const address = { id: item.id, path, trail, leaf, viewKey };
+    byId.set(item.id, address);
+    byPath.set(key, address);
+  }
+  duplicates.forEach((key) => byPath.delete(key));
+  for (const [id, a] of byId) if (!byPath.has(JSON.stringify(a.path))) byId.delete(id);
+  return { byId, byPath };
+}
+
+// 只在主图或明确进入的实例路径上选取。共享定义的默认搜索路径不是执行现场。
+export function sourcePick(prefix, node, edge) {
+  const leaf = edge?.source || node?.id;
+  if (!leaf) return null;
+  return { path: prefix && [...prefix, leaf], port: edge?.type === 'audio' ? edge.sourceHandle || '' : '' };
 }
 
 // 导入后工程可改名。只按已保存主图的演示结构推荐，不代替服务端校验，也不自动启动。

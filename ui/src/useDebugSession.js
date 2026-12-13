@@ -13,6 +13,7 @@ export default function useDebugSession(project, canEdit, onClose) {
   const [failure, setFailure] = useState('');
   const [stale, setStale] = useState('');
   const session = useRef(null);
+  const latest = useRef(null);
   const mutation = useRef('');
   const reading = useRef(null);
   const version = useRef(0);
@@ -21,6 +22,7 @@ export default function useDebugSession(project, canEdit, onClose) {
   const accept = useCallback((next) => {
     if (!next?.ok || !next.state) throw new Error(next?.detail || next?.error || '调试端点未返回有效状态');
     session.current = next.session_id;
+    latest.current = next;
     setSnapshot((old) => {
       const same = old && old.session_id === next.session_id && old.run_id === next.run_id;
       return { ...next, events: mergeTrace(same ? old.events : [], next),
@@ -29,14 +31,16 @@ export default function useDebugSession(project, canEdit, onClose) {
     setStale('');
   }, []);
 
-  // 变更优先于读。旧轮询不得覆盖命令后的停点、代次或新会话。
+  // 已发出的查询可令服务端提升状态版本。后续命令在同一次读之后串行发送。
   const refresh = useCallback(async () => {
     if (!canEdit || mutation.current || reading.current) return;
     const controller = new AbortController();
-    reading.current = controller;
+    const poll = { controller };
+    reading.current = poll;
     const ticket = version.current;
     try {
-      const reply = await api.debugStatus(project, controller.signal);
+      poll.result = api.debugStatus(project, controller.signal);
+      const reply = await poll.result;
       if (ticket !== version.current) return;
       if (session.current && session.current !== reply.session_id) {
         setFailure('原调试会话已结束或更换，请核实当前会话。');
@@ -45,7 +49,7 @@ export default function useDebugSession(project, canEdit, onClose) {
     } catch (err) {
       if (ticket === version.current) setStale(detail(err));
     } finally {
-      if (reading.current === controller) reading.current = null;
+      if (reading.current === poll) reading.current = null;
     }
   }, [canEdit, project, accept]);
 
@@ -54,7 +58,7 @@ export default function useDebugSession(project, canEdit, onClose) {
     else setSnapshot(null);
     return () => {
       version.current += 1;
-      reading.current?.abort();
+      reading.current?.controller.abort();
       reading.current = null;
       mutation.current = '';
     };
@@ -75,15 +79,31 @@ export default function useDebugSession(project, canEdit, onClose) {
     if (stale && !closing && op !== 'stop') return false;
     mutation.current = op;
     const ticket = ++version.current;
-    reading.current?.abort();
-    reading.current = null;
+    const pending = reading.current;
+    const stopping = closing || op === 'stop';
+    if (stopping) pending?.controller.abort();
     setBusy(op);
     setFailure('');
     commandId.current = Math.max(Date.now(), commandId.current + 1);
     try {
+      let state = snapshot;
+      if (!stopping) {
+        const fresh = pending ? await pending.result : latest.current;
+        if (ticket !== version.current) return false;
+        if (fresh && (pending || fresh.state_revision !== snapshot.state_revision)) {
+          accept(fresh);
+          // 观察点延迟至拍首生效，允许该读刷新版本号，但不能将旧点击送入另一会话或停点。
+          if (['session_id', 'run_id', 'pause_id', 'state', 'project_revision'].some((k) => fresh[k] !== snapshot[k])
+              || ['watch', 'breakpoint'].some((k) => JSON.stringify(fresh[k]) !== JSON.stringify(snapshot[k]))) {
+            setFailure('调试状态已变化，本次操作未发送，请在新状态下重新选择。');
+            return false;
+          }
+          state = fresh;
+        }
+      }
       const result = opening ? await api.debugOpen(project, fields)
         : closing ? await api.debugClose(project, snapshot.session_id)
-          : await api.debugCommand(project, commandFields(snapshot, op, fields, commandId.current));
+          : await api.debugCommand(project, commandFields(state, op, fields, commandId.current));
       if (ticket !== version.current) return false;
       if (closing) {
         if (result?.ok !== true || result.complete === false) throw new Error('调试宿主未完整收尾，请刷新核实。');

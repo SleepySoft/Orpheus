@@ -78,6 +78,9 @@ test('合成输入：断点、原栈单步、缓存续拍、历史与新段', as
   await panel.getByLabel('运行实例').selectOption('src');
   await panel.getByLabel('观察端口').selectOption('out');
   await btn('应用观察').click();
+  await expect(panel).toContainText('观察：src:out');
+  // 已下发不代表当前拍已采样，等下一 TICK_BEGIN 确认观察代次后再停。
+  await expect(state).toContainText('观察代次 2');
   await btn('设置断点').click();
   await expect(state).toContainText('已暂停');
   await expect(point).toContainText('PUBLISH src:out');
