@@ -37,7 +37,7 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   const panel = page.getByRole('dialog', { name: '音频调试工作台' });
   const btn = (label) => panel.getByRole('button', { name: label, exact: true });
   const point = panel.getByRole('region', { name: '调试快照' });
-  const state = panel.getByRole('region', { name: '执行控制' });
+  const state = panel.getByRole('region', { name: '运行状态' });
   const timeline = panel.getByRole('region', { name: '调用与交付记录' });
   const inputs = panel.getByRole('region', { name: '输入录波' });
   const entry = point.getByRole('region', { name: '调用输入' });

@@ -265,12 +265,7 @@ export default function DebugTimeline({ s, selected, onSelect, stale, children, 
   // 用户主动换事件或真实停点变化时才回到本次证据；轮询、拖动、查看配置均不抢滚动。
   useLayoutEffect(() => {
     const body = snapshot.current?.closest('.dbg-body');
-    if (body && focusId && !concise) {
-      const toolbar = body.querySelector('.dbg-control');
-      const offset = getComputedStyle(toolbar).position === 'sticky' ? toolbar.offsetHeight + 5 : 0;
-      body.scrollTop += snapshot.current.getBoundingClientRect().top - body.getBoundingClientRect().top - offset;
-    }
-    if (body && focusId && concise) body.scrollTop = 0;
+    if (body && focusId) body.scrollTop = 0;
   }, [focusId, concise]);
   const name = item?.kind === 'ENTRY_REJECTED' ? '入口被拒绝' : eventNames[item?.kind] || item?.kind;
   const list = <section className="dbg-card" aria-label="调用与交付记录">
@@ -293,7 +288,6 @@ export default function DebugTimeline({ s, selected, onSelect, stale, children, 
         <h3>{emptyPick ? '图上选择' : selected ? '历史查看' : stale ? '上次记录 · 状态待确认' : paused ? '执行停点' : '最近事件'}</h3>
         <button disabled={current <= 0} onClick={() => onSelect(trace[current - 1])}>上一事件</button>
         <button disabled={current < 0 || current >= trace.length - 1} onClick={() => onSelect(trace[current + 1])}>下一事件</button>
-        {!concise && <button disabled={!selected} onClick={() => onSelect(null)}>回到执行点</button>}
       </div>
       {emptyPick && <p className="dbg-muted">{emptyPick}</p>}
       {!item && !emptyPick && <p className="dbg-muted">设置输出端口的发布断点，启动后可对照本次输入、输出和内部状态。</p>}

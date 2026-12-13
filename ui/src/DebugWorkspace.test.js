@@ -234,6 +234,75 @@ describe('独立调试工作台', () => {
     expect(last()).toBeNull();
   });
 
+  test('回看时可改后续入口断点，但不推进。只认 ACK，不把同一实例的发布断点当入口', async () => {
+    const graph = { revision: 'A', pathKnown: true, views: { main: {
+      nodes: paused.nodes.map((n) => ({ id: n.id, data: { component: 'gain' } })),
+    } }, publish: jest.fn(), locate: jest.fn(), quick: { current: null } };
+    const wire = { ...paused, capabilities: { ...paused.capabilities, next_call: true }, project_revision: 'A',
+      nodes: paused.nodes.map((n) => ({ ...n, source_path: [n.id] })), events: [
+        { seq: 1, node: 'left__gain', kind: 'ENTER', tick: 0 }, { ...publish, tick: 0 },
+      ], breakpoint: { node: 'left__gain', kind: 'PUBLISH', port: 'out' } };
+    const marker = () => graph.publish.mock.calls.at(-1)[0];
+    api.debugStatus.mockResolvedValue(wire);
+    await render({ graph });
+    await click('上一事件');
+    expect(marker().history.id).toBe('left__gain');
+    expect(marker().stop.id).toBe('right__gain');
+    expect(marker().disabled).toBe(false);
+    expect(button('到下一节点')).toBeUndefined();
+    let ack;
+    api.debugCommand.mockReturnValueOnce(new Promise((done) => { ack = done; }));
+    await act(async () => { graph.quick.current('left__gain'); graph.quick.current('left__gain'); });
+    expect(api.debugCommand).toHaveBeenCalledTimes(1);
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
+      op: 'breakpoint', node: 'left__gain', kind: 'ENTER', port: '', run_id: 8, pause_id: 2,
+    }));
+    expect(marker().breakpoint.kind).toBe('PUBLISH');
+    expect(marker().disabled).toBe(true);
+    await act(async () => ack({ ...wire, breakpoint: { node: 'left__gain', kind: 'ENTER', port: '' } }));
+    expect(marker().breakpoint.kind).toBe('ENTER');
+    expect(marker().history.id).toBe('left__gain');
+    expect(button('到下一节点')).toBeUndefined();
+    await click('收起调试');
+    api.debugCommand.mockRejectedValueOnce(new Error('拒绝清除'));
+    await act(async () => graph.quick.current('left__gain'));
+    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({
+      op: 'breakpoint', node: '', kind: '', port: '', pause_id: 2,
+    }));
+    expect(el.querySelector('.dbg-mini').textContent).toContain('指令失败');
+    expect(marker()).toBeNull();
+    expect(button('停止调试').disabled).toBe(false);
+    await render({ graph, canEdit: false });
+    expect(el.querySelector('.dbg-mini').textContent).toContain('编辑权已失效');
+    expect(el.querySelector('[role="toolbar"]')).toBeNull();
+  });
+
+  test('浮动条收起侧栏后仍能用；设备返回仍需确认，拒绝后不下发', async () => {
+    const device = { ...paused, source: 'device', muted: true, mute_confirmed: true,
+      capabilities: { ...paused.capabilities, next_call: true, return_live: true } };
+    api.debugStatus.mockResolvedValue(device);
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await render();
+      await click('收起调试');
+      const tools = el.querySelector('[role="toolbar"]');
+      expect(tools.closest('[hidden]')).toBeNull();
+      const all = [...tools.querySelectorAll('button')];
+      expect(all.length).toBeLessThanOrEqual(5);
+      all.forEach((b) => {
+        expect(b.querySelector('svg')).not.toBeNull();
+        expect(b.title).toContain(b.getAttribute('aria-label'));
+      });
+      await click('回到现场');
+      expect(confirm).toHaveBeenCalledTimes(1);
+      expect(api.debugCommand).not.toHaveBeenCalled();
+      await click('回到现场');
+      expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
+        op: 'return_live', run_id: 8, pause_id: 2,
+      }));
+    } finally { confirm.mockRestore(); }
+  });
+
   test('先完成并发读，只同步同一停点的版本；其他停点禁止补发，读失败仍能停止', async () => {
     await render();
     let resolve;

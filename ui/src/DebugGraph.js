@@ -92,7 +92,8 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
     if (!mapped && !enter && !stop && !history && !point && !watch) return node;
     const classes = [node.className, stop && 'dbg-stop-node', history && 'dbg-history-node',
       point && 'dbg-break-node', watch && 'dbg-watch-node'].filter(Boolean).join(' ');
-    const marker = { stop, history, point, watch, enter, phase: active.phase, nested: !mapped, disabled: active.disabled,
+    const marker = { stop, history, point, watch, enter, phase: active.phase, nested: !mapped,
+      breakpoint: point ? active.breakpoint : null, disabled: active.disabled,
       toggle: mapped && (() => quick.current?.(mapped.id)) };
     const zIndex = history ? 12000 : stop ? 11000 : point ? 9000 : node.zIndex;
     return { ...node, zIndex, className: classes, data: { ...node.data, debugMarker: marker } };
@@ -105,17 +106,26 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
 
 export function DebugMarker({ id, marker }) {
   if (!marker) return null;
-  const { stop, history, point, watch, enter, nested, toggle, disabled } = marker;
-  const title = (point ? '清除断点' : '设置入口断点') + '：' + id;
+  const { stop, history, point, watch, enter, nested, toggle, disabled, breakpoint } = marker;
+  const entry = !!point && breakpoint?.kind === 'ENTER';
+  const title = (entry ? '清除断点' : '设置入口断点') + '：' + id;
+  const other = !entry && point && breakpoint;
+  const kind = other && (eventNames[other.kind] || other.kind);
   return <div className="dbg-node-marker">
     {enter && <button className="nodrag nopan dbg-enter" type="button" aria-label={'进入复合组件：' + id}
       title={'进入复合组件：' + id} onDoubleClick={(e) => e.stopPropagation()}
       onClick={(e) => { e.stopPropagation(); enter(); }}>↳</button>}
-    {toggle && <button type="button" className="nodrag nopan" title={title} aria-label={title}
-      aria-pressed={!!point} disabled={disabled}
-      onDoubleClick={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); toggle(); }}>{point ? '●' : '○'}</button>}
+    {toggle && <button type="button" className="nodrag nopan dbg-breakpoint" aria-label={title}
+      title={other ? title + '（替换' + kind + '断点）' : title} aria-pressed={entry} disabled={disabled}
+      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+      onClick={(e) => { e.stopPropagation(); toggle(); }}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" fill={entry ? 'currentColor' : 'white'} />
+      </svg>
+    </button>}
     {nested && point && <span className="dbg-armed">内有断点</span>}
+    {!nested && other && <span className="dbg-armed">{kind}断点{other.port && ':' + other.port}</span>}
     {stop && <span className="dbg-stop-label">{nested ? '内部停点' : '▶ 停点 · ' + (eventNames[marker.phase] || '当前')}</span>}
     {history && <span className="dbg-history-label">{nested ? '内部历史' : '历史'}</span>}
     {watch && <span className="dbg-watch-label">{nested ? '内部观察' : '观察'}</span>}
@@ -143,8 +153,8 @@ export function useDebugTrace(graph, s, selected, disabled, stale) {
     if (!publish) return;
     const from = (e) => e && { node: e.node, inlet: e.inspection?.driver?.port, pub: parentPublication(s.events, e) };
     publish(bindings && running ? { revision: s.project_revision, bindings, stop, history, point, watch, disabled,
-      phase: pause?.kind, delivery: from(pause), previous: from(selected) } : null);
-  }, [publish, bindings, running, s.project_revision, stop, history, point, watch, disabled, pause, selected, s.events]);
+      phase: pause?.kind, breakpoint: s.breakpoint, delivery: from(pause), previous: from(selected) } : null);
+  }, [publish, bindings, running, s.project_revision, stop, history, point, watch, disabled, pause, selected, s.events, s.breakpoint]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
     const key = here && JSON.stringify([s.run_id, s.pause_id, selected?.seq, here.id]);

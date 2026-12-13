@@ -38,7 +38,7 @@ test('在原画布上设断点、跟随交付和查看历史，跨层定位不�
   const input = shot.getByRole('region', { name: '调用输入' });
   const output = shot.getByRole('region', { name: '本次输出' });
   const internal = shot.getByRole('region', { name: '内部状态' });
-  const state = panel.getByRole('region', { name: '执行控制' });
+  const state = panel.getByRole('region', { name: '运行状态' });
   const coordinates = (id) => node(id).evaluate((el) => el.style.transform);
   const drag = async (id) => {
     const position = await coordinates(id);

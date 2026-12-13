@@ -1,7 +1,8 @@
 import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
 import { useDebugTrace } from './DebugGraph';
 import { useSnapshotReader } from './DebugBlock';
-import { boundaries, eventForPick, eventNames, stateNames, stepReason, steps } from './audioDebugModel';
+import DebugToolbar from './DebugToolbar';
+import { boundaries, eventForPick, eventNames, stateNames } from './audioDebugModel';
 import DebugTimeline, { Capture } from './DebugTimeline';
 import useDebugSession from './useDebugSession';
 import './DebugWorkspace.css';
@@ -41,7 +42,7 @@ function Setup({ busy, disabled, send, consent, setConsent, hostDemo }) {
   </section>;
 }
 
-function Selection({ nodes = [], target, send, disabled, recommend, quick, breakpoint, watch }) {
+function Selection({ nodes = [], target, send, disabled, recommend, quick, breakpoint, watch, watchLocked }) {
   const match = nodes.find((n) => n.id === target?.node);
   const preselected = match && (!target.port || match.outputs.includes(target.port));
   const suggest = recommend && !target && nodes.some((n) => n.id === 'select_ch0' && n.outputs.includes('out'));
@@ -78,7 +79,7 @@ function Selection({ nodes = [], target, send, disabled, recommend, quick, break
     if (disabled || !nodes.some((item) => item.id === id)) return;
     changeNode(id);
     setKind('ENTER');
-    setBreak(breakpoint?.node === id ? '' : 'ENTER', id);
+    setBreak(breakpoint?.node === id && breakpoint.kind === 'ENTER' ? '' : 'ENTER', id);
   });
   return <section className="dbg-card dbg-selection" aria-label="实例与断点" ref={pane}>
     <div className="dbg-flex">
@@ -100,8 +101,8 @@ function Selection({ nodes = [], target, send, disabled, recommend, quick, break
         {active?.inputs?.filter((key) => !active.outputs.includes(key)).map((key) =>
           <option key={key} value={key}>输入 · {key}</option>)}
       </select></label>
-      <button disabled={disabled || !valid} onClick={() => observe(false)}>应用观察</button>
-      <button disabled={disabled} onClick={() => observe(true)}>观察全部</button>
+      <button disabled={disabled || watchLocked || !valid} onClick={() => observe(false)}>应用观察</button>
+      <button disabled={disabled || watchLocked} onClick={() => observe(true)}>观察全部</button>
       <label>断点位置<select value={kind} disabled={disabled} onChange={(e) => setKind(e.target.value)}>
         {Object.entries(eventNames).filter(([k]) => k !== 'RESUME').map(([k, v]) =>
           <option key={k} value={k}>{v} · {k}</option>)}
@@ -140,7 +141,8 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
   const stopped = s.state === 'STOPPED';
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
   const ended = replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT'));
-  const locked = disabled || stopped || !!ended || !!s.draining || history;
+  // 查看游标只禁止推进；未来的中断条件始终绑定真正的会话和停点。
+  const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
   const trace = useDebugTrace(graph, s, selected, locked, stale);
   const unlinked = graph && !trace.linked;
   const pick = trace.target?.pick;
@@ -160,7 +162,6 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
   }, [pick, trace.target, s.events, s.current, s.run_id, concise, paused, unlinked]);
   const reader = useSnapshotReader(project, s, concise && !compact && !stale && !unlinked);
   const end = s.current?.kind === 'TICK_END' || s.reason === 'WAIT_INPUT';
-  const primary = end ? 'step_tick' : 'next_call';
   const place = s.current?.node || (end ? '拍末' : s.current?.kind === 'TICK_BEGIN' ? '拍首' : '任务');
   const category = eventNames[s.current?.kind] || s.current?.kind;
   const run = (op) => {
@@ -174,13 +175,15 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
     : stopped ? '设备会话已停止' : armed ? '设备未启动'
       : s.muted === true ? (s.mute_confirmed ? '设备 · 回调已送静音' : '设备 · 静音待确认')
         : s.muted === false ? '设备 · 未静音' : '设备状态未知';
-  return <div className={concise ? 'dbg-follow' : 'dbg-advanced'}>
-    <section className={'dbg-card dbg-control' + (paused && !ended && !stale ? ' dbg-paused' : '')} aria-label="执行控制">
+  return <>
+    <DebugToolbar {...{ s, concise, busy, disabled, run, history, armed, paused, stopped, ended, end, liveAvailable }}
+      blocked={disabled || unlinked} back={() => select(null)}
+      toggleMode={() => { if (emptyPick) setCursor(null); setAdvanced(!advanced); }} />
+    <div className={concise ? 'dbg-follow' : 'dbg-advanced'}>
+    <section className={'dbg-card dbg-control' + (paused && !ended && !stale ? ' dbg-paused' : '')} aria-label="运行状态">
       {s.capabilities?.next_call === true && <div className="dbg-flex dbg-mode">
         <strong>{concise ? '跟块单步' : '高级调试'}</strong>
-        <button onClick={() => { if (emptyPick) setCursor(null); setAdvanced(!advanced); }}>
-          {concise ? '高级调试' : '跟块单步'}
-        </button>
+        {concise && paused && !ended && !history && <small>{end ? '下一拍取连续缓存' : '下一站待实际派发'}</small>}
       </div>}
       {concise && <div className="dbg-flex dbg-focus-line">
         <strong role="status">{stale ? '上次状态 · ' : ''}{stateNames[s.state] || s.state}</strong>
@@ -191,17 +194,10 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
         <span className="dbg-warning">{boundaries[s.reason] || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason)
           ? '组件处理异常 · ' + s.reason : '')}</span>
       </div>}
-      {concise && paused && !ended && !history && <div className="dbg-flex dbg-buttons">
-        <button className="dbg-primary" disabled={disabled || unlinked || !!stepReason(s, primary)}
-          title={end ? '取下一完整缓存块，执行至拍末或更早的停点' : '本拍下一个实际入口，遇断点、故障或拍末会先停下'}
-          onClick={() => run(primary)}>{end ? '执行下一拍' : '到下一节点'}</button>
-        <button disabled={disabled || unlinked || !!stepReason(s, 'continue')} onClick={() => run('continue')}>继续调试</button>
-        <small>{end ? '不跨缺口' : '下一站待实际派发'}</small>
-      </div>}
-      {concise && history && <div className="dbg-flex dbg-actions">
-        <button onClick={() => select(null)}>回到执行点</button>
-        <b className="dbg-trace-history">{emptyPick ? '图上选择' : '历史'} · 不推进执行</b>
-      </div>}
+      {history && <b className="dbg-trace-history">{emptyPick ? '图上选择' : '历史'} · 不推进执行，可设置后续断点</b>}
+      {concise && s.breakpoint && <div className="dbg-break-info" role="status">断点 · {[
+        s.breakpoint.node, s.breakpoint.port, eventNames[s.breakpoint.kind] || s.breakpoint.kind,
+      ].filter(Boolean).join(' · ')}</div>}
       {graph && <div className="dbg-flex dbg-link">
         {unlinked ? <span role="alert">{stale ? '状态未确认' : '保存版本不一致'}，已停用原图标记与选点。请退出后重新加载。</span> :
           <span className="dbg-linked" title={s.project_revision}>已核对保存版本</span>}
@@ -225,19 +221,6 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
         <span className="dbg-warning">{boundaries[s.reason] || s.reason}</span></>}
       </div>
       {replay && armed && <HostFeed s={s} />}
-      <div className="dbg-flex dbg-buttons">
-        {armed && <button disabled={disabled || unlinked} className="dbg-primary" onClick={() => run('start')}>
-          {replay ? '启动宿主调试' : device ? '启动设备调试' : '启动合成调试'}</button>}
-        {(!concise || s.state === 'RUNNING') && <button disabled={disabled || s.state !== 'RUNNING'} onClick={() => send('pause')}>暂停执行</button>}
-        {!concise && steps.map(([op, label, hint]) => {
-          const reason = stepReason(s, op);
-          return <button key={op} disabled={disabled || unlinked || history || !!reason}
-            title={history ? '请先回到执行点' : reason || hint} onClick={() => run(op)}>{label}</button>;
-        })}
-        {liveAvailable && (!concise || (paused && !history)) && <button disabled={disabled || unlinked || history || !paused} onClick={() => run('return_live')}
-          title="停止消费旧缓存，重建运行历史并从新输入恢复">回到现场</button>}
-        <button className="dbg-stop" disabled={!!busy || stopped || s.state === 'STOPPING'} onClick={() => send('stop')}>停止调试</button>
-      </div>
       {(!concise || stopped || ended || armed || device) &&
       (armed || ended || stopped || history || !paused || device || s.current?.kind === 'TICK_END') &&
       <p className="dbg-muted">{history ? '正在查看历史事件，回到执行点后才可单步。' :
@@ -265,11 +248,12 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
       reader={reader} concise={concise} emptyPick={emptyPick}>
       <div className="dbg-selection-wrap" hidden={concise}>
         <Selection nodes={s.nodes} target={graph ? trace.target : target} recommend={replay && hostDemo}
-          send={send} disabled={locked || unlinked} quick={graph?.quick} breakpoint={s.breakpoint} watch={s.watch} />
+          send={send} disabled={locked || unlinked} watchLocked={history} quick={graph?.quick} breakpoint={s.breakpoint} watch={s.watch} />
       </div>
     </DebugTimeline>
     {!concise && <Capture key={'capture-' + s.run_id} s={s} disabled={disabled} send={send} />}
-  </div>;
+    </div>
+  </>;
 }
 
 export default function DebugWorkspace({ project, target, canEdit, onClose, hostDemo, graph }) {
@@ -289,15 +273,16 @@ export default function DebugWorkspace({ project, target, canEdit, onClose, host
       {!compact && canEdit && <button disabled={!!busy} onClick={refresh}>刷新状态</button>}
       <button aria-expanded={!compact} onClick={() => setCompact(!compact)}>{compact ? '展开调试' : '收起调试'}</button>
       <button disabled={!!busy} onClick={exit}>退出调试</button>
-      {compact && active && canEdit && <button className="dbg-stop" disabled={!!busy} onClick={() => send('stop')}>停止调试</button>}
     </div>
-    {compact && <div className="dbg-mini">
-      {!canEdit ? '编辑权已失效' : stale || graph?.changed ? '状态待核实' :
+    {compact && <div className="dbg-mini" role="status">
+      {!canEdit ? '编辑权已失效' : stale || graph?.changed || (s?.session_id && graph && graph.revision !== s.project_revision)
+        ? '状态待核实，展开后刷新' :
         <>{s?.source === 'device' && <b>设备调试 · </b>}{stateNames[s?.state]} {s?.current?.node}</>}
+      {canEdit && failure && <div role="alert" title={failure}>指令失败，请展开查看</div>}
     </div>}
-    <div className="dbg-body" hidden={compact}>
-      <div className="dbg-tip"><strong title={project}>{project}</strong> · 可拖动节点，临时布局退出即还原，连线与参数锁定。
-        {active && '点节点或边查看，圆圈设入口断点。'}
+    <div className="dbg-body" hidden={compact && !(s?.session_id && canEdit)}>
+      <div className="dbg-tip"><strong title={project}>{project}</strong> · 拖动仅本次有效。
+        {active && '点节点看数据，点圆设入口断点。'}
         {!s?.session_id && graph?.moved && <button onClick={graph.resetPositions}>还原临时布局</button>}
       </div>
       {graph?.changed && !s?.session_id && <div role="alert">磁盘版本已变化，请退出并重新加载工程。</div>}

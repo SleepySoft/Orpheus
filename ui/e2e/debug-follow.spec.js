@@ -25,7 +25,7 @@ test('跟块到实际入口，图上回看整块与同拍两次 FIFO 调用，�
   await page.goto('/');
   const project = page.getByLabel('当前工程', { exact: true });
   const panel = page.getByRole('dialog', { name: '音频调试工作台' });
-  const control = panel.getByRole('region', { name: '执行控制' });
+  const control = panel.getByRole('region', { name: '运行状态' });
   const point = panel.getByRole('region', { name: '调试快照' });
   const input = point.getByRole('region', { name: '调用输入' });
   const output = point.getByRole('region', { name: '本次输出' });

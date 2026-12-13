@@ -14,6 +14,8 @@
   color-scheme: dark;
 }
 .audio-debug.dbg-compact { flex-basis: 124px; overflow-y: auto; }
+.audio-debug.dbg-compact .dbg-bar { display: grid; }
+.audio-debug.dbg-compact .dbg-bar h2 { font-size: 13px; white-space: nowrap; }
 .audio-debug .dbg-body[hidden] { display: none; }
 .audio-debug .dbg-mini { padding: 9px; overflow-wrap: anywhere; }
 .audio-debug .dbg-tip { color: #a9c2d5; font-size: 12px; }
@@ -74,12 +76,10 @@
 .audio-debug .dbg-columns:not(.dbg-focused) > .dbg-selection-wrap { grid-row: 1; }
 .audio-debug .dbg-mode { justify-content: space-between; }
 .audio-debug .dbg-mode strong { font-size: 16px; }
-.audio-debug .dbg-follow .dbg-control { position: static; box-shadow: none; }
+.audio-debug .dbg-break-info { color: #ffacb4; }
 .audio-debug .dbg-follow .dbg-control > * + * { margin-top: 6px; }
 .audio-debug .dbg-follow .dbg-focus-line b { flex-basis: 100%; font-size: 15px; }
 .audio-debug .dbg-follow .dbg-link { border: 0; padding: 0; font-size: 12px; }
-.audio-debug .dbg-follow .dbg-buttons { gap: 7px; }
-.audio-debug .dbg-follow .dbg-buttons .dbg-primary { background: #7be0c9; border-color: #7be0c9; padding: 7px 16px; }
 .audio-debug .dbg-follow .dbg-link button { min-height: 26px; font-size: 12px; }
 .audio-debug .dbg-follow .dbg-snapshot { scroll-margin-top: 4px; }
 .audio-debug .dbg-follow .dbg-evidence { padding: 7px; }
@@ -127,16 +127,7 @@
 .audio-debug .dbg-control.dbg-paused { border-color: #735c39; }
 .audio-debug .dbg-paused > * + * { margin-top: 5px; }
 .audio-debug .dbg-paused .dbg-link { padding-bottom: 4px; }
-.audio-debug .dbg-buttons { gap: 4px; }
 .audio-debug .dbg-control details > p { margin-top: 6px; }
-@media (min-height: 760px) and (min-width: 960px) {
-  .audio-debug .dbg-control.dbg-paused:not(:has(details[open])) {
-    position: sticky;
-    top: -1px;
-    z-index: 1;
-    box-shadow: 0 3px 4px #09152799;
-  }
-}
 .audio-debug .dbg-events { max-height: 265px; overflow-y: auto; padding: 3px; }
 .audio-debug .dbg-event {
   display: grid; align-items: center; grid-template-columns: 15% 20% 45% 20%;
@@ -168,7 +159,50 @@
   .audio-debug .dbg-body { padding: 8px; }
 }
 
-.debugging .canvas { min-width: 0; min-height: 0; }
+/* 工具条浮在画布上沿。默认留出一行，不盖住图顶的断点；收起右栏后仍可用。 */
+.debugging .canvas { min-width: 0; min-height: 0; padding-top: 54px; box-sizing: border-box; }
+.debugging .signal-legend { pointer-events: none; }
+.audio-debug.dbg-compact .dbg-body:not([hidden]) { display: contents; }
+.audio-debug.dbg-compact .dbg-body > :not(.dbg-tools) { display: none; }
+.audio-debug .dbg-tools {
+  position: fixed; top: 8px; left: 8px; z-index: 12;
+  display: flex; align-items: center; gap: 3px; max-width: calc(100vw - 12px);
+  padding: 4px; border-radius: 10px; border: 1px solid #41566b;
+  background: #14273b; box-shadow: 0 3px 9px #0b1b332b;
+}
+.audio-debug .dbg-sr {
+  position: absolute; width: 1px; height: 1px; padding: 0;
+  clip-path: inset(50%); overflow: hidden; white-space: nowrap;
+}
+.audio-debug .dbg-grip {
+  width: 14px; height: 26px; cursor: grab; user-select: none; touch-action: none;
+  background: radial-gradient(circle, #99acbf 1.3px, transparent 1.5px) center / 6px 6px;
+}
+.audio-debug .dbg-grip:active { cursor: grabbing; }
+.audio-debug .dbg-divider { width: 1px; background: #536679; height: 22px; margin: 0 2px; }
+.audio-debug .dbg-tool {
+  position: relative; display: grid; place-items: center; padding: 0;
+  width: 33px; height: 33px; background: transparent; border: 0; color: #daebff;
+}
+.audio-debug .dbg-tool svg {
+  width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2;
+  stroke-linejoin: round; stroke-linecap: round; pointer-events: none;
+}
+.audio-debug .dbg-tool.primary { color: #153444; background: #7be0c9; }
+.audio-debug .dbg-tool.primary:not(:disabled):hover { background: #b5f7ec; }
+.audio-debug .dbg-tool.go { color: #83ead0; }
+.audio-debug .dbg-tool.stop { color: #ff8a91; }
+.audio-debug .dbg-tool.back { color: #9ec4ff; }
+.audio-debug .dbg-tool.stop svg { fill: currentColor; stroke-width: .5; }
+.audio-debug .dbg-tool:focus-visible { outline-offset: 0; }
+@media (max-width: 1150px) {
+  .audio-debug .dbg-tools { gap: 1px; }
+  .audio-debug .dbg-tool { width: 29px; }
+}
+@media (max-width: 900px) {
+  .audio-debug .dbg-tools { flex-wrap: wrap; }
+  .debugging .signal-legend { display: none; }
+}
 .debugging .react-flow__node { cursor: grab; }
 .debugging .react-flow__node.dragging { cursor: grabbing; }
 .debugging .react-flow__node .react-flow__handle { pointer-events: none !important; }
@@ -186,19 +220,21 @@
   box-shadow: 0 0 0 11px #245cbe;
 }
 .dbg-node-marker {
-  position: absolute; z-index: 9; top: -16px; left: -14px;
+  position: absolute; z-index: 9; top: -18px; left: 24px;
   display: flex; align-items: center; gap: 4px; pointer-events: none;
   white-space: nowrap; font: 700 16px/1.45 system-ui, "Microsoft YaHei", sans-serif;
 }
 .dbg-node-marker span { padding: 2px 7px; border: 1px solid #173245; border-radius: 4px; }
 .dbg-node-marker button {
-  pointer-events: auto; cursor: pointer; border: 2px solid #cc3544; background: #fff4f2;
-  padding: 0; width: 32px; height: 32px; font: 700 24px/1 system-ui;
-  color: #b02735; border-radius: 50%; box-shadow: 0 1px 4px #0d233455;
+  display: grid; place-items: center; pointer-events: auto; cursor: pointer; padding: 0;
+  box-sizing: border-box; background: transparent; border: none; border-radius: 4px;
+  width: 36px; height: 36px; color: #cb253d; font: 700 24px/1 system-ui;
 }
-.dbg-node-marker button[aria-pressed=true], .dbg-node-marker .dbg-armed { background: #b52237; color: white; border-color: #fff; }
-.dbg-node-marker button.dbg-enter { color: #503297; border-color: #704bb1; background: #f0ebff; }
-.dbg-node-marker button:disabled { cursor: default; }
+.dbg-node-marker .dbg-breakpoint svg { width: 29px; height: 29px; pointer-events: none; }
+.dbg-node-marker .dbg-breakpoint:hover:not(:disabled) { color: #a50023; background: #fc8d9936; }
+.dbg-node-marker .dbg-armed { background: #b52237; color: white; }
+.dbg-node-marker button.dbg-enter { color: #503297; border: 2px solid #704bb1; background: #f0ebff; }
+.dbg-node-marker button:disabled { cursor: not-allowed; }
 .dbg-node-marker button:focus-visible { outline: 4px solid #2561c4; }
 .dbg-node-marker .dbg-stop-label { color: #342002; background: #ffba38; }
 .dbg-node-marker .dbg-history-label { color: white; background: #2359ad; }
