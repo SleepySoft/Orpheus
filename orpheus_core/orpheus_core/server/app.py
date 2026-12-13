@@ -18,7 +18,7 @@ import time
 import yaml
 import jsonschema
 
-from fastapi import Body, FastAPI, Header, HTTPException, Response, UploadFile
+from fastapi import Body, FastAPI, Header, HTTPException, Request, Response, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, StrictInt, Field
@@ -46,6 +46,7 @@ from orpheus_core.server.manager import ProjectError, ProjectManager, ProjectRec
 from orpheus_core.server.component_resources import resource_files, read_resource
 from orpheus_core.build_state import build_lock, BuildStateError
 from orpheus_core.component_lifecycle import component_status, validate_component, regenerate_component
+from orpheus_core.server.debug_session import DebugSessionManager, debug_owner
 from orpheus_core.server.edit_lease import install_edit_lease
 from orpheus_core.server.bridge_process_session import ProcessBridgeSession
 from orpheus_core.server.session_manager import RuntimeSessionManager
@@ -286,12 +287,16 @@ def create_app(project_root: Path, *,
     manager = ProjectManager(root, registry)
     builder = ComponentBuilder(root, root / "build", registry)
     rt_sessions = RuntimeSessionManager()
+    debug = DebugSessionManager(manager, registry, rt_sessions, app.state.edit_lease)
     hlos_adapters = transport_adapters or default_hlos_adapters()
     state: dict[str, Any] = {}
 
     @app.on_event("shutdown")
     def shutdown_sessions() -> None:
-        rt_sessions.stop_all()
+        try:
+            debug.stop_all()
+        finally:
+            rt_sessions.stop_all()
 
     # ------------------------------------------------------------- helpers
 
@@ -325,19 +330,22 @@ def create_app(project_root: Path, *,
     def start_process_bridge(name: str, rec: ProjectRecord, argv: list[str],
                              plan: ExecutionPlan, log_name: str,
                              auto_stop_after: float | None = None) -> ProcessBridgeSession:
-        session = ProcessBridgeSession(
-            argv, rec.directory, plan.id_map,
-            expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"],
-            log_path=_session_log_path(rec, log_name),
-            auto_stop_after=auto_stop_after,
-        )
-        session.uses_local_component_build = Path(argv[0]).resolve().is_relative_to((root / "build").resolve())
-        try:
-            rt_sessions.adopt(name, session)
-        except Exception:
-            session.close()
-            raise
-        return session
+        device = log_name in {"dynamic-device", "generated-device", "dynamic-local"}
+        with debug.starting(name, device):
+            session = ProcessBridgeSession(
+                argv, rec.directory, plan.id_map,
+                expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+                log_path=_session_log_path(rec, log_name),
+                auto_stop_after=auto_stop_after,
+            )
+            session.uses_audio_device = device
+            session.uses_local_component_build = Path(argv[0]).resolve().is_relative_to((root / "build").resolve())
+            try:
+                rt_sessions.adopt(name, session)
+            except Exception:
+                session.close()
+                raise
+            return session
 
     def run_bridge_batch(rec: ProjectRecord, argv: list[str], plan: ExecutionPlan, log_name: str):
         """全速处理结束后经同一Bridge读取状态，再STOP收尾落盘。"""
@@ -387,7 +395,7 @@ def create_app(project_root: Path, *,
         return plan, gen_dir
 
     def require_build_idle():
-        names = rt_sessions.running_names()
+        names = rt_sessions.running_names() + debug.running_names()
         if names:
             raise HTTPException(409, "请先停止持有动态库的运行会话，再构建组件：" + "、".join(names))
 
@@ -994,6 +1002,7 @@ def create_app(project_root: Path, *,
     @app.delete("/api/projects/{name:project_name}")
     def delete_project(name: str) -> dict[str, Any]:
         try:
+            debug.check_run(name)
             rt_sessions.stop(name)
             manager.delete(name)
         except ProjectError as exc:
@@ -1055,6 +1064,7 @@ def create_app(project_root: Path, *,
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        debug.check_run(name)
         flat = flattened_project(rec)
         active_flat, _ = GraphCompiler(rec.project.registry or registry).prepare_debug_project(flat)
         has_device = any(n.component in DEVICE_COMPONENTS for n in active_flat.graph.nodes.values())
@@ -1150,6 +1160,7 @@ def create_app(project_root: Path, *,
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        debug.check_run(name)
         plan, gen_dir = generate_record(rec)
         require_single_source_host(plan)
 
@@ -1338,6 +1349,25 @@ def create_app(project_root: Path, *,
             f.write(await file.read())
         return {"path": filename, "size": dest.stat().st_size}
 
+    # ---- ADR-0007：调试宿主独立于普通 Bridge；读取快照同样需要本机编辑租约。
+    @app.post("/api/projects/{name:project_name}/debug/open")
+    def debug_open(name: str, request: Request, response: Response, body: dict = Body(...)):
+        owner = debug_owner(request, response)
+        return debug.open(name, owner, body, ensure_target_built, ensure_components_built)
+
+    @app.get("/api/projects/{name:project_name}/debug/status")
+    def debug_status(name: str, request: Request, response: Response, since: int = 0, limit: int = 64):
+        return debug.dispatch(name, debug_owner(request, response),
+                              {"op": "status", "since": since, "limit": limit})
+
+    @app.post("/api/projects/{name:project_name}/debug/command")
+    def debug_command(name: str, request: Request, response: Response, body: dict = Body(...)):
+        return debug.dispatch(name, debug_owner(request, response), body)
+
+    @app.post("/api/projects/{name:project_name}/debug/close")
+    def debug_close(name: str, request: Request, response: Response, body: dict = Body(...)):
+        return debug.dispatch(name, debug_owner(request, response), body, close=True)
+
     # ---- realtime sessions (rt_host subprocess)
 
     @app.post("/api/projects/{name:project_name}/rt/start")
@@ -1346,6 +1376,7 @@ def create_app(project_root: Path, *,
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        debug.check_run(name)
         target = (req.target if req else "local") or "local"
         if target == "serial":
             return _rt_start_serial(name, rec, req)

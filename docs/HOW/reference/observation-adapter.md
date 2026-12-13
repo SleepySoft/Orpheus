@@ -2,7 +2,7 @@
 
 > 状态：设计定案（v1）；第一阶段的生成图模块/宿主解耦已落地，观测点迁移按本文后续阶段实施。
 >
-> **音频调试（决策已定，尚未实现）**：以 [ADR 0007](../../ADR/0007-audio-capture-and-stepping.md)
+> **音频调试（Windows 动态 P0 已接入）**：以 [ADR 0007](../../ADR/0007-audio-capture-and-stepping.md)
 > 和[音频观测与单步执行契约](audio-inspection-and-stepping.md)为准。
 > 下文保留早期迁移提案。`observations`、C 视图、`observation_*` 和 profile 示例不是已发布接口。
 

@@ -3,7 +3,7 @@
 > 状态：2026-11-10 讨论收敛后的设计记录；处理 wrapper 与统计树尚未实现。
 > 本文不修改组件链式调用语义，不实施统计树、bypass 或噪声检测。
 >
-> **音频调试（决策已定，尚未实现）**：以 [ADR 0007](../../ADR/0007-audio-capture-and-stepping.md)
+> **音频调试（Windows 动态 P0 已接入）**：以 [ADR 0007](../../ADR/0007-audio-capture-and-stepping.md)
 > 和[音频观测与单步执行契约](audio-inspection-and-stepping.md)为准。
 > 本文保留 wrapper 与统计树的原设计。第 4 节的进入、交付和返回是候选调试边界，
 > 不授权在声卡回调或中断里等待，也不要求先实现统计树才能调试。

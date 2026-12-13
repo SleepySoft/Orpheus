@@ -1,5 +1,7 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
+import DebugWorkspace from './DebugWorkspace';
+import { debugTarget } from './audioDebugModel';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
   Background,
@@ -184,6 +186,7 @@ function Editor() {
   const clipboardRef = useRef(null);
   const pasteCountRef = useRef(0);
   const [showParams, setShowParams] = useState(false);
+  const [debug, setDebug] = useState(null);
   const [showLesson, setShowLesson] = useState(false);
   const [lessonResult, setLessonResult] = useState(null);
   const [lessonChecking, setLessonChecking] = useState(false);
@@ -2367,7 +2370,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   return (
     <>
-    <div className="app" aria-busy={!!loading} inert={loading ? '' : undefined}>
+    <div className="app" aria-busy={!!loading} inert={loading || debug ? '' : undefined}>
       <EditorHeader project={current} projects={projects} examples={examples}
         editing={{ canEdit, leaseStatus: editLease.status, leaseMessage: editLease.message,
           dirty, notesDirty: nodeNotesDirty, saving, autoSave, externalChange }}
@@ -2386,6 +2389,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           settings: () => setShowSettings(true), palette: () => setLeftOpen((value) => !value),
           inspector: () => setRightOpen((value) => !value), controlLinks: setShowControlLinks,
           driveDisplay: setDriveDisplay, debugMode: setDebugMode,
+          debugWorkspace: () => setDebug({ project: current,
+            target: debugTarget(activeView, viewPaths[activeView] === viewPath ? viewPath : [], selectedNode, inspectedEdge) }),
           target: setRtTarget, refreshPorts: refreshSerialPorts, baud: setSerialBaud, pace: setPaceRun,
           run: doRun, stop: doRtStop, compile: doCompile, buildComponents: doBuildComponents,
           generate: doGenerate, runGenerated: doRunGenerated,
@@ -2753,7 +2758,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         </div>
       )}
     </div>
-    {loading && <ProjectLoading progress={loading} />}
+    {debug && <DebugWorkspace project={debug.project} target={debug.target} canEdit={canEdit}
+        onClose={() => setDebug(null)} />}
+      {loading && <ProjectLoading progress={loading} />}
     </>
   );
 }

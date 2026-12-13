@@ -4,7 +4,7 @@
 - 决策日期：2026-12-13
 - 记录日期：2026-12-13
 - 关联：[ADR-0001](0001-component-owned-continuation.md)、[ADR-0002](0002-drive-and-buffer-separation.md)、[ADR-0003](0003-declared-interfaces-and-host-audio.md)、[ADR-0006](0006-configured-port-contracts.md)
-- 实现状态：仅设计定案；运行时、UI 和设备验收待实施。
+- 实现状态：Windows 单 Task 的动态 P0 已接入原生宿主、服务和工作台；受控合成路径可验收，物理设备门槛仍待实测。
 
 ## 背景与问题
 
@@ -76,7 +76,7 @@
 之后补齐环境记录回放、生成 C 路径一致性及板级有限录波；未达到各自验收门槛时不宣称支持。
 详细任务顺序、状态机、预算和验收见 [HOW 详细设计](../HOW/reference/audio-inspection-and-stepping.md)。
 
-本次只落设计文档，没有实现调试器，也没有进行设备时延或实时余量测试。
+设计定案时未验证设备时延或实时余量。当前实现的能力与限制见 [工作台使用与验证范围](../HOW/09-observation.md)，证据见实施日志。
 
 ## 证据与关联文档
 

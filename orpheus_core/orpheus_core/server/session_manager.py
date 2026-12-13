@@ -32,6 +32,12 @@ class RuntimeSessionManager:
         if session:
             session.stop()
 
+    def has_device_session(self) -> bool:
+        """声卡互斥也覆盖静态生成宿主；不拦截不占设备的串口和远程 Bridge。"""
+        with self._lock:
+            return any(getattr(s, "uses_audio_device", False) and s.running
+                       for s in self._sessions.values())
+
     def running_names(self) -> list[str]:
         """构建前检查持有动态库的本机会话。"""
         with self._lock:

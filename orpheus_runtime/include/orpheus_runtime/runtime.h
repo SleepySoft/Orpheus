@@ -52,8 +52,16 @@ struct Instance {
     std::map<std::string, size_t> slot_index;  // slot key -> slots 下标
 };
 
+class DebugExecution;
+
 class Runtime {
 public:
+    // 仅由独立调试宿主在无在途调用时安装；普通宿主不挂接。
+    bool set_inspector(DebugExecution* inspector) {
+        if (orpheus_fault_load(&process_gate_.active)) return false;
+        inspector_ = inspector;
+        return true;
+    }
     size_t fault_count() const { return fault_index_.size(); }
     int fault_get(size_t index, OrpheusFaultRecord* out) const;
     const char* fault_name(size_t index) const;
@@ -145,6 +153,10 @@ public:
     OrpheusBuffer* get_output_buffer(const std::string& node_id, const std::string& port_id);
 
 private:
+    friend struct DebugChainHooks;
+    DebugExecution* inspector_ = nullptr;
+    static int debug_continue(void* user, uint32_t branch);
+    static int debug_emit(void* user, uint32_t port, const OrpheusDelivery* delivery);
     const HostPortConfig* host_port(const std::string& node_id, const std::string& port_id) const;
     bool host_resource_writable(const std::string& node_id, const std::string& key) const;
     std::atomic<OrpheusBridgeBulkState*> bulk_bridge_{nullptr};

@@ -18,4 +18,4 @@ tags: [orpheus/docs]
 - 想理解系统结构：[[HOW/01-architecture|架构与技术栈]]
 - 想追踪实现进度：[[HOW/implementation-log|实现日志]]
 - 想理解设计选择和演进：[架构决策记录（ADR）](ADR/README.md)
-- 想了解动态录波、断点和单步（已定案，未实现）：[产品需求](WHAT/08-audio-debugging.md)、[技术设计](HOW/reference/audio-inspection-and-stepping.md)、[ADR-0007](ADR/0007-audio-capture-and-stepping.md)
+- 想了解动态录波、断点和单步：[P0 使用](HOW/09-observation.md)、[产品需求](WHAT/08-audio-debugging.md)、[技术设计](HOW/reference/audio-inspection-and-stepping.md)、[ADR-0007](ADR/0007-audio-capture-and-stepping.md)

@@ -1,4 +1,13 @@
+namespace orpheus {
+struct DebugChainHooks {
+    static void result(void* user, int raw, int rc);
+};
+}
+// 只在本翻译单元的静态链函数中观察故障归属后的最终返回值。
+#define ORPHEUS_CHAIN_ON_RESULT(user, raw, rc) ::orpheus::DebugChainHooks::result(user, raw, rc)
 #include "orpheus_runtime/runtime.h"
+#undef ORPHEUS_CHAIN_ON_RESULT
+#include "orpheus_runtime/debug_execution.h"
 
 #include <cstring>
 #include <cstdlib>
@@ -95,6 +104,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
     task_frame_indices_.clear();
     task_timeline_flags_.clear();
     for (const auto& task : plan_.tasks) {
+        task_counters_[task.id] = 0;
         task_frame_indices_[task.id] = 0;
         task_timeline_flags_[task.id] = ORPHEUS_TIMELINE_DISCONTINUITY;
     }
@@ -1599,11 +1609,35 @@ int Runtime::fault_clear(size_t index,uint32_t generation,uint32_t mask) {
     return orpheus_fault_request_clear(fault_index_[index].second,generation,mask);
 }
 
+void DebugChainHooks::result(void* user, int raw, int rc) {
+    auto& binding = *static_cast<Runtime::ChainBinding*>(user);
+    if (auto* debug = binding.runtime->inspector_)
+        debug->finish(*binding.instance, raw, rc);
+}
+
+int Runtime::debug_continue(void* user, uint32_t branch) {
+    const int rc = orpheus_chain_continue(user, branch);
+    if (branch != ORPHEUS_FAULT_QUERY) {
+        auto& binding = *static_cast<ChainBinding*>(static_cast<OrpheusChainCall*>(user)->node->user);
+        binding.runtime->inspector_->resume(*binding.instance, rc);
+    }
+    return rc;
+}
+
+int Runtime::debug_emit(void* user, uint32_t port, const OrpheusDelivery* delivery) {
+    const int rc = orpheus_chain_emit(user, port, delivery);
+    auto& binding = *static_cast<ChainBinding*>(static_cast<OrpheusChainCall*>(user)->node->user);
+    binding.runtime->inspector_->resume(*binding.instance, rc);
+    return rc;
+}
+
 int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
     auto& binding = *static_cast<ChainBinding*>(node->user);
     Runtime& runtime = *binding.runtime;
     const std::string& node_id = binding.instance->node_id;
     const NodeConfig& cfg = *binding.config;
+    auto* debug = runtime.inspector_;
+    if (debug) debug->begin_call();
     if (cfg.timeline_from_delivery && !run->delivery) {
         return ORPHEUS_ERR_INVALID_ARG;
     }
@@ -1611,6 +1645,10 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
     OrpheusChainCall call{node, run};
     OrpheusFaultContinuation continuation{
         {&call, orpheus_chain_continue, node->child_count, orpheus_chain_emit}, orpheus_chain_report_fault};
+    if (debug) {
+        continuation.base.call = debug_continue;
+        continuation.base.emit = debug_emit;
+    }
     ctx.continuation = &continuation.base;
     ctx.scratch = nullptr;
     ctx.scratch_size = 0;
@@ -1683,6 +1721,7 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
         if (result != ORPHEUS_OK) return result;
     }
     node->fault_frame=ctx.frame_index; node->fault_epoch=ctx.epoch;
+    if (debug) debug->enter(inst, cfg, ctx);
     int result = inst.interface_->process(inst.state, &ctx);
     if(result==ORPHEUS_OK && inst.device_output && !orpheus_fault_load(&inst.fault->words[1])) {
         auto& output=*inst.device_output;
@@ -1716,6 +1755,8 @@ int Runtime::publish_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
             if (run->task_mode || !bridge->legacy_rate_bridge) runtime.task_bridge_push(*bridge);
         }
     }
+    if (runtime.inspector_)
+        runtime.inspector_->publish(*binding.instance, *binding.config, 0, nullptr);
     return ORPHEUS_OK;
 }
 
@@ -1728,7 +1769,12 @@ int Runtime::publish_outlet(OrpheusChainNode* node, const OrpheusChainRun* run,
     for (const auto& outlet : binding.delivery_outputs)
         if (outlet.first == output_port) { source = outlet.second; found = true; break; }
     if (!found || !delivery) return ORPHEUS_ERR_INVALID_ARG;
-    if (!source) return delivery->buffer ? ORPHEUS_ERR_INVALID_ARG : ORPHEUS_OK;
+    if (!source) {
+        if (delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
+        if (runtime.inspector_)
+            runtime.inspector_->publish(*binding.instance, *binding.config, output_port, delivery);
+        return ORPHEUS_OK;
+    }
     if (!delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
     const OrpheusBuffer* buffer = delivery->buffer;
     if (buffer->format != source->format || buffer->channels != source->channels
@@ -1762,6 +1808,8 @@ int Runtime::publish_outlet(OrpheusChainNode* node, const OrpheusChainRun* run,
             runtime.task_bridge_push(*bridge, buffer);
         }
     }
+    if (runtime.inspector_)
+        runtime.inspector_->publish(*binding.instance, *binding.config, output_port, delivery);
     return ORPHEUS_OK;
 }
 
@@ -1788,6 +1836,9 @@ int Runtime::process_block(uint32_t frame_count) {
     if(!scope.entered) return ORPHEUS_OK;
     for(auto* output : device_outputs_) output->succeeded=false;
     if(!ready_) return ORPHEUS_ERR_PROCESSING;
+    if (inspector_)
+        inspector_->tick_begin(block_counter_, frame_index_, timeline_epoch_, timeline_flags_,
+                               frame_count, plan_.sample_rate);
     commit_bulk();
     orpheus_bridge_bulk_service(bulk_bridge_.load(std::memory_order_acquire), nullptr);
     const uint32_t advance = frame_count > 0
@@ -1800,6 +1851,7 @@ int Runtime::process_block(uint32_t frame_count) {
     block_counter_++;
     frame_index_ += advance;
     timeline_flags_ = ORPHEUS_TIMELINE_NONE;
+    if (inspector_) inspector_->tick_end(result != ORPHEUS_OK ? result : control_result);
     return result != ORPHEUS_OK ? result : control_result;
 }
 
@@ -1816,6 +1868,10 @@ int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
     }
     if (task == nullptr) return ORPHEUS_ERR_NOT_FOUND;
 
+    if (inspector_)
+        inspector_->tick_begin(task_counters_.at(task_id), task_frame_indices_.at(task_id),
+                               timeline_epoch_, task_timeline_flags_.at(task_id),
+                               frame_count, task->sample_rate);
     commit_bulk(plan_.flow_mode == "task_sequence" ? &task_id : nullptr);
     orpheus_bridge_bulk_service(bulk_bridge_.load(std::memory_order_acquire), task_id.c_str());
     uint64_t& counter = task_counters_[task_id];
@@ -1831,6 +1887,7 @@ int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
     counter++;
     frame_index += advance;
     timeline_flags = ORPHEUS_TIMELINE_NONE;
+    if (inspector_) inspector_->tick_end(result != ORPHEUS_OK ? result : control_result);
     return result != ORPHEUS_OK ? result : control_result;
 }
 

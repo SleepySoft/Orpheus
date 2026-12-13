@@ -71,6 +71,9 @@ static inline int orpheus_chain_enter(OrpheusChainNode* node, const OrpheusChain
     node->propagated_error=0; node->suppressed_error=0; node->reported=false;
     node->fault_frame=0; node->fault_epoch=run->epoch;
     result=node->invoke(node, run);
+#ifdef ORPHEUS_CHAIN_ON_RESULT
+    const int raw_result=result;
+#endif
     if(result && node->reported && node->fault && result!=node->propagated_error)
         orpheus_fault_return_code(node->fault,result);
     if(result!=ORPHEUS_OK && node->fault && !node->reported && result!=node->propagated_error
@@ -82,6 +85,10 @@ static inline int orpheus_chain_enter(OrpheusChainNode* node, const OrpheusChain
         result=recorded ? recorded : ORPHEUS_ERR_PROCESSING;
     }
     node->succeeded=result==ORPHEUS_OK;
+#ifdef ORPHEUS_CHAIN_ON_RESULT
+    /* 仅宿主内部的静态观察点，不改 ABI、返回码或生成图。 */
+    ORPHEUS_CHAIN_ON_RESULT(node->user,raw_result,result);
+#endif
     return result;
 }
 

@@ -223,6 +223,10 @@ export default function EditorHeader({ project, projects, examples, editing, can
         </MenuGroup>
       </>}
       {open === 'build' && <>
+        <MenuGroup title="音频调试">
+          {command('音频调试工作台', '选择观察点、断点和单步。独立会话，不启动普通播放。', 'debugWorkspace',
+            buildReason || (dirty ? '请先保存工程' : '') || (isSerial ? '调试工作台仅支持本机' : ''))}
+        </MenuGroup>
         <MenuGroup title="检查与动态组件">
           {command('检查图', '编译图并生成执行计划；不编译组件 C/C++ 源码', 'compile', idleReason)}
           {command('构建所用组件', '按内容哈希构建本机动态库，包含工程私有组件；不启动运行', 'buildComponents', buildReason)}

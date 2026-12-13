@@ -32,6 +32,23 @@ add_executable(outlet_delivery_smoke outlet_delivery_smoke.c)
 target_include_directories(outlet_delivery_smoke PRIVATE ${CMAKE_SOURCE_DIR}/orpheus_abi/include)
 add_test(NAME outlet_delivery_smoke COMMAND outlet_delivery_smoke)
 
+if(TARGET orpheus_runtime_lib AND TARGET orpheus_builtin_signal_gen)
+    add_executable(debug_execution_smoke debug_execution_smoke.cpp)
+    target_link_libraries(debug_execution_smoke PRIVATE orpheus_runtime_lib)
+    add_dependencies(debug_execution_smoke
+        orpheus_builtin_signal_gen orpheus_builtin_linear_gain orpheus_builtin_null_sink)
+    add_test(NAME debug_execution_smoke
+        COMMAND debug_execution_smoke $<TARGET_FILE_DIR:orpheus_builtin_signal_gen>)
+    set_tests_properties(debug_execution_smoke PROPERTIES TIMEOUT 25)
+endif()
+
+if(TARGET orpheus_debug_host)
+    add_executable(debug_capture_smoke debug_capture_smoke.cpp ../orpheus_runtime/src/debug_capture.cpp)
+    target_include_directories(debug_capture_smoke PRIVATE ../orpheus_runtime/include)
+    add_test(NAME debug_capture_smoke COMMAND debug_capture_smoke)
+    set_tests_properties(debug_capture_smoke PROPERTIES TIMEOUT 20)
+endif()
+
 add_executable(interface_components_smoke interface_components_smoke.c)
 foreach(component constant_source linear_gain null_sink async_bridge)
     set(component_dir ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/${component})

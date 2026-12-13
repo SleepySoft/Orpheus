@@ -1,0 +1,186 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { boundaries, eventNames, stateNames, stepReason, steps } from './audioDebugModel';
+import DebugTimeline, { Capture } from './DebugTimeline';
+import useDebugSession from './useDebugSession';
+import './DebugWorkspace.css';
+
+function Setup({ busy, disabled, send, consent, setConsent }) {
+  const [source, setSource] = useState('synthetic');
+  const [seconds, setSeconds] = useState('10');
+  const device = source === 'device';
+  return <section className="dbg-card dbg-setup">
+    <h3>准备独立调试会话</h3>
+    <p>Windows 本机 · 单任务。使用已保存的工程，需要唯一的默认设备输入。选择合成输入不会打开麦克风或扬声器。</p>
+    <div className="dbg-flex">
+      <label>输入来源 <select value={source} disabled={disabled}
+        onChange={(e) => { setSource(e.target.value); setConsent(false); }}>
+        <option value="synthetic">合成输入 · 不接设备</option>
+        <option value="device">设备调试 · 默认音频设备</option>
+      </select></label>
+      <label>录波总窗（秒） <input type="number" min="1" max="10" step="1" value={seconds}
+        disabled={disabled} onChange={(e) => setSeconds(e.target.value)} /></label>
+    </div>
+    <p className="dbg-muted">1 至 10 秒，含断点前后输入。暂停后按缓存顺序逐拍执行，缺块时停住。实际容量以会话回复为准。</p>
+    {device && <label className="dbg-warning">
+      <input type="checkbox" checked={consent} disabled={disabled} onChange={(e) => setConsent(e.target.checked)} />
+      我允许使用默认麦克风和播放设备，了解会采集音频、可能出声，暂停会断音并丢弃窗外输入。
+    </label>}
+    <p><button className="dbg-primary" disabled={disabled || (device && !consent) || !Number.isInteger(+seconds)
+      || +seconds < 1 || +seconds > 10} onClick={() => send('open', { source, capture_seconds: +seconds })}>
+      {busy ? '正在准备…' : device ? '建立设备调试会话' : '建立合成调试会话'}
+    </button></p>
+  </section>;
+}
+
+function Selection({ nodes = [], target, send, disabled }) {
+  const match = nodes.find((n) => n.id === target?.node);
+  const preselected = match && (!target.port || match.outputs.includes(target.port));
+  const [node, setNode] = useState(preselected ? match.id : '');
+  const [port, setPort] = useState(preselected ? target.port : '');
+  const [kind, setKind] = useState(port ? 'PUBLISH' : 'ENTER');
+  const [watch, setWatch] = useState('');
+  const [point, setPoint] = useState('');
+  const active = nodes.find((n) => n.id === node);
+  const global = kind === 'TICK_BEGIN' || kind === 'TICK_END';
+  const where = [node, port].filter(Boolean).join(':');
+  const output = !!active && active.outputs.includes(port);
+  const valid = !!active && (!port || output || active.inputs?.includes(port));
+  const changeNode = (id) => { setNode(id); setPort(''); };
+  const setBreak = async (value) => {
+    const n = value && !global ? node : '';
+    const p = value === 'PUBLISH' ? port : '';
+    const label = value ? [n, p, eventNames[value]].filter(Boolean).join(' · ') : '已清除';
+    if (await send('breakpoint', { kind: value, node: n, port: p })) setPoint(label);
+  };
+  const observe = async (all) => {
+    if (await send('watch', all ? { node: '', port: '' } : { node, port })) setWatch(all ? '全部实例' : where);
+  };
+  return <section className="dbg-card" aria-label="实例与断点">
+    <div className="dbg-flex">
+      <h3>观察点与断点</h3>
+      <button disabled={disabled || !preselected} onClick={() => {
+        setNode(target.node); setPort(target.port); setKind(target.port ? 'PUBLISH' : 'ENTER');
+      }}>从画布选择带入</button>
+      {target && !preselected && <small>画布选择未匹配当前执行计划，请按实例选择。</small>}
+    </div>
+    <div className="dbg-flex dbg-fields">
+      <label>运行实例<select value={node} disabled={disabled} onChange={(e) => changeNode(e.target.value)}>
+        <option value="">请选择实例…</option>
+        {nodes.map((n) => <option key={n.id} value={n.id}>{n.id} · {n.component}</option>)}
+      </select></label>
+      <label>观察端口<select disabled={disabled || !active} value={port}
+        onChange={(e) => { setPort(e.target.value); if (e.target.value) setKind(active.outputs.includes(e.target.value) ? 'PUBLISH' : 'ENTER'); }}>
+        <option value="">整个实例</option>
+        {active?.outputs.map((key) => <option key={key} value={key}>输出 · {key}</option>)}
+        {active?.inputs?.filter((key) => !active.outputs.includes(key)).map((key) =>
+          <option key={key} value={key}>输入 · {key}</option>)}
+      </select></label>
+      <button disabled={disabled || !valid} onClick={() => observe(false)}>应用观察</button>
+      <button disabled={disabled} onClick={() => observe(true)}>观察全部</button>
+      <label>断点位置<select value={kind} disabled={disabled} onChange={(e) => setKind(e.target.value)}>
+        {Object.entries(eventNames).filter(([k]) => k !== 'RESUME').map(([k, v]) =>
+          <option key={k} value={k}>{v} · {k}</option>)}
+      </select></label>
+      <button disabled={disabled || (!global && !valid) || (kind === 'PUBLISH' && !!port && !output)} onClick={() => setBreak(kind)}>设置断点</button>
+      <button disabled={disabled} onClick={() => setBreak('')}>清除断点</button>
+    </div>
+    <p className="dbg-muted">本页已提交 · 观察：{watch || '—'}　断点：{point || '—'}。观察从下一拍起生效；新设置替换同类旧设置。
+      {global ? '拍首和拍末针对整个任务。' : '输入仅限观察，只有发布断点按输出端口过滤。'}</p>
+  </section>;
+}
+
+function Execution({ s, target, busy, disabled, send, stale, consent }) {
+  const [cursor, setCursor] = useState(null);
+  const selected = cursor?.run === s.run_id ? cursor.event : null;
+  const select = (event) => setCursor(event ? { run: s.run_id, event } : null);
+  const history = !!selected;
+  const device = s.source === 'device';
+  const armed = s.state === 'READY_PAUSED';
+  const stopped = s.state === 'STOPPED';
+  const paused = s.state === 'PAUSED' && s.paused && !s.draining;
+  const run = (op) => {
+    if (device && ((op === 'start' && !consent) || op === 'return_live')
+      && !window.confirm(op === 'start' ? '启动默认设备采集和播放？'
+        : '放弃未处理的缓存，重建算法历史并从新输入恢复设备输出？')) return;
+    send(op);
+  };
+  const audio = stale ? '设备状态未确认' : s.source === 'synthetic' ? '合成 · 未连接声卡'
+    : stopped ? '设备会话已停止' : armed ? '设备未启动'
+      : s.muted === true ? (s.mute_confirmed ? '设备 · 回调已送静音' : '设备 · 静音待确认')
+        : s.muted === false ? '设备 · 未静音' : '设备状态未知';
+  return <>
+    <section className="dbg-card dbg-control" aria-label="执行控制">
+      <div className="dbg-flex">
+        {s.complete === false && <span role="alert">调试宿主未完整收尾</span>}
+        <strong role="status">{stale ? '上次状态：' : ''}{stateNames[s.state] || s.state}</strong>
+        <span className="dbg-badge">{audio}</span>
+        <span>{armed || stopped ? '未推进' : s.feed === 'retained' ? '同段缓存' : s.feed === 'live' ? '实时输入' : '输入待确认'}</span>
+        <span>{s.sample_rate} Hz / {s.block_size} 帧</span>
+        <span>本地帧 {s.current?.frame_index ?? '—'}</span><span>下一源帧 {s.next_source_frame ?? '—'}</span>
+        <span className="dbg-warning">{boundaries[s.reason] || s.reason}</span>
+      </div>
+      <div className="dbg-flex dbg-buttons">
+        {armed && <button disabled={disabled} className="dbg-primary" onClick={() => run('start')}>
+          {device ? '启动设备调试' : '启动合成调试'}</button>}
+        <button disabled={disabled || s.state !== 'RUNNING'} onClick={() => send('pause')}>暂停执行</button>
+        {steps.map(([op, label, hint]) => {
+          const reason = stepReason(s, op);
+          return <button key={op} disabled={disabled || history || !!reason}
+            title={history ? '请先回到执行点' : reason || hint} onClick={() => run(op)}>{label}</button>;
+        })}
+        <button disabled={disabled || history || !paused} onClick={() => run('return_live')}
+          title="停止消费旧缓存，重建运行历史并从新输入恢复">回到现场</button>
+        <button className="dbg-stop" disabled={!!busy || stopped || s.state === 'STOPPING'} onClick={() => send('stop')}>停止调试</button>
+      </div>
+      <p className="dbg-muted">{history ? '正在查看历史事件，回到执行点后才可单步。' :
+        stopped ? '已停止。仅保留页面已读取的记录，关闭后释放会话。' :
+          paused && s.current?.kind === 'TICK_END' ? '已到拍末，只有逐拍和继续调试会取下一缓存块。' :
+            '逐拍与继续调试不恢复播放；回到现场将重建运行历史，仅保留上一段输入供查看。'}</p>
+      <details><summary>会话 {s.session_id} · 运行段 {s.run_id} · 停点 {s.pause_id}</summary>
+        <p>计划 {s.plan_hash || '—'} · 版本 {s.project_revision || '—'} · 观察代次 {s.watch_generation ?? '—'}</p>
+        {device && s.device && <p>设备统计：回调 {s.device.callbacks} 次，静音起点 {s.mute_frame ?? '—'}，
+          输入丢弃 {s.device.input_dropped_frames} 帧，输出丢弃 {s.device.output_dropped_frames} 帧，
+          迟到 {s.device.late_frames} 帧，计划播放延迟 {s.device.play_delay_frames} 帧。</p>}
+        <p>{s.capabilities?.stepping ? '支持真单步' : '不可单步'} · {s.capabilities?.history ? '支持输入历史' : '无输入历史'} ·
+          {s.capabilities?.replay ? '支持回放' : '不支持跨会话回放'}</p>
+      </details>
+    </section>
+    <Selection nodes={s.nodes} target={target} send={send} disabled={disabled || stopped || !!s.draining || history} />
+    <DebugTimeline key={'events-' + s.run_id} s={s} selected={selected} onSelect={select} />
+    <Capture key={'capture-' + s.run_id} s={s} disabled={disabled} send={send} />
+  </>;
+}
+
+export default function DebugWorkspace({ project, target, canEdit, onClose }) {
+  const dialog = useRef(null);
+  const [consent, setConsent] = useState(false);
+  const { s, active, busy, failure, stale, refresh, send } = useDebugSession(project, canEdit, onClose);
+  useEffect(() => {
+    const el = dialog.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  const exit = () => {
+    if (busy) return;
+    if (!canEdit || !s?.session_id) { onClose(); return; }
+    if (!active || window.confirm('结束当前调试并释放会话？未保存的录波和执行历史将不再可用。')) send('close');
+  };
+  const disabled = !!busy || !!stale;
+  return <dialog className="audio-debug" ref={dialog} aria-labelledby="debug-title"
+    onKeyDown={(e) => { e.stopPropagation(); }} onCancel={(e) => { e.preventDefault(); exit(); }}>
+    <div className="dbg-bar">
+      <h2 id="debug-title">音频调试工作台</h2><span title={project}>{project}</span>
+      {canEdit && <button disabled={!!busy} onClick={refresh}>刷新状态</button>}
+      <button disabled={!!busy} onClick={exit}>退出调试</button>
+    </div>
+    <div className="dbg-body">
+      {!canEdit ? <p role="alert">编辑权已失效，不能再读取音频或发送调试指令。请重新接管后检查会话。</p> : <>
+        {busy && <div role="status">正在等待调试宿主确认：{busy}</div>}
+        {(failure || stale) && <div role="alert">{failure} {stale}</div>}
+        {!s ? !stale && <p role="status">正在确认会话…</p> : s.session_id ?
+          <Execution key={s.session_id} {...{ s, target, disabled, busy, send, stale, consent }} /> :
+          <Setup {...{ busy, disabled, send, consent, setConsent }} />}
+      </>}
+    </div>
+  </dialog>;
+}

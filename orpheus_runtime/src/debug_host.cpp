@@ -1,0 +1,519 @@
+// 独立调试进程：只有 start 且 source=device 才打开声卡。stdout 仅输出一行一答 JSON。
+#include "orpheus_runtime/debug_capture.h"
+#include "orpheus_runtime/debug_execution.h"
+#include "orpheus_runtime/runtime.h"
+#include "orpheus_audio_output.h"
+#include "json.hpp"
+
+#define MINIAUDIO_IMPLEMENTATION
+#include "miniaudio.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <iostream>
+#include <memory>
+#include <set>
+#include <stdexcept>
+#include <thread>
+
+namespace {
+using namespace orpheus;
+using namespace orpheus::debug;
+using json = nlohmann::json;
+using Clock = std::chrono::steady_clock;
+
+void require(bool condition, const char* error) {
+    if (!condition) throw std::invalid_argument(error);
+}
+
+uint64_t number(const json& request, const char* key, uint64_t fallback = 0) {
+    if (!request.contains(key)) return fallback;
+    const auto& n = request.at(key);
+    require(n.is_number_unsigned(), "invalid integer");
+    return n.get<uint64_t>();
+}
+
+std::string setting(const NodeConfig& n, const std::string& key, std::string fallback = "") {
+    auto it = n.params.find(key);
+    return it == n.params.end() ? fallback : it->second;
+}
+
+struct Config {
+    Format format{};
+    std::string input, output;
+
+    Config(const Plan& plan, uint32_t seconds) {
+        // 只允许已知无外部作用的内置组件。没有挂接任意 DLL、设备名、环回或跨时钟补偿。
+        static const std::set<std::string> allowed = {
+            "device_in", "device_out", "null_sink", "gain", "mute", "delay", "delay_line",
+            "square", "biquad", "biquad_bank", "iir", "iir_bank", "fir", "fir_bank",
+            "probe_peak", "probe_rms", "probe_waveform", "limiter", "channel_router",
+            "channel_selector", "linear_gain", "soft_clipper"
+        };
+        auto& f = format;
+        f.rate = plan.sample_rate;
+        f.quantum = plan.schedule_tick;
+        require(plan.tasks.size() == 1 && plan.entry_nodes.size() == 1 &&
+                f.rate >= 8000 && f.rate <= 192000 && f.quantum && f.quantum <= 4096 &&
+                f.quantum == plan.block_size, "single fixed-rate task required");
+        for (const auto& kv : plan.node_configs) {
+            const NodeConfig& n = kv.second;
+            const std::string prefix = "orpheus.builtin.";
+            require(n.component.compare(0, prefix.size(), prefix) == 0 && n.library_path.empty() &&
+                    n.host_ports.empty() && allowed.count(n.component.substr(prefix.size())),
+                    "unsupported debug component or external binding");
+            require((n.sample_rate == 0 || n.sample_rate == f.rate) &&
+                    (!n.frames || n.frames == f.quantum) && n.period <= 1 && n.divisor <= 1,
+                    "unsupported component timing");
+            const bool source = n.component == prefix + "device_in";
+            if (!source && n.component != prefix + "device_out") continue;
+            require(setting(n, "device").empty() && setting(n, "source", "microphone") == "microphone",
+                    "only default non-loopback device supported");
+            std::string& id = source ? input : output;
+            require(id.empty(), "multiple inputs or outputs");
+            id = kv.first;
+            const int channels = std::stoi(setting(n, "channels", "2"));
+            require(channels >= 1 && channels <= 32, "invalid channel count");
+            (source ? f.inputs : f.outputs) = uint32_t(channels);
+        }
+        require(!input.empty() && input == plan.entry_nodes.front(), "device_in must drive task");
+        f.capacity = uint64_t(seconds) * f.rate;
+        const uint32_t blocks = (f.rate / 100 + f.quantum - 1) / f.quantum;
+        f.period = blocks * f.quantum;
+        f.depth = 12 * blocks;
+        require(f.capacity >= 2u * f.period &&
+                f.capacity * f.inputs * sizeof(float) <= 128u * 1024u * 1024u &&
+                uint64_t(f.depth) * f.quantum * (f.inputs + f.outputs) * sizeof(float) <= 32u * 1024u * 1024u,
+                "capture or queue budget exceeded");
+    }
+};
+
+const char* encoding(ma_format format) {
+    switch (format) {
+    case ma_format_u8: return "u8";
+    case ma_format_s16: return "s16";
+    case ma_format_s24: return "s24";
+    case ma_format_s32: return "s32";
+    case ma_format_f32: return "f32";
+    default: return "unknown";
+    }
+}
+
+void audio_callback(ma_device* device, void* out, const void* in, ma_uint32 frames) {
+    static_cast<Handoff*>(device->pUserData)->callback(
+        static_cast<const float*>(in), static_cast<float*>(out), frames);
+}
+
+// 每个代次都有独立的设备、队列、录波、时间轴和图。工作线程退出前不能销毁它们。
+class Run {
+public:
+    Handoff io;
+    DebugExecution debug;
+    std::atomic<uint64_t> next{0}, ticks{0}, last_duration_ns{0}, max_duration_ns{0};
+    std::atomic<int> result{0};
+    std::atomic<bool> faulted{false};
+    bool started = false;
+    const char* capture_format = "not_opened";
+    const char* playback_format = "not_opened";
+
+    Run(const Plan& plan, const Config& config, const std::string& components)
+        : io(config.format), staging_(size_t(config.format.quantum) * config.format.inputs),
+          out_(size_t(config.format.quantum) * config.format.outputs) {
+        require(graph_.load_plan(plan, components) == ORPHEUS_OK, "debug graph load failed");
+        input_ = graph_.get_output_buffer(config.input, "out");
+        require(input_ && input_->data && input_->channels == io.format.inputs &&
+                input_->frame_capacity >= io.format.quantum, "invalid device input buffer");
+        if (!config.output.empty()) {
+            output_ = graph_.device_output_buffer(config.output);
+            output_status_ = graph_.output_status(config.output);
+            require(output_ && output_->data && output_status_ && output_->channels == io.format.outputs &&
+                    output_->frame_capacity >= io.format.quantum, "invalid device output buffer");
+        }
+        debug.set_pause_callback(on_pause, this);
+        graph_.set_inspector(&debug);
+    }
+
+    ~Run() { stop(); }
+
+    void start(bool synthetic) {
+        require(!started, "already started");
+        const Format& f = io.format;
+        if (!synthetic) {
+            ma_device_config cfg = ma_device_config_init(f.outputs ? ma_device_type_duplex : ma_device_type_capture);
+            cfg.capture.format = ma_format_f32;
+            cfg.capture.channels = f.inputs;
+            if (f.outputs) {
+                cfg.playback.format = ma_format_f32;
+                cfg.playback.channels = f.outputs;
+            }
+            cfg.sampleRate = f.rate;
+            cfg.periodSizeInFrames = f.period;
+            cfg.dataCallback = audio_callback;
+            cfg.pUserData = &io;
+            require(ma_device_init(nullptr, &cfg, &device_) == MA_SUCCESS, "cannot open audio device");
+            initialized_ = true;
+            // 只允许已报告的样本编码转换，不把驱动的采样率或声道适配隐藏在调试入口。
+            capture_format = encoding(device_.capture.internalFormat);
+            playback_format = f.outputs ? encoding(device_.playback.internalFormat) : "none";
+            require(device_.capture.internalSampleRate == f.rate &&
+                    device_.capture.internalChannels == f.inputs &&
+                    device_.capture.internalFormat != ma_format_unknown,
+                    "capture requires matching native sample rate and channels");
+            if (f.outputs)
+                require(device_.playback.internalSampleRate == f.rate &&
+                        device_.playback.internalChannels == f.outputs &&
+                        device_.playback.internalFormat != ma_format_unknown,
+                        "playback requires matching native sample rate and channels");
+        }
+        started = true;
+        worker_ = std::thread(&Run::process, this);
+        if (synthetic) {
+            capture_format = "f32";
+            playback_format = f.outputs ? "f32" : "none";
+            device_.pUserData = &io;
+            source_ = std::thread(&Run::simulate, this);
+        } else {
+            require(ma_device_start(&device_) == MA_SUCCESS, "cannot start audio device");
+        }
+    }
+
+    void stop() {
+        if (quit_.exchange(true)) return;
+        io.silence();
+        debug.drain(); // 先唤醒协作停点，不能先等图线程退栈。
+        if (initialized_) {
+            ma_device_uninit(&device_);
+            initialized_ = false;
+        }
+        if (source_.joinable()) source_.join();
+        if (worker_.joinable()) worker_.join();
+        io.recorder->finish();
+    }
+
+private:
+    Runtime graph_;
+    ma_device device_{};
+    bool initialized_ = false;
+    std::thread source_, worker_;
+    std::atomic<bool> quit_{false};
+    OrpheusBuffer *input_ = nullptr, *output_ = nullptr;
+    const OrpheusChainNode* output_status_ = nullptr;
+    std::vector<float> staging_, out_;
+    uint64_t current_ = 0;
+
+    static void on_pause(void* ctx) {
+        Run& run = *static_cast<Run*>(ctx);
+        run.io.pause(run.current_);
+    }
+
+    void simulate() {
+        // 和实际设备复用同一回调；绝不调用 ma_device_init/start。
+        const Format& f = io.format;
+        std::vector<float> input(size_t(f.period) * f.inputs), output(size_t(f.period) * f.outputs);
+        uint64_t frame = 0;
+        while (!quit_.load()) {
+            for (uint32_t i = 0; i < f.period; ++i)
+                for (uint32_t c = 0; c < f.inputs; ++c)
+                    input[size_t(i) * f.inputs + c] = float(int((frame + i + 17 * c) % 1024) - 512) / 1024.0f;
+            audio_callback(&device_, output.empty() ? nullptr : output.data(), input.data(), f.period);
+            frame += f.period;
+            const auto until = Clock::now() + std::chrono::microseconds(1000000ULL * f.period / f.rate);
+            while (!quit_.load() && Clock::now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+
+    void process() {
+        const Format& f = io.format;
+        try {
+            while (!quit_.load()) {
+                const uint64_t first = next.load();
+                // 队列满只影响执行段，不破坏可独立浏览的录波。不得自动切换到录波继续跨缺口执行。
+                if (io.queue_overrun.load() || io.incompatible.load()) {
+                    if (!debug.hold_input(io.queue_overrun.load() ? "QUEUE_OVERRUN" : "INCOMPATIBLE")) return;
+                    continue;
+                }
+                if (io.paused.load()) {
+                    const Read r = io.recorder->copy(first, f.quantum, staging_.data());
+                    if (r != Read::Ready) {
+                        if (!debug.hold_input(reason(r))) return;
+                        continue;
+                    }
+                } else {
+                    uint64_t actual = 0;
+                    if (io.failed.load()) {
+                        if (!debug.hold_input("GAP")) return;
+                        continue;
+                    }
+                    if (!io.input_queue.take(actual, staging_.data())) {
+                        std::this_thread::sleep_for(std::chrono::microseconds(200));
+                        continue;
+                    }
+                    if (actual != first) {
+                        if (!debug.hold_input("GAP")) return;
+                        continue;
+                    }
+                }
+                if (quit_.load()) return;
+                // 一个完整块接纳且只接纳一次。图内原地写不可能污染录波或队列。
+                current_ = first;
+                std::memcpy(input_->data, staging_.data(), staging_.size() * sizeof(float));
+                input_->frame_count = f.quantum;
+                next.store(first + f.quantum);
+                ticks.fetch_add(1);
+                const auto before = Clock::now();
+                result.store(graph_.process_block(f.quantum));
+                if (quit_.load() || io.paused.load()) continue;
+                const uint64_t ns = std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - before).count();
+                last_duration_ns.store(ns);
+                if (ns > max_duration_ns.load()) max_duration_ns.store(ns);
+                if (output_) {
+                    const bool valid = graph_.output_current(output_status_);
+                    orpheus_copy_audio_output(out_.data(), f.quantum, f.outputs, valid ? output_ : nullptr);
+                    if (!io.output_queue.put(first + 3u * f.period, out_.data()))
+                        io.output_dropped.fetch_add(f.quantum);
+                }
+            }
+        } catch (...) {
+            io.silence();
+            faulted.store(true);
+        }
+    }
+};
+
+class Session {
+public:
+    Session(const Plan& plan, std::string components, bool synthetic, uint32_t seconds)
+        : plan_(plan), config_(plan, seconds), components_(std::move(components)), synthetic_(synthetic),
+          run_(new Run(plan_, config_, components_)) {}
+
+    bool stopped = false;
+
+    json handle(const json& q) {
+        const auto op = q.at("op").get<std::string>();
+        if (q.contains("run_id") && op != "stop") require(number(q, "run_id") == generation_, "stale run");
+        const auto limit = number(q, "limit", 64);
+        require(limit <= 128, "event limit exceeded");
+        json history;
+        auto& r = *run_;
+        if (r.faulted.load()) {
+            r.stop();
+            stopped = true;
+            require(op == "status" || op == "stop", "worker stopped");
+        } else if (op == "stop") {
+            r.stop();
+            stopped = true;
+        } else if (op == "start") {
+            require(!r.started, "not ready");
+            try { r.start(synthetic_); }
+            catch (...) { r.stop(); stopped = true; throw; }
+        } else if (op == "breakpoint" || op == "watch") {
+            const auto node = q.value("node", std::string());
+            const auto port = q.value("port", std::string());
+            check_node(node, port, op == "breakpoint");
+            if (op == "breakpoint") {
+                const auto kind = q.at("kind").get<std::string>();
+                require(port.empty() || kind == "PUBLISH", "only PUBLISH accepts port");
+                require(r.debug.set_breakpoint(node, kind, port), "unsupported breakpoint");
+                bp_node_ = node; bp_kind_ = kind; bp_port_ = port;
+            } else {
+                require(r.debug.set_watch(node, port), "unsupported watch");
+                watch_node_ = node; watch_port_ = port;
+            }
+        } else if (op == "pause") {
+            require(r.started && r.debug.command("Pause"), "not running");
+        } else if (op == "history") {
+            const auto start = number(q, "start_frame");
+            const auto count = number(q, "count");
+            require(count && count <= 1024, "invalid history length");
+            const auto& f = r.io.format;
+            std::vector<float> samples(size_t(count) * f.inputs);
+            const uint64_t owner = number(q, "capture_run_id", generation_);
+            const Recorder* recording = owner == generation_ ? r.io.recorder.get()
+                : owner == generation_ - 1 ? previous_.get() : nullptr;
+            require(recording, "expired capture");
+            const Read rd = recording->copy(start, uint32_t(count), samples.data());
+            require(rd == Read::Ready, reason(rd));
+            history = {{"run_id",owner},{"start_frame",start},{"count",count},{"channels",f.inputs},{"samples",samples}};
+        } else if (op != "status") {
+            const auto pause = number(q, "pause_id");
+            const DebugStatus status = r.debug.status(0, 0);
+            require(number(q, "run_id") == generation_ && pause && status.paused && pause == status.pause_id,
+                    "stale run or pause");
+            if (op == "return_live") {
+                // 先停止旧设备、封存旧段、退栈，之后才可开新代。绝不复用旧队列或控制状态。
+                r.stop();
+                try {
+                    previous_.reset(); // 加上新代最多两份 PCM，不保留旧图、旧设备或旧执行栈
+                    std::unique_ptr<Run> fresh(new Run(plan_, config_, components_));
+                    require(fresh->debug.set_breakpoint(bp_node_, bp_kind_, bp_port_) &&
+                            fresh->debug.set_watch(watch_node_, watch_port_), "cannot restore observers");
+                    fresh->start(synthetic_);
+                    previous_ = std::move(r.io.recorder);
+                    run_.swap(fresh);
+                    ++generation_;
+                } catch (...) { stopped = true; throw; }
+            } else {
+                static const std::map<std::string, std::string> actions = {
+                    {"step_into", "StepInto"}, {"step_over", "StepOver"}, {"step_out", "StepOut"},
+                    {"step_delivery", "StepDelivery"}, {"step_tick", "StepTick"}, {"continue", "Continue"}
+                };
+                const auto it = actions.find(op);
+                require(it != actions.end(), "unknown operation");
+                require(r.debug.command(it->second, pause), "invalid command for current pause");
+            }
+        }
+        json j = snapshot(number(q, "since"), size_t(limit));
+        if (!history.is_null()) j["history"] = std::move(history);
+        return j;
+    }
+
+    json snapshot(uint64_t since = 0, size_t limit = 0) const {
+        const auto& r = *run_;
+        const auto& io = r.io;
+        const Format& f = config_.format;
+        json j = json::parse(r.debug.status_json(since, limit));
+        const Window w = io.recorder->window();
+        j["ok"] = true;
+        j["state"] = stopped ? "STOPPED" : !r.started ? "READY_PAUSED" :
+            r.faulted.load() ? "STOPPING" : j.at("paused").get<bool>() ? "PAUSED" : "RUNNING";
+        j["run_id"] = generation_;
+        j["feed"] = io.paused.load() ? "retained" : "live";
+        j["next_source_frame"] = r.next.load();
+        j["sample_rate"] = f.rate;
+        j["block_size"] = f.quantum;
+        j["source"] = synthetic_ ? "synthetic" : "device";
+        j["muted"] = io.muted.load() || stopped;
+        j["mute_confirmed"] = io.mute_frame.load() != UINT64_MAX || stopped;
+        if (io.mute_frame.load() != UINT64_MAX) j["mute_frame"] = io.mute_frame.load();
+        j["capture"] = {
+            {"start_frame",w.begin}, {"end_frame",w.end}, {"channels",f.inputs},
+            {"capacity_frames",f.capacity}, {"frozen",w.frozen}, {"sealed",w.sealed},
+            {"dropped_frames",w.dropped}, {"received_frames",io.received.load()}
+        };
+        if (w.gap != UINT64_MAX) j["capture"]["gap_frame"] = w.gap;
+        if (previous_) {
+            const Window prev = previous_->window();
+            j["previous_capture"] = {
+                {"run_id",generation_-1},{"start_frame",prev.begin},{"end_frame",prev.end},
+                {"channels",f.inputs},{"capacity_frames",f.capacity},{"frozen",prev.frozen},
+                {"sealed",prev.sealed},{"dropped_frames",prev.dropped}
+            };
+        }
+        j["device"] = {
+            {"capture_encoding",r.capture_format}, {"playback_encoding",r.playback_format},
+            {"graph_encoding","f32"}, {"input_channels",f.inputs}, {"output_channels",f.outputs},
+            {"requested_period",f.period}, {"queue_blocks",f.depth},
+            {"play_delay_frames",3u * f.period}, {"callbacks",io.callbacks.load()},
+            {"capture_lost_frames",io.capture_lost.load()}, {"incompatible_frames",io.incompatible.load()},
+            {"queue_overrun_frames",io.queue_overrun.load()}, {"paused_input_frames",io.input_ignored.load()},
+            {"input_dropped_frames",io.input_dropped.load()}, {"output_dropped_frames",io.output_dropped.load()},
+            {"late_frames",io.late.load()}, {"silence_frames",io.output_silent.load()},
+            {"failed",io.failed.load()}, {"ticks",r.ticks.load()}, {"last_rc",r.result.load()},
+            {"last_live_tick_ns",r.last_duration_ns.load()}, {"max_live_tick_ns",r.max_duration_ns.load()}
+        };
+        if (r.faulted.load()) j["reason"] = "WORKER_FAILED";
+        return j;
+    }
+
+private:
+    const Plan& plan_;
+    const Config config_;
+    const std::string components_;
+    const bool synthetic_;
+    uint64_t generation_ = 1;
+    std::unique_ptr<Run> run_;
+    std::unique_ptr<Recorder> previous_;
+    std::string bp_node_, bp_kind_, bp_port_, watch_node_, watch_port_;
+
+    void check_node(const std::string& node, const std::string& port, bool output_only) const {
+        if (node.empty() && port.empty()) return;
+        const auto it = plan_.node_configs.find(node);
+        require(it != plan_.node_configs.end(), "unknown node");
+        const auto& cfg = it->second;
+        if (port.empty()) return;
+        const auto& ins = cfg.input_ports;
+        const auto& outs = cfg.output_ports;
+        require(std::find(outs.begin(), outs.end(), port) != outs.end() ||
+               (!output_only && std::find(ins.begin(), ins.end(), port) != ins.end()), "unknown port");
+    }
+};
+
+void send(const std::string& line) {
+    std::fwrite(line.data(), 1, line.size(), stdout);
+    std::fputc('\n', stdout);
+    std::fflush(stdout);
+}
+
+int serve(Session& session) {
+    uint64_t last_id = 0;
+    std::string line, last_request, last_reply;
+    while (!session.stopped && std::getline(std::cin, line)) {
+        uint64_t id = 0;
+        json reply;
+        try {
+            require(line.size() <= 16384, "request too large");
+            const auto q = json::parse(line);
+            id = number(q, "id");
+            if (last_id && id == last_id && line == last_request) {
+                send(last_reply);
+                continue;
+            }
+            require(id > last_id, "stale command id");
+
+            reply = session.handle(q);
+        } catch (const std::invalid_argument& error) {
+            reply = session.snapshot();
+            reply["ok"] = false;
+            reply["error"] = error.what();
+        } catch (const std::exception&) {
+            reply = session.snapshot();
+            reply["ok"] = false;
+            reply["error"] = "invalid debug command or host failure";
+        }
+        reply["id"] = id;
+        const std::string encoded = reply.dump();
+        if (id > last_id) {
+            last_id = id;
+            last_request = line;
+            last_reply = encoded;
+        }
+        send(encoded);
+    }
+    return 0;
+}
+} // namespace
+
+int main(int argc, char** argv) {
+    std::cout.rdbuf(std::cerr.rdbuf());
+    try {
+        require(argc >= 5 && (argc - 3) % 2 == 0, "missing required source");
+        std::string source;
+        unsigned seconds = 10;
+        for (int i = 3; i < argc; i += 2) {
+            const std::string option(argv[i]), value(argv[i + 1]);
+            if (option == "--source") {
+                require(source.empty(), "duplicate source");
+                source = value;
+            } else if (option == "--capture-seconds") {
+                require(!value.empty() && value.size() <= 2 && value.find_first_not_of("0123456789") == std::string::npos,
+                        "invalid capture seconds");
+                seconds = unsigned(std::stoi(value));
+            } else throw std::invalid_argument("unknown option");
+        }
+        require((source == "synthetic" || source == "device") && seconds && seconds <= 10,
+                "expected --source synthetic|device --capture-seconds 1..10");
+#ifndef _WIN32
+        require(source == "synthetic", "device debug requires Windows");
+#endif
+        const Plan plan = Plan::load_from_file(argv[1]);
+        Session session(plan, argv[2], source == "synthetic", seconds);
+        return serve(session);
+    } catch (const std::invalid_argument& error) {
+        send(json{{"id",0},{"ok",false},{"error",error.what()}}.dump());
+    } catch (const std::exception&) {
+        send(json{{"id",0},{"ok",false},{"error","debug host initialization failed"}}.dump());
+    }
+    return 1;
+}

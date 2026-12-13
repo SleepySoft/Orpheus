@@ -117,6 +117,17 @@ export const runProject = (name, pace) =>
 export const runGenerated = (name) => unwrap(api.post(`${projectPath(name)}/run_generated`));
 export const generateProject = (name) => unwrap(api.post(`${projectPath(name)}/generate`));
 export const listDevices = () => unwrap(api.get('/devices'));
+// 调试使用独立会话，所有读取仍经过编辑租约；失败时不回退到普通运行。
+export const debugStatus = (name, signal) => unwrap(api.get(`${projectPath(name)}/debug/status`, {
+  params: { since: 0, limit: 128 }, signal, timeout: 8000,
+}));
+export const debugOpen = (name, data) =>
+  unwrap(api.post(`${projectPath(name)}/debug/open`, data, { timeout: 180000 }));
+export const debugCommand = (name, data) =>
+  unwrap(api.post(`${projectPath(name)}/debug/command`, data, { timeout: 15000 }));
+export const debugClose = (name, sessionId) =>
+  unwrap(api.post(`${projectPath(name)}/debug/close`, { session_id: sessionId }, { timeout: 15000 }));
+
 export const rtStart = (name, opts) => unwrap(api.post(`${projectPath(name)}/rt/start`, opts || {}));
 export const getLinkPorts = () => unwrap(api.get('/link/ports'));
 export const rtStop = (name) => unwrap(api.post(`${projectPath(name)}/rt/stop`));
