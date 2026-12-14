@@ -361,6 +361,8 @@ enum class Move { Run, Pause, Into, Over, Out, Delivery, Tick, NextCall };
 } // namespace
 
 struct DebugExecution::Impl {
+    explicit Impl(bool only) : waveforms_only(only) {}
+    const bool waveforms_only;
     // 运行中的同步只发生在专用图工作线程与本机控制线程之间。
     mutable std::mutex mutex;
     std::condition_variable wake;
@@ -460,9 +462,10 @@ struct DebugExecution::Impl {
             const bool keep = move != Move::Run || *breakpoint.kind ||
                 (*watch.node && !std::strcmp(watch.node, r.point.node));
             Archive* target = keep && *r.point.node ? &archive : nullptr;
-            if (entry && config) r.inputs(*inst, *config, *entry, watch, budget, target);
-            else if (port) r.publish(buffer, budget, *r.point.port ? target : nullptr);
-            if (r.watched && pos.entered && config) r.observe_slots(*inst, *config, budget);
+            if (entry) {
+                if (config && !waveforms_only) r.inputs(*inst, *config, *entry, watch, budget, target);
+            } else if (port) r.publish(buffer, budget, *r.point.port ? target : nullptr);
+            if (!waveforms_only && r.watched && pos.entered && config) r.observe_slots(*inst, *config, budget);
         }
         // 正常推进时不等待历史读取者；丢记录不丢断点和当前停点。
         {
@@ -473,7 +476,7 @@ struct DebugExecution::Impl {
     }
 };
 
-DebugExecution::DebugExecution() : impl_(new Impl) {}
+DebugExecution::DebugExecution(bool waveforms_only) : impl_(new Impl(waveforms_only)) {}
 DebugExecution::~DebugExecution() = default;
 
 void DebugExecution::set_pause_callback(void (*callback)(void*), void* user) {

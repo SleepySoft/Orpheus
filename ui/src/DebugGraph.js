@@ -65,18 +65,17 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
     return () => cancelAnimationFrame(id);
   }, [open, ready, move, activeView, active, fitView, getNode, getZoom, setCenter]);
 
-  const pick = (node, edge) => {
-    if (debug && canEdit && !changed) setDebug({ ...debug, pick: sourcePick(prefix, node, edge) });
+  const pick = (node) => {
+    if (debug && canEdit && !changed) setDebug({ ...debug, pick: sourcePick(prefix, node) });
   };
   const decorateEdge = (edge) => {
     if (edge.type !== 'audio' || !prefix || !active) return edge;
     const at = (id) => active.bindings.byPath.get(JSON.stringify([...prefix, id]))?.id;
     const matched = (e) => e?.pub && e.pub.node === at(edge.source) && e.pub.port === edge.sourceHandle
       && e.node === at(edge.target) && e.inlet === edge.targetHandle;
-    const highlight = matched(active.previous) ? 'dbg-history-edge' : matched(active.delivery) ? 'dbg-live-edge' : '';
-    const data = { ...edge.data, inspectLabel: () => { pick(null, edge); edge.data?.inspectLabel?.(); } };
-    if (highlight) data.showLabelWire = true;
-    return { ...edge, data, className: [edge.className, highlight].filter(Boolean).join(' ') };
+    if (!matched(active.delivery)) return edge;
+    return { ...edge, data: { ...edge.data, showLabelWire: true },
+      className: [edge.className, 'dbg-live-edge'].filter(Boolean).join(' ') };
   };
   const decorate = (node, enterNode) => {
     if (!active || !prefix) return node;
@@ -84,29 +83,27 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
       && address.path[prefix.length] === node.id;
     const mapped = active.bindings.byPath.get(JSON.stringify([...prefix, node.id]));
     const stop = inside(active.stop);
-    const history = inside(active.history);
+    const selected = inside(active.selected);
     const point = inside(active.point);
-    const watch = inside(active.watch);
     const enter = node.data.component?.startsWith('sub:') && debug.views[node.data.component]
       ? () => enterNode(null, node) : null;
-    if (!mapped && !enter && !stop && !history && !point && !watch) return node;
-    const classes = [node.className, stop && 'dbg-stop-node', history && 'dbg-history-node',
-      point && 'dbg-break-node', watch && 'dbg-watch-node'].filter(Boolean).join(' ');
-    const marker = { stop, history, point, watch, enter, phase: active.phase, nested: !mapped,
+    if (!mapped && !enter && !stop && !selected && !point) return node;
+    const classes = [node.className, stop && 'dbg-stop-node', selected && 'dbg-selected-node',
+      point && 'dbg-break-node'].filter(Boolean).join(' ');
+    const marker = { stop, point, enter, phase: active.phase, nested: !mapped,
       breakpoint: point ? active.breakpoint : null, disabled: active.disabled,
       toggle: mapped && (() => quick.current?.(mapped.id)) };
-    const zIndex = history ? 12000 : stop ? 11000 : point ? 9000 : node.zIndex;
+    const zIndex = stop ? 11000 : selected ? 10000 : point ? 9000 : node.zIndex;
     return { ...node, zIndex, className: classes, data: { ...node.data, debugMarker: marker } };
   };
   return { decorate, decorateEdge, preview, moveNodes, pick, prefix, graph: debug && {
-    moved: !!positions.size, resetPositions: () => setPositions(new Map()),
-    ...debug, changed, locate, quick, publish: setFrame, pathKnown: !!prefix,
+    ...debug, changed, locate, quick, publish: setFrame,
   } };
 }
 
 export function DebugMarker({ id, marker }) {
   if (!marker) return null;
-  const { stop, history, point, watch, enter, nested, toggle, disabled, breakpoint } = marker;
+  const { stop, point, enter, nested, toggle, disabled, breakpoint } = marker;
   const entry = !!point && breakpoint?.kind === 'ENTER';
   const title = (entry ? '清除断点' : '设置入口断点') + '：' + id;
   const other = !entry && point && breakpoint;
@@ -127,14 +124,10 @@ export function DebugMarker({ id, marker }) {
     {nested && point && <span className="dbg-armed">内有断点</span>}
     {!nested && other && <span className="dbg-armed">{kind}断点{other.port && ':' + other.port}</span>}
     {stop && <span className="dbg-stop-label">{nested ? '内部停点' : '▶ 停点 · ' + (eventNames[marker.phase] || '当前')}</span>}
-    {history && <span className="dbg-history-label">{nested ? '内部历史' : '历史'}</span>}
-    {watch && <span className="dbg-watch-label">{nested ? '内部观察' : '观察'}</span>}
   </div>;
 }
 
-// 历史查看与执行点独立。只发布已验证、已确认的地址，不能从普通选择推测暂停位置。
-export function useDebugTrace(graph, s, selected, disabled, stale) {
-  const [follow, setFollow] = useState(true);
+export function useDebugTrace(graph, s, disabled, stale) {
   const linked = !!graph?.revision && !graph.changed && !stale && graph.revision === s.project_revision;
   const views = graph?.views;
   const bindings = useMemo(() => linked && sourceBindings(views, s.nodes), [linked, views, s.nodes]);
@@ -142,27 +135,23 @@ export function useDebugTrace(graph, s, selected, disabled, stale) {
   const pause = s.state === 'PAUSED' && s.paused && !s.draining ? s.current : null;
   const find = (event) => running && bindings && bindings.byId.get(event?.node);
   const stop = find(pause);
-  const history = find(selected);
+  const selected = bindings && bindings.byPath.get(JSON.stringify(graph?.pick?.path));
   const point = find(s.breakpoint);
-  const watch = find(s.watch);
-  const here = selected ? history : stop;
   const publish = graph?.publish;
   const locate = graph?.locate;
   const last = useRef('');
   useLayoutEffect(() => {
     if (!publish) return;
-    const from = (e) => e && { node: e.node, inlet: e.inspection?.driver?.port, pub: parentPublication(s.events, e) };
-    publish(bindings && running ? { revision: s.project_revision, bindings, stop, history, point, watch, disabled,
-      phase: pause?.kind, breakpoint: s.breakpoint, delivery: from(pause), previous: from(selected) } : null);
-  }, [publish, bindings, running, s.project_revision, stop, history, point, watch, disabled, pause, selected, s.events, s.breakpoint]);
+    const delivery = pause && { node: pause.node, inlet: pause.inspection?.driver?.port,
+      pub: parentPublication(s.events, pause) };
+    publish(bindings && running ? { revision: s.project_revision, bindings, stop, selected, point, disabled,
+      phase: pause?.kind, breakpoint: s.breakpoint, delivery } : null);
+  }, [publish, bindings, running, s.project_revision, stop, selected, point, disabled, pause, s.events, s.breakpoint]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
     const key = stop && JSON.stringify([s.run_id, s.pause_id, stop.id]);
-    if (key && follow && key !== last.current) locate(stop);
-    last.current = follow ? key : '';
-  }, [follow, locate, s.run_id, s.pause_id, stop]);
-  const target = graph?.pick && { node: bindings && bindings.byPath.get(JSON.stringify(graph.pick.path))?.id,
-    receiver: bindings && bindings.byPath.get(JSON.stringify(graph.pick.receiver))?.id,
-    port: graph.pick.port, pick: graph.pick };
-  return { linked, target, follow, setFollow, here, stop, locate, unmapped: !here && !!(selected || pause)?.node };
+    if (key && key !== last.current) locate(stop);
+    last.current = key;
+  }, [locate, s.run_id, s.pause_id, stop]);
+  return { linked, selected };
 }

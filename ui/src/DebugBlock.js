@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import * as api from './api';
-import { fifoReadout } from './audioDebugModel';
 
 // 对每个运行段单独保留最多八个查看过的端口；缓存的是只读请求而不是会话状态。
 // 切换声道、刷新和短时间内来回选点共用一次读取，永远不据此移动执行光标。
@@ -40,13 +39,13 @@ export function useSnapshotReader(project, session, enabled) {
     && session.paused && !session.draining ? reader : null;
 }
 
-export function BlockPayload({ event, port, reader, output, type, children }) {
+export function BlockPayload({ event, port, reader, children }) {
   const [answer, setAnswer] = useState(null);
   const [attempt, retry] = useState(0);
   const { snapshot_status: status, snapshot_id: id, valid_frames: frames, channels } = port;
   const partial = port.samples?.length !== channels * frames;
-  const key = reader && type === 'audio' && partial && status === 'saved' && Number.isSafeInteger(id) && id > 0
-    ? JSON.stringify([id, event.seq, event.node, port.port, output ? 'output' : 'input', channels, frames, port.format]) : null;
+  const key = reader && partial && status === 'saved' && Number.isSafeInteger(id) && id > 0
+    ? JSON.stringify([id, event.seq, event.node, port.port, 'output', channels, frames, port.format]) : null;
   useEffect(() => {
     if (!key) return undefined;
     let current = true;
@@ -65,22 +64,6 @@ export function BlockPayload({ event, port, reader, output, type, children }) {
       {result?.error || reason} · {port.samples?.length ? '仅显示已记录的前缀' : '无可用样本'}
       {result?.retry && <button onClick={() => retry((n) => n + 1)}>重取</button>}
     </span>}
-    {children({ ...record, dataType: type, full: !!result?.block })}
+    {children(record)}
   </>;
-}
-
-export function BufferState({ node, item, entry }) {
-  const fifo = fifoReadout(node, entry, item);
-  if (fifo) {
-    const { head, tail, level, capacity, before, transfer } = fifo;
-    return <div className="dbg-queue">
-      <div className="dbg-flex"><b>FIFO 水位 {before !== null && before !== level && before + ' → '}{level} / {capacity} 帧</b>
-        {transfer && <span className="dbg-badge">{transfer}</span>}</div>
-      <meter aria-label="当前存帧" min="0" max={capacity} value={level} />
-      <span>读位置 {head} · 写位置 {tail}（推算）</span>
-    </div>;
-  }
-  if (node?.component !== 'orpheus.builtin.delay_line' || !Number.isFinite(item.inspection?.state?.write_pos)) return null;
-  const config = node.config?.find((row) => row.name === 'delay_samples');
-  return <p className="dbg-muted">{config?.value >= 0 && '配置延迟 ' + config.value + ' 帧。'}写位置按交错样本计，不是延迟量或水位。</p>;
 }

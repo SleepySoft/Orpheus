@@ -14,7 +14,6 @@ const icons = {
   step_out: 'M12 16V4 M6 10L12 4 18 10 M8 21H16',
   step_delivery: 'M3 12H10V5L21 12 10 19V16H3Z',
   return_live: 'M20 10A8 8 0 1 0 19 17 M20 4V10H14 M10 9L15 12 10 15Z',
-  history: 'M9 4L3 10 9 16 M4 10H15A6 6 0 0 1 15 22H12',
   expand: 'M5 4L13 12 5 20 M13 4L21 12 13 20',
 };
 
@@ -72,21 +71,20 @@ function useDock() {
   } };
 }
 
-export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, disabled, run, history, back,
+export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, disabled, run,
   armed, paused, stopped, ended, end, liveAvailable }) {
   const { bar, grip } = useDock();
   const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试' : '启动合成调试';
-  const active = paused && !ended && !history;
+  const active = paused && !ended;
   const modern = s.capabilities?.next_call === true;
   const move = (op, label, hint, tone) => {
     const reason = stepReason(s, op);
-    return <Tool key={op} action={op} label={label} hint={history ? '请先回到执行点' : reason || hint} tone={tone}
-      disabled={blocked || history || !!reason} click={() => run(op)} />;
+    return <Tool key={op} action={op} label={label} hint={reason || hint} tone={tone}
+      disabled={blocked || !!reason} click={() => run(op)} />;
   };
   return <div ref={bar} role="toolbar" aria-label="调试控制" className="dbg-tools">
     <span className="dbg-grip" title="拖动控制条，双击还原" {...grip} />
     {armed && <Tool action="start" label={resume} tone="go" disabled={blocked} click={() => run('start')} />}
-    {history && <Tool action="history" label="回到执行点" hint="仅移动查看位置" tone="back" click={back} />}
     {(s.state === 'RUNNING' || !modern) && <Tool action="pause" label="暂停执行"
       hint={s.state !== 'RUNNING' ? '当前未运行' : undefined}
       disabled={disabled || s.state !== 'RUNNING'} click={() => run('pause')} />}
@@ -94,8 +92,8 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
     {(!concise || (active && !end)) && move(...publishStep)}
     {end && (!concise || active) && move(tickStep[0], concise ? '执行下一拍' : tickStep[1], tickStep[2], 'primary')}
     {(!concise || active) && move(...continueStep, 'go')}
-    {liveAvailable && (!modern || (paused && !history)) && <Tool action="return_live" label="回到现场"
-      hint="放弃旧缓存，从新输入恢复" disabled={blocked || history || !paused} click={() => run('return_live')} />}
+    {liveAvailable && (!modern || paused) && <Tool action="return_live" label="回到现场"
+      hint="放弃旧缓存，从新输入恢复" disabled={blocked || !paused} click={() => run('return_live')} />}
     <Tool action="stop" label="停止调试" tone="stop" disabled={!!busy || stopped || s.state === 'STOPPING'} click={() => run('stop')} />
     {!concise && <>
       {callSteps.map(([op, label, hint]) => move(op, label, hint))}

@@ -57,7 +57,7 @@ struct DebugStatus {
 // 宿主独占一份 Runtime，先 drain、退出工作线程，再释放或 reset。
 class DebugExecution {
 public:
-    DebugExecution();
+    explicit DebugExecution(bool waveforms_only = false);
     ~DebugExecution();
     DebugExecution(const DebugExecution&) = delete;
     DebugExecution& operator=(const DebugExecution&) = delete;

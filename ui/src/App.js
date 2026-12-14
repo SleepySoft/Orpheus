@@ -1,7 +1,7 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
 import DebugWorkspace from './DebugWorkspace';
-import { sourcePick, isHostReplayDemo } from './audioDebugModel';
+import { sourcePick } from './audioDebugModel';
 import { DebugMarker, useDebugCanvas } from './DebugGraph';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
@@ -2416,7 +2416,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               return;
             }
             setDebug({ project: current, revision: snapshotRef.current.revision, views,
-              hostDemo: isHostReplayDemo(doc?.graph?.nodes), pick: sourcePick(debugCanvas.prefix, selectedNode, inspectedEdge) });
+              pick: sourcePick(debugCanvas.prefix, selectedNode) });
           },
           target: setRtTarget, refreshPorts: refreshSerialPorts, baud: setSerialBaud, pace: setPaceRun,
           run: doRun, stop: doRtStop, compile: doCompile, buildComponents: doBuildComponents,
@@ -2556,7 +2556,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             }}
             onEdgeClick={(_, edge) => {
               setHighlightedExport(null);
-              if (debug && edge.type === 'audio') debugCanvas.pick(null, edge);
               if (edge.type === 'audio'
                 || (edge.type === 'control' && edge.data?.mismatch)) {
                 inspectEdge(edge.id);
@@ -2595,7 +2594,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </NodeActionsContext.Provider>
           </CanvasStyleContext.Provider>
         </div>
-        {debug ? <DebugWorkspace project={debug.project} hostDemo={debug.hostDemo} canEdit={editLease.canEdit}
+        {debug ? <DebugWorkspace project={debug.project} canEdit={editLease.canEdit}
           graph={debugCanvas.graph} onClose={() => setDebug(null)} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
           contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}

@@ -44,10 +44,12 @@ std::string setting(const NodeConfig& n, const std::string& key, std::string fal
 struct Config {
     Format format{};
     std::string input, output;
+    const bool waveforms_only;
 
     HostReplay replay;
 
-    Config(const Plan& plan, uint32_t seconds, bool host_replay) {
+    Config(const Plan& plan, uint32_t seconds, bool host_replay, bool only)
+        : waveforms_only(only) {
         // 只允许已知无外部作用的内置组件。没有挂接任意 DLL、设备名、环回或跨时钟补偿。
         static const std::set<std::string> allowed = {
             "device_in", "device_out", "null_sink", "gain", "mute", "delay", "delay_line",
@@ -136,7 +138,7 @@ public:
     const char* playback_format = "not_opened";
 
     Run(const Plan& plan, const Config& config, const std::string& components)
-        : io(config.format), replay_(config.replay),
+        : io(config.format), debug(config.waveforms_only), replay_(config.replay),
           staging_(size_t(config.format.quantum) * config.format.inputs),
           out_(size_t(config.format.quantum) * config.format.outputs) {
         require(graph_.load_plan(plan, components) == ORPHEUS_OK, "debug graph load failed");
@@ -343,8 +345,8 @@ private:
 
 class Session {
 public:
-    Session(const Plan& plan, std::string components, const std::string& source, uint32_t seconds)
-        : plan_(plan), config_(plan, seconds, source == "host-replay"),
+    Session(const Plan& plan, std::string components, const std::string& source, uint32_t seconds, bool waveforms_only)
+        : plan_(plan), config_(plan, seconds, source == "host-replay", waveforms_only),
           components_(std::move(components)), source_(source),
           run_(new Run(plan_, config_, components_)) {}
 
@@ -584,6 +586,7 @@ int main(int argc, char** argv) {
         require(argc >= 5 && (argc - 3) % 2 == 0, "missing required source");
         std::string source;
         unsigned seconds = 10;
+        bool waveforms_only = false;
         for (int i = 3; i < argc; i += 2) {
             const std::string option(argv[i]), value(argv[i + 1]);
             if (option == "--source") {
@@ -593,6 +596,9 @@ int main(int argc, char** argv) {
                 require(!value.empty() && value.size() <= 2 && value.find_first_not_of("0123456789") == std::string::npos,
                         "invalid capture seconds");
                 seconds = unsigned(std::stoi(value));
+            } else if (option == "--waveforms-only") {
+                require(!waveforms_only && value == "1", "invalid waveform mode");
+                waveforms_only = true;
             } else throw std::invalid_argument("unknown option");
         }
         require((source == "synthetic" || source == "device" || source == "host-replay")
@@ -602,7 +608,7 @@ int main(int argc, char** argv) {
         require(source != "device", "device debug requires Windows");
 #endif
         const Plan plan = source == "host-replay" ? Plan::load_local_replay(argv[1]) : Plan::load_from_file(argv[1]);
-        Session session(plan, argv[2], source, seconds);
+        Session session(plan, argv[2], source, seconds, waveforms_only);
         return serve(session);
     } catch (const std::invalid_argument& error) {
         send(json{{"id",0},{"ok",false},{"error",error.what()}}.dump());

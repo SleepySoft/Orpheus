@@ -30,27 +30,8 @@ export function sourceBindings(views, nodes = []) {
 }
 
 // 只在主图或明确进入的实例路径上选取。共享定义的默认搜索路径不是执行现场。
-export function sourcePick(prefix, node, edge) {
-  const leaf = edge?.source || node?.id;
-  if (!leaf) return null;
-  return { path: prefix && [...prefix, leaf], port: edge?.type === 'audio' ? edge.sourceHandle || '' : '',
-    ...(edge?.target && prefix ? { receiver: [...prefix, edge.target], inlet: edge.targetHandle } : {}) };
-}
-
-// 导入后工程可改名。只按已保存主图的演示结构推荐，不代替服务端校验，也不自动启动。
-export function isHostReplayDemo(nodes) {
-  if (!Array.isArray(nodes)) return false;
-  const matches = (id, kind, mode) => nodes.some((node) => node.id === id
-    && node.component === 'orpheus.builtin.' + kind && (mode == null || (node.params?.mode ?? 0) === mode));
-  return matches('program_clock', 'task_source') && matches('vehicle', 'host_audio', 0)
-    && matches('audio_in', 'host_audio', 0) && matches('select_ch0', 'channel_selector')
-    && (matches('delay_program', 'delay_line') || nodes.some((n) => n.component === 'orpheus.builtin.audio_reblock_fifo'))
-    && !nodes.some((n) => n.component === 'orpheus.builtin.device_in');
-}
-
-export function historyChannel(inputs, ch) {
-  const source = inputs?.find((x) => ch >= x.channel_offset && ch < x.channel_offset + x.channels);
-  return '声道 ' + (ch + 1) + (source ? ' · ' + source.node + ' 第 ' + (ch - source.channel_offset + 1) + ' 路' : '');
+export function sourcePick(prefix, node) {
+  return node?.id ? { path: prefix && [...prefix, node.id] } : null;
 }
 
 export const stateNames = {
@@ -92,19 +73,6 @@ export function stepReason(s, op) {
   return '';
 }
 
-// 传入的是单一运行段的事件切片。绝不拿本节点的上次调用、下一拍或历史光标之后的发布补缺。
-export function inspectCall(trace, item) {
-  const prior = item.node && item.call_id > 0 && Number.isSafeInteger(item.tick)
-    ? trace.filter((e) => e.seq < item.seq && e.tick === item.tick
-      && e.node === item.node && e.call_id === item.call_id) : [];
-  const events = [...prior, item];
-  const entry = events.find((e) => e.kind === 'ENTER');
-  const outputs = events.filter((e) => e.kind === 'PUBLISH');
-  const published = item.inspection?.published_count;
-  const missing = Number.isSafeInteger(published) && published > outputs.length;
-  return { entry, outputs, published, missing };
-}
-
 // 旧宿主仅有单块摘要；未记录内容时不能声称是静音、未连接或受观察过滤。
 export function inspectPorts(event, side) {
   if (!event) return [];
@@ -128,39 +96,6 @@ export function parentPublication(events, child) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-// 只取当前停点以前的本拍证据。后一次发布没有接收记录时，不拿同拍的旧接收补齐。
-export function evidenceForPick(events, current, target) {
-  if (!target?.node || !current?.seq || !Number.isSafeInteger(current.tick)) return null;
-  const recent = events.filter((e) => e.tick === current.tick && e.seq <= current.seq).reverse();
-  if (target.port) {
-    const publication = recent.find((e) => e.kind === 'PUBLISH' && e.node === target.node && e.port === target.port);
-    if (!publication) return null;
-    const receiver = target.receiver && target.pick?.inlet && recent.find((e) => e.node === target.receiver
-      && e.kind === 'ENTER' && e.inspection?.driver?.port === target.pick.inlet
-      && parentPublication(recent, e) === publication);
-    return { event: receiver || publication, edge: { publication, receiver: receiver || null, target } };
-  }
-  const event = current.node === target.node ? current : recent.find((e) => e.node === target.node);
-  return event ? { event } : null;
-}
-
-export function fifoReadout(node, entry, item) {
-  if (node?.component !== 'orpheus.builtin.audio_reblock_fifo') return null;
-  const data = item.inspection;
-  const { head, level } = data?.state || {};
-  const capacity = data?.settings?.capacity_frames ?? node.config?.find((c) => c.name === 'capacity_frames')?.value;
-  if (![head, level, capacity].every(Number.isSafeInteger)
-    || head < 0 || head >= capacity || level < 0 || level > capacity) return null;
-  const start = entry?.inspection?.state?.level;
-  const before = item !== entry && Number.isSafeInteger(start) && start >= 0 && start <= capacity ? start : null;
-  const port = entry?.inspection?.driver?.port;
-  const change = before === null ? null : level - before;
-  const transfer = port === 'in' && item.kind === 'RETURN' && item.rc === 0 && change > 0
-    ? '写入 ' + change + ' 帧' : port === 'tick' && item.kind === 'PUBLISH' && change < 0
-      ? '读出 ' + (-change) + ' 帧' : '';
-  return { head, tail: (head + level) % capacity, level, capacity, before, transfer };
-}
-
 // 执行游标与查看游标分开。相同事件绝不因重复轮询而再追加一次。
 export function mergeTrace(previous, next) {
   if (!next?.session_id) return [];
@@ -179,7 +114,3 @@ export function commandFields(s, op, fields, commandId) {
   return { ...fields, op, session_id: s.session_id, run_id: s.run_id, pause_id: s.pause_id, command_id: commandId,
     expected_state_revision: op === 'stop' || op === 'history' ? undefined : s.state_revision };
 }
-
-export const sampleText = (x) => Number.isFinite(x) ? (Number.isInteger(x) ? String(x) : String(Number(x.toPrecision(7)))) : '非有限';
-export const channelSamples = (samples, channels, channel) =>
-  channels > 0 ? samples.filter((_, i) => i % channels === channel) : [];

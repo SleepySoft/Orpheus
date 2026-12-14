@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import HTTPException, Request, Response
 
 from orpheus_core.compiler import CompileError, ExecutionPlan, GraphCompiler
+from orpheus_core.project import PortRef
 from orpheus_core.server.edit_lease import EDIT_HEADER, LEASE_SECONDS
 from orpheus_core.server.manager import ProjectError, ProjectRecord
 from orpheus_core.subgraph import flatten_project_with_sources
@@ -309,7 +310,7 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
 class _Host:
     """单路有界收发；管道读写都放在独立线程，非响应子进程不会卡住关闭或租约检查。"""
 
-    def __init__(self, exe: Path, components: Path, plan: ExecutionPlan, source: str, seconds: int):
+    def __init__(self, exe: Path, components: Path, plan: ExecutionPlan, source: str, seconds: int, waveforms_only: bool):
         self.directory = tempfile.TemporaryDirectory(prefix="orpheus-debug-")
         self.serial = 0
         self.jobs = queue.Queue(maxsize=1)
@@ -319,7 +320,7 @@ class _Host:
                             encoding="utf-8", newline="\n")
             self.proc = subprocess.Popen(
                 [str(exe), str(path), str(components), "--source", source,
-                 "--capture-seconds", str(seconds)],
+                 "--capture-seconds", str(seconds), *(["--waveforms-only", "1"] if waveforms_only else [])],
                 cwd=self.directory.name, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, encoding="utf-8", bufsize=1,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -458,9 +459,17 @@ class _Session:
     def __init__(self, owner, rec, plan, source, seconds, host, layout, paths):
         self.replay_inputs = layout
         self.owner, self.name, self.plan, self.host = owner, rec.name, plan, host
+        audio_links = []
+        for connection in plan.connections:
+            if plan.buffers[connection["buffer"]]["type"] != "audio":
+                continue
+            sender, receiver = PortRef.parse(connection["from"]), PortRef.parse(connection["to"])
+            audio_links.append({"source": sender.node_id, "outlet": sender.port_id,
+                                "target": receiver.node_id, "inlet": receiver.port_id})
         self.identity = {
             "ok": True, "session_id": secrets.token_hex(16),
             "source": source, "capture_seconds": seconds,
+            "audio_links": audio_links,
             "capabilities": {"stepping": True, "history": True, "device": source == "device",
                              "replay": bool(layout), "return_live": not layout},
             "nodes": [{"id": n, "component": c["component"], "inputs": c["input_ports"],
@@ -724,7 +733,10 @@ class DebugSessionManager:
         return options
 
     def open(self, name, owner, body, build_target, build_components) -> dict:
-        _keys(body, {"source", "capture_seconds"})
+        _keys(body, {"source", "capture_seconds", "waveforms_only"})
+        waveforms_only = body.get("waveforms_only", False)
+        if type(waveforms_only) is not bool:
+            raise HTTPException(400, "waveforms_only 必须为布尔值")
         source = body.get("source")
         if not isinstance(source, str) or source not in _NATIVE_SOURCES:
             raise HTTPException(400, "请明确选择 synthetic、device 或 host_replay")
@@ -751,7 +763,7 @@ class DebugSessionManager:
                 unchanged = False
             if not unchanged:
                 raise HTTPException(409, "构建期间工程或依赖已更改，请重新加载后打开调试")
-            host = _Host(binary, root / "build" / "components", plan, _NATIVE_SOURCES[source], seconds)
+            host = _Host(binary, root / "build" / "components", plan, _NATIVE_SOURCES[source], seconds, waveforms_only)
             session = _Session(owner, rec, plan, source, seconds, host, layout, paths)
             status = session.execute({"op": "status"})
             with self.lock:
