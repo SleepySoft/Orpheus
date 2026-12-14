@@ -66,7 +66,9 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
   }, [open, ready, move, activeView, active, fitView, getNode, getZoom, setCenter]);
 
   const pick = (node) => {
-    if (debug && canEdit && !changed) setDebug({ ...debug, pick: sourcePick(prefix, node) });
+    if (!debug || !canEdit || changed) return;
+    const choice = sourcePick(prefix, node);
+    setDebug({ ...debug, pick: choice && { ...choice, stopKey: active?.stopKey } });
   };
   const decorateEdge = (edge) => {
     if (edge.type !== 'audio' || !prefix || !active) return edge;
@@ -135,7 +137,10 @@ export function useDebugTrace(graph, s, disabled, stale) {
   const pause = s.state === 'PAUSED' && s.paused && !s.draining ? s.current : null;
   const find = (event) => running && bindings ? bindings.byId.get(event?.node) : undefined;
   const stop = find(pause);
-  const selected = bindings && bindings.byPath.get(JSON.stringify(graph?.pick?.path));
+  const stopKey = stop && JSON.stringify([s.session_id, s.run_id, s.pause_id, stop.id]);
+  // 拍首、拍末没有节点可跟随；到下一个节点停点时再取消手动查看。
+  const pick = !stopKey || graph?.pick?.stopKey === stopKey ? graph?.pick : undefined;
+  const selected = pick && bindings ? bindings.byPath.get(JSON.stringify(pick.path)) : undefined;
   const point = find(s.breakpoint);
   const publish = graph?.publish;
   const locate = graph?.locate;
@@ -144,14 +149,13 @@ export function useDebugTrace(graph, s, disabled, stale) {
     if (!publish) return;
     const delivery = pause && { node: pause.node, inlet: pause.inspection?.driver?.port,
       pub: parentPublication(s.events, pause) };
-    publish(bindings && running ? { revision: s.project_revision, bindings, stop, selected, point, disabled,
+    publish(bindings && running ? { revision: s.project_revision, bindings, stop, stopKey, selected, point, disabled,
       phase: stopPhase(pause, s.reason), breakpoint: s.breakpoint, delivery } : null);
-  }, [publish, bindings, running, s.project_revision, stop, selected, point, disabled, pause, s.events, s.breakpoint, s.reason]);
+  }, [publish, bindings, running, s.project_revision, stop, stopKey, selected, point, disabled, pause, s.events, s.breakpoint, s.reason]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
-    const key = stop && JSON.stringify([s.run_id, s.pause_id, stop.id]);
-    if (key && key !== last.current) locate(stop);
-    last.current = key;
-  }, [locate, s.run_id, s.pause_id, stop]);
-  return { linked, selected, stop };
+    if (stop && stopKey !== last.current) locate(stop);
+    last.current = stop && stopKey;
+  }, [locate, stopKey, stop]);
+  return { linked, focus: pick ? selected : stop, stop, pick };
 }

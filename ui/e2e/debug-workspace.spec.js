@@ -33,6 +33,9 @@ test('默认声卡图可选独立合成测试，图上点选查看增益前后�
   await expect(panel.getByRole('region', { name: '输出' }).getByRole('img')).toHaveCount(2);
   await btn('下一处音频结果').click();
   await expect(panel.getByRole('status', { name: '当前停点' })).toHaveText('停点：out · 调用完成');
+  await expect(panel.getByRole('heading', { name: 'out', exact: true })).toBeVisible();
+  await expect(panel.getByRole('region', { name: '输入' }).getByRole('img')).toHaveCount(2);
+  await expect(panel.getByRole('region', { name: '输出' }).getByRole('img')).toHaveCount(0);
   await btn('停止调试').click();
   await btn('退出调试').click();
   await expect(panel).toHaveCount(0);

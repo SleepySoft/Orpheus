@@ -78,6 +78,9 @@ describe('波形工作台', () => {
     <DebugWorkspace project="Test/Nested" canEdit graph={graph} onClose={() => {}} {...props} />));
   const button = (text) => [...el.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent) === text);
   const click = (text) => act(async () => button(text).click());
+  const pickSource = () => render({ graph: { ...graph, pick: {
+    ...sourcePick([], src), stopKey: graph.publish.mock.lastCall[0].stopKey,
+  } } });
   const region = (name) => el.querySelector(`section[aria-label="${name}"]`);
   const stop = () => el.querySelector('[aria-label="当前停点"]').textContent;
   const wave = (name) => [...region(name).querySelectorAll('svg .dbg-signal')].map((path) => path.getAttribute('d'));
@@ -123,7 +126,7 @@ describe('波形工作台', () => {
     await render();
     await click('显示全部声道');
     await click('收起调试');
-    await render({ graph: { ...graph, pick: sourcePick([], src) } });
+    await pickSource();
     expect(el.querySelector('.dbg-compact')).toBeNull();
     expect(stop()).toBe('停点：gain · 已发布 · out');
     expect(region('输入').textContent).toContain('无已连接的音频输入');
@@ -147,6 +150,23 @@ describe('波形工作台', () => {
     expect(button('退出调试').disabled).toBe(false);
   });
 
+  test('单步后波形自动跟到下一节点，手动选点只在当前停点有效', async () => {
+    api.debugStatus.mockResolvedValue({ ...paused, current: upstream });
+    await render({ graph: { ...graph, pick: null } });
+    const heading = () => el.querySelector('.dbg-wave-title h3').textContent;
+    expect(heading()).toBe('src');
+    await pickSource();
+    const next = { ...paused, pause_id: 3 };
+    api.debugCommand.mockResolvedValue(next);
+    api.debugStatus.mockResolvedValue(next);
+    await click('下一处音频结果');
+    expect(heading()).toBe('gain');
+    await pickSource();
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(heading()).toBe('src');
+    expect(stop()).toBe('停点：gain · 已发布 · out');
+  });
+
   test('不列出未接线的 b 和 base，已接线但没有波形的输入仍保留提示', async () => {
     api.debugStatus.mockResolvedValue({ ...paused, current: { kind: 'TICK_BEGIN', tick: 3, seq: 4 } });
     await render();
@@ -168,7 +188,7 @@ describe('波形工作台', () => {
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
       op: 'snapshot', node: 'src', direction: 'output', seq: 1, port: 'out',
     }));
-    await render({ graph: { ...graph, pick: sourcePick([], src) } });
+    await pickSource();
     expect(api.debugCommand).toHaveBeenCalledTimes(1);
     await click('显示全部声道');
     expect(wave('输出')).toHaveLength(4);

@@ -52,10 +52,9 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
   const ended = replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT'));
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
-  const { linked, selected, stop } = useDebugTrace(graph, s, locked, stale);
+  const { linked, focus, stop, pick } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;
   const reader = useSnapshotReader(project, s, !compact && !stale && !unlinked);
-  const focus = graph?.pick ? selected : stop;
   const node = s.nodes?.find((item) => item.id === focus?.id);
   useImperativeHandle(graph?.quick || null, () => (id) => {
     if (locked || unlinked || !s.nodes.some((item) => item.id === id)) return;
@@ -83,7 +82,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
       {warning && <p className="dbg-warning" role="status">{warning}</p>}
       {node ? <DebugWaveforms key={node.id} node={node} links={s.audio_links || []}
         events={s.events} stop={s.current} reader={reader} />
-        : <p className="dbg-muted">{graph?.pick ? '请选择具体组件。' : '点击节点查看波形。'}</p>}
+        : <p className="dbg-muted">{pick ? '请选择具体组件。' : '点击节点查看波形。'}</p>}
     </>}
   </>;
 }
