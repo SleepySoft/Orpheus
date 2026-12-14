@@ -1298,6 +1298,11 @@ class CodeGenerator:
         lines.append('    g_frame_index = 0;')
         lines.append('    g_timeline_epoch++;')
         lines.append('    g_timeline_flags = ORPHEUS_TIMELINE_DISCONTINUITY;')
+        for buf_id in plan.buffers:
+            s_buf = buf_id.replace("-", "_").replace(".", "_")
+            lines.append(f'    memset(g_buf_{s_buf}, 0, sizeof(g_buf_{s_buf}));')
+        for info in bridge_srcs.values():
+            lines.append(f'    memset(g_stage_buf_{info["sym"]}, 0, sizeof(g_stage_buf_{info["sym"]}));')
         for task in getattr(plan, "tasks", []):
             task_sym = self._sanitized_node_id(task["id"])
             lines.append(f'    g_task_counter_{task_sym} = 0;')

@@ -389,6 +389,72 @@ def test_unready_latest_marks_shared_fanout_empty_without_changing_capacity():
     }
 
 
+def test_generated_graph_restart_zeros_latest_payload(tmp_path):
+    registry = Registry([ROOT / "components"])
+    registry.scan()
+    tick = {"type": "trigger", "direction": "input", "process": True}
+    bulk = {"type": "bulk", "sample_format": "i32", "channels": 1, "block_size": 1}
+    registry.add_manifest(create_component(tmp_path, "restart_source", {
+        "tick": tick, "out": {**bulk, "direction": "output"},
+    }, r'''
+#include "component_state.h"
+int orpheus_test_restart_source_algorithm(orpheus_test_restart_source_State* s,
+    orpheus_test_restart_source_IO* io, const OrpheusProcessContext* ctx) {
+    io->out.samples[0] = 37;
+    return ORPHEUS_OK;
+}
+'''))
+    registry.add_manifest(create_component(tmp_path, "restart_read", {
+        "tick": tick, "in": {**bulk, "direction": "input", "timing": "latest"},
+        "last": scalar("int", -1),
+    }, r'''
+#include "component_state.h"
+int orpheus_test_restart_read_algorithm(orpheus_test_restart_read_State* s,
+    orpheus_test_restart_read_IO* io, const OrpheusProcessContext* ctx) {
+    s->last = io->in.samples[0];
+    return ORPHEUS_OK;
+}
+'''))
+    project = ProjectLoader(registry).load_document({
+        "version": "0.1.0", "sample_rate": 48000, "block_size": 8, "flow_mode": "task_sequence",
+        "graph": {
+            "nodes": [
+                {"id": "clock", "component": "orpheus.builtin.task_source"},
+                {"id": "source", "component": "orpheus.test.restart_source"},
+                {"id": "read", "component": "orpheus.test.restart_read"},
+            ],
+            "connections": [
+                {"from": "clock:out", "to": "read:tick"},
+                {"from": "clock:out", "to": "source:tick"},
+                {"from": "source:out", "to": "read:in", "propagate_drive": False},
+            ],
+        },
+    }, ROOT / "examples" / "recycled" / "legacy-2026-12" / "interface_delivery_demo.yaml")
+    manifests = [registry.get(node.component).manifest_path for node in project.graph.nodes.values()]
+    compile_delivery_backends(tmp_path, registry, project, manifests, r'''
+#ifndef DYNAMIC
+#include "orpheus_graph.h"
+#include "orpheus_control.h"
+#endif
+int main(void) {
+#ifndef DYNAMIC
+    for (int run = 0; run < 2; ++run) {
+        if (orpheus_graph_init(48000, 8)) return 1;
+        for (int tick = 0; tick < 2; ++tick) {
+            OrpheusValue v = {ORPHEUS_VALUE_INT};
+            if (orpheus_graph_process(8) || orpheus_control_get_value("read", "last", &v) ||
+                v.value.i32 != (tick ? 37 : 0)) return 2 + run;
+        }
+        orpheus_graph_teardown();
+    }
+#endif
+    return 0;
+}
+''')
+    suffix = ".exe" if os.name == "nt" else ""
+    subprocess.run([tmp_path / "build" / f"generated_backend{suffix}"], check=True, cwd=tmp_path)
+
+
 def test_unmarked_interfaces_do_not_infer_drives(delivery_backends):
     _, _, _, project, registry = delivery_backends
     local = registry.fork()
