@@ -29,7 +29,7 @@ test('导入双路示例时不替换原输入，显式合成演示只展示输�
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
   expect(opens).toEqual([{ source: 'host_replay', capture_seconds: 1, waveforms_only: true }]);
   const vehicle = page.locator('.react-flow__node[data-id="vehicle"]');
-  await vehicle.getByRole('button', { name: '设置入口断点：vehicle' }).click();
+  await page.getByRole('group', { name: 'vehicle 的调试栏' }).getByRole('button', { name: '设置入口断点：vehicle' }).click();
   await expect(vehicle).toHaveClass(/dbg-break-node/);
   await btn('启动宿主调试').click();
   await expect(vehicle).toHaveClass(/dbg-stop-node/);

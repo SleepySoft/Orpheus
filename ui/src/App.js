@@ -86,10 +86,7 @@ import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
 import { interfaceState, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
 
-function CanvasNode(props) {
-  return <><OrpheusNode {...props} /><DebugMarker id={props.id} marker={props.data.debugMarker} /></>;
-}
-const nodeTypes = { orpheus: CanvasNode };
+const nodeTypes = { orpheus: OrpheusNode };
 const edgeTypes = { audio: AudioEdge, control: ControlEdge, drive: DriveEdge };
 const AUTOSAVE_DELAY_MS = 1500;
 const EMPTY_VIEW = { nodes: [], edges: [] };
@@ -2308,6 +2305,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     } } };
   }) : displayNodes;
   const previewNodes = debug ? canvasNodes.map(debugCanvas.preview) : canvasNodes;
+  const debugNodes = debug ? previewNodes.map((node) => debugCanvas.decorate(node, onNodeDoubleClick)) : null;
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
   const readingNode = nodeReading && nodeReading.project === current
@@ -2539,7 +2537,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
             key={`${current || 'empty'}:${activeView}`}
-            nodes={debug ? previewNodes.map((n) => debugCanvas.decorate(n, onNodeDoubleClick)) : canvasNodes}
+            nodes={debugNodes ? debugNodes.map(({ node }) => node) : canvasNodes}
             edges={debug ? displayEdges.map(debugCanvas.decorateEdge) : displayEdges}
             onNodesChange={debug ? (changes) => {
               debugCanvas.moveNodes(changes);
@@ -2589,6 +2587,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             <Background />
             <Controls showInteractive={!debugging} />
             <MiniMap />
+            {debugNodes?.map(({ node, marker }) => marker && <DebugMarker key={node.id} id={node.id} marker={marker} />)}
           </ReactFlow>
           <AlterGroupOverlay nodes={debug ? previewNodes : displayNodes} />
           </NodeActionsContext.Provider>

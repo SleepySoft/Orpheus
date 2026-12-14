@@ -23,7 +23,7 @@ test('默认声卡图可选独立合成测试，图上点选查看增益前后�
   await expect(btn('启动合成调试')).toBeVisible({ timeout: 180000 });
   expect(opens).toEqual([{ source: 'synthetic', capture_seconds: 10, waveforms_only: true }]);
   const gain = page.locator('.react-flow__node[data-id="gain"]');
-  await gain.getByRole('button', { name: '设置入口断点：gain' }).click();
+  await page.getByRole('group', { name: 'gain 的调试栏' }).getByRole('button', { name: '设置入口断点：gain' }).click();
   await expect(gain).toHaveClass(/dbg-break-node/);
   await btn('启动合成调试').click();
   await expect(gain).toHaveClass(/dbg-stop-node/);

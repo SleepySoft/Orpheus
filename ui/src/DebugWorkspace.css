@@ -157,18 +157,20 @@
   box-shadow: 0 0 0 11px #245cbe;
 }
 .dbg-node-marker {
-  position: absolute; z-index: 9; top: -18px; left: 24px;
-  display: flex; align-items: center; gap: 4px; pointer-events: none;
-  white-space: nowrap; font: 700 16px/1.45 system-ui, "Microsoft YaHei", sans-serif;
+  display: flex; align-items: center; gap: 4px; padding: 2px 4px;
+  border: 1px solid #536981; border-radius: 6px; background: #14273b;
+  box-shadow: 0 2px 6px #101d2b45;
+  white-space: nowrap; font: 650 12px/1.4 system-ui, "Microsoft YaHei", sans-serif;
 }
+.dbg-node-marker-stop { border-color: #ffba38; }
 .dbg-node-marker span { padding: 2px 7px; border: 1px solid #173245; border-radius: 4px; }
 .dbg-node-marker button {
   display: grid; place-items: center; pointer-events: auto; cursor: pointer; padding: 0;
   box-sizing: border-box; background: transparent; border: none; border-radius: 4px;
-  width: 36px; height: 36px; color: #cb253d; font: 700 24px/1 system-ui;
+  width: 26px; height: 26px; color: #ff7186; font: 700 16px/1 system-ui;
 }
-.dbg-node-marker .dbg-breakpoint svg { width: 29px; height: 29px; pointer-events: none; }
-.dbg-node-marker .dbg-breakpoint:hover:not(:disabled) { color: #a50023; background: #fc8d9936; }
+.dbg-node-marker .dbg-breakpoint svg { width: 19px; height: 19px; pointer-events: none; }
+.dbg-node-marker .dbg-breakpoint:hover:not(:disabled) { color: #ff9aab; background: #fc8d9936; }
 .dbg-node-marker .dbg-armed { background: #b52237; color: white; }
 .dbg-node-marker button.dbg-enter { color: #503297; border: 2px solid #704bb1; background: #f0ebff; }
 .dbg-node-marker button:disabled { cursor: not-allowed; }

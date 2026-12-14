@@ -24,7 +24,8 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   await panel.getByText('使用测试输入', { exact: true }).click();
   await btn('建立双路合成演示').click();
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
-  await node('select_ch0').getByRole('button', { name: '设置入口断点：select_ch0' }).click();
+  await page.getByRole('group', { name: 'select_ch0 的调试栏' })
+    .getByRole('button', { name: '设置入口断点：select_ch0' }).click();
   await expect(node('select_ch0')).toHaveClass(/dbg-break-node/);
   const start = page.waitForResponse((response) =>
     response.url().endsWith('/debug/command') && response.request().postDataJSON().op === 'start');

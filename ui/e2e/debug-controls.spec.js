@@ -27,11 +27,25 @@ test('图标工具条保留键盘提示、断点和折叠操作；点选波形�
   await btn('下一处音频结果').click();
   await expect(stop).toHaveText('停点：vehicle_out · 已发布 · out');
   await expect(node('vehicle_out')).toHaveClass(/dbg-stop-node/);
-  const breakpoint = node('delay_program').locator('.dbg-breakpoint');
+  const strip = page.getByRole('group', { name: 'delay_program 的调试栏' });
+  const breakpoint = strip.locator('.dbg-breakpoint');
+  const placement = async () => {
+    const [bar, component] = await Promise.all([strip.boundingBox(), node('delay_program').boundingBox()]);
+    return bar && component
+      ? { left: Math.round(bar.x - component.x), gap: Math.round(component.y - bar.y - bar.height) } : null;
+  };
+  await expect(node('delay_program').locator('.dbg-node-marker, .dbg-breakpoint')).toHaveCount(0);
+  await expect.poll(placement).toEqual({ left: 0, gap: 12 });
+  const width = (await node('delay_program').boundingBox()).width;
+  await page.locator('.react-flow__controls-zoomout').click();
+  await expect.poll(async () => (await node('delay_program').boundingBox()).width).toBeLessThan(width);
+  await expect.poll(placement).toEqual({ left: 0, gap: 12 });
   await breakpoint.click();
   await expect(breakpoint).toHaveAttribute('aria-pressed', 'true');
   await btn('继续调试').click();
   await expect(node('delay_program')).toHaveClass(/dbg-stop-node/);
+  await expect(strip).toContainText('停点 · 调用前');
+  await expect.poll(placement).toEqual({ left: 0, gap: 12 });
   await btn('收起调试').click();
   await expect(tools).toBeVisible();
   await node('delay_program').click();

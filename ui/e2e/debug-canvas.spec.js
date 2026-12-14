@@ -11,14 +11,15 @@ test('从原图进入复用的复合实例，波形只关联所选实例', async
   const panel = page.getByRole('dialog', { name: '音频调试工作台' });
   const btn = (name) => panel.getByRole('button', { name, exact: true });
   const node = (id) => page.locator(`.react-flow__node[data-id="${id}"]`);
-  const enter = async (id) => node(id).getByRole('button', { name: `进入复合组件：${id}` }).click();
+  const debugBar = (id) => page.getByRole('group', { name: `${id} 的调试栏`, exact: true });
+  const enter = async (id) => debugBar(id).getByRole('button', { name: `进入复合组件：${id}` }).click();
   await panel.getByText('使用测试输入', { exact: true }).click();
   await btn('建立双路合成演示').click();
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
   await enter('second');
   await enter('unit__stage');
   const delay = node('delay__program');
-  await delay.getByRole('button', { name: '设置入口断点：delay__program' }).click();
+  await debugBar('delay__program').getByRole('button', { name: '设置入口断点：delay__program' }).click();
   await expect(delay).toHaveClass(/dbg-break-node/);
   await btn('启动宿主调试').click();
   await expect(delay).toHaveClass(/dbg-stop-node/);

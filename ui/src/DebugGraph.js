@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useReactFlow } from 'reactflow';
+import { NodeToolbar, Position, useReactFlow } from 'reactflow';
 import { eventNames, parentPublication, sourceBindings, sourcePick, stopPhase } from './audioDebugModel';
 
 // 编辑器保留 React Flow 原图。标记只出现在它的显示层，不能写入 views / 工程。
@@ -80,7 +80,7 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
       className: [edge.className, 'dbg-live-edge'].filter(Boolean).join(' ') };
   };
   const decorate = (node, enterNode) => {
-    if (!active || !prefix) return node;
+    if (!active || !prefix) return { node };
     const inside = (address) => address && prefix.every((id, i) => id === address.path[i])
       && address.path[prefix.length] === node.id;
     const mapped = active.bindings.byPath.get(JSON.stringify([...prefix, node.id]));
@@ -89,14 +89,14 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
     const point = inside(active.point);
     const enter = node.data.component?.startsWith('sub:') && debug.views[node.data.component]
       ? () => enterNode(null, node) : null;
-    if (!mapped && !enter && !stop && !selected && !point) return node;
+    if (!mapped && !enter && !stop && !selected && !point) return { node };
     const classes = [node.className, stop && 'dbg-stop-node', selected && 'dbg-selected-node',
       point && 'dbg-break-node'].filter(Boolean).join(' ');
-    const marker = { stop, point, enter, phase: active.phase, nested: !mapped,
+    const marker = (mapped || enter || stop || point) ? { stop, point, enter, phase: active.phase, nested: !mapped,
       breakpoint: point ? active.breakpoint : null, disabled: active.disabled,
-      toggle: mapped && (() => quick.current?.(mapped.id)) };
+      toggle: mapped && (() => quick.current?.(mapped.id)) } : null;
     const zIndex = stop ? 11000 : selected ? 10000 : point ? 9000 : node.zIndex;
-    return { ...node, zIndex, className: classes, data: { ...node.data, debugMarker: marker } };
+    return { node: { ...node, zIndex, className: classes }, marker };
   };
   return { decorate, decorateEdge, preview, moveNodes, pick, prefix, graph: debug && {
     ...debug, changed, locate, quick, publish: setFrame,
@@ -110,7 +110,9 @@ export function DebugMarker({ id, marker }) {
   const title = (entry ? '清除断点' : '设置入口断点') + '：' + id;
   const other = !entry && point && breakpoint;
   const kind = other && (eventNames[other.kind] || other.kind);
-  return <div className="dbg-node-marker">
+  return <NodeToolbar nodeId={id} isVisible position={Position.Top} align="start" offset={12}
+    className={`dbg-node-marker nodrag nopan${stop ? ' dbg-node-marker-stop' : ''}`}
+    role="group" aria-label={`${id} 的调试栏`} onClick={(e) => e.stopPropagation()}>
     {enter && <button className="nodrag nopan dbg-enter" type="button" aria-label={'进入复合组件：' + id}
       title={'进入复合组件：' + id} onDoubleClick={(e) => e.stopPropagation()}
       onClick={(e) => { e.stopPropagation(); enter(); }}>↳</button>}
@@ -126,7 +128,7 @@ export function DebugMarker({ id, marker }) {
     {nested && point && <span className="dbg-armed">内有断点</span>}
     {!nested && other && <span className="dbg-armed">{kind}断点{other.port && ':' + other.port}</span>}
     {stop && <span className="dbg-stop-label">{(nested ? '▶ 内部停点 · ' : '▶ 停点 · ') + marker.phase}</span>}
-  </div>;
+  </NodeToolbar>;
 }
 
 export function useDebugTrace(graph, s, disabled, stale) {
