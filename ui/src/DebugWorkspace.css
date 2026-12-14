@@ -63,9 +63,11 @@
 .audio-debug .dbg-waveforms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .audio-debug .dbg-wave-title { justify-content: space-between; }
 .audio-debug .dbg-wave-ports .dbg-channel { margin-top: 6px; color: #b9cbdd; font-size: 12px; }
-.audio-debug .dbg-channel svg { display: block; width: 100%; height: 48px; background: #0c1927; border-radius: 3px; }
-.audio-debug .dbg-channel path { fill: none; vector-effect: non-scaling-stroke; }
-.audio-debug .dbg-channel .dbg-zero { stroke: #36556c; }
+.audio-debug .dbg-channel svg { display: block; width: 100%; height: 148px; background: #0c1927; border-radius: 4px; }
+.audio-debug .dbg-channel path, .audio-debug .dbg-channel line { fill: none; vector-effect: non-scaling-stroke; }
+.audio-debug .dbg-channel .dbg-grid { stroke: #233649; }
+.audio-debug .dbg-channel .dbg-axes { stroke: #71859c; }
+.audio-debug .dbg-channel .dbg-ticks { fill: #b9cbdd; font-size: 11px; }
 .audio-debug .dbg-channel .dbg-signal { stroke: #63dfd0; stroke-width: 1.5; stroke-linecap: round; }
 .debugging .dbg-live-edge .audio-edge-path:not(.mismatch) .react-flow__edge-path {
   stroke: #b26b04 !important; stroke-width: 5 !important;

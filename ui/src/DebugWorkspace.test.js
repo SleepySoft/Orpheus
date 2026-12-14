@@ -2,7 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import * as api from './api';
 import { snapshotStore } from './DebugBlock';
-import { nodeWaveforms } from './DebugWaveforms';
+import { nodeWaveforms, sampleDbfs } from './DebugWaveforms';
 import DebugWorkspace from './DebugWorkspace';
 import { commandFields, mergeTrace, sourceBindings, sourcePick, stepReason } from './audioDebugModel';
 
@@ -63,6 +63,15 @@ test('轮询不会覆盖旧记录，推进命令仍绑定停点', () => {
   expect(stepReason({ ...paused, reason: 'GAP' }, 'step_tick')).not.toBe('');
 });
 
+test('dBFS 用满幅归一化，保留过幅，静音绘在下限而无效样本不补零', () => {
+  expect(sampleDbfs(-0.5, 'f32')).toBeCloseTo(-6.0206, 4);
+  expect(sampleDbfs(2, 'f32')).toBeCloseTo(6.0206, 4);
+  expect(sampleDbfs(-(2 ** 31), 'i32')).toBe(0);
+  expect(sampleDbfs(2 ** 30, 'i32')).toBeCloseTo(-6.0206, 4);
+  expect(sampleDbfs(0, 'f32')).toBe(-120);
+  expect(sampleDbfs(null, 'f32')).toBeNaN();
+});
+
 describe('波形工作台', () => {
   let el, root;
   const render = (props = {}) => act(async () => root.render(
@@ -92,12 +101,16 @@ describe('波形工作台', () => {
     expect(region('输入').textContent).toContain('src:out');
     expect(wave('输入')).toHaveLength(2);
     expect(wave('输出')).toHaveLength(2);
-    expect(wave('输入')[0]).toBe('M2 21.375h0L598 24');
-    expect(wave('输出')[0]).toBe('M2 34.5h0L598 24');
+    const ticks = [...region('输入').querySelectorAll('svg:first-of-type text')].map((tick) => tick.textContent);
+    expect(ticks).toEqual(expect.arrayContaining(['1', '2', '采样点', '0', '-120', '幅值（dBFS）']));
+    const firstY = (path) => Number(path.match(/^M54 ([\d.]+)h0/)[1]);
+    expect(firstY(wave('输入')[0])).toBeCloseTo(25.3525, 3);
+    expect(firstY(wave('输出')[0])).toBeCloseTo(15.1175, 3);
+    expect(wave('输出')[0]).toMatch(/L403 112$/);
     await click('显示全部声道');
     expect(wave('输入')).toHaveLength(4);
     expect(wave('输出')).toHaveLength(4);
-    expect(wave('输入')[3]).toBe('M2 8.25h0L598 18.75');
+    expect(firstY(wave('输入')[3])).toBeCloseTo(12.124, 3);
     expect(el.querySelectorAll('section')).toHaveLength(2);
     expect(api.debugCommand).not.toHaveBeenCalled();
     expect(button('到下一节点').disabled).toBe(false);

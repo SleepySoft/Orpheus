@@ -1,6 +1,16 @@
 import React, { useState } from 'react';
 import { BlockPayload } from './DebugBlock';
 import { inspectPorts, parentPublication } from './audioDebugModel';
+import { axisTicks, projectValue } from './plot/plotScales';
+
+const DB_FLOOR = -120;
+const PLOT = { left: 54, right: 403, top: 10, bottom: 112 };
+
+export function sampleDbfs(sample, format) {
+  if (!Number.isFinite(sample)) return NaN;
+  const fullScale = format === 'i32' ? 2 ** 31 : 1;
+  return Math.max(DB_FLOOR, 20 * Math.log10(Math.abs(sample) / fullScale));
+}
 
 export function nodeWaveforms(node, links, events, stop) {
   const recent = Number.isSafeInteger(stop?.tick)
@@ -32,17 +42,23 @@ export function nodeWaveforms(node, links, events, stop) {
 function Channels({ block, expanded }) {
   const { samples, channels, format, valid_frames: frames } = block;
   if (!samples?.length) return <p className="dbg-muted">无可用样本</p>;
-  const max = samples.reduce((peak, value) => Number.isFinite(value) ? Math.max(peak, Math.abs(value)) : peak,
-    format === 'f32' ? 1 : 0);
+  const peak = samples.reduce((max, value) => Number.isFinite(value) ? Math.max(max, Math.abs(value)) : max, 0);
+  const ceiling = Math.max(0, Math.ceil(sampleDbfs(peak, format) / 24) * 24);
+  const yDomain = [DB_FLOOR, ceiling];
+  const xDomain = [1, Math.max(2, frames)];
+  const x = (point) => projectValue(point, xDomain, PLOT.left, PLOT.right, {});
+  const y = (db) => projectValue(db, yDomain, PLOT.bottom, PLOT.top, {});
+  const tickCount = Math.min(5, frames);
+  const xTicks = Array.from({ length: tickCount }, (_, i) =>
+    1 + Math.round(i * (frames - 1) / Math.max(1, tickCount - 1)));
+  const yTicks = [...new Set([DB_FLOOR, ...axisTicks({}, yDomain, 6), 0, ceiling])].sort((a, b) => a - b);
   const count = Math.min(channels, expanded ? channels : 2);
   const paths = Array.from({ length: count }, (_, channel) => {
     let path = '', connected = false;
-    for (let i = channel, frame = 0; i < samples.length; i += channels, frame += 1) {
-      const sample = samples[i];
-      if (!Number.isFinite(sample)) { connected = false; continue; }
-      const x = 2 + 596 * frame / Math.max(frames - 1, 1);
-      const y = 24 - 21 * sample / (max || 1);
-      path += (connected ? 'L' : 'M') + x + ' ' + y + (connected ? '' : 'h0');
+    for (let i = channel, point = 1; i < samples.length; i += channels, point += 1) {
+      const db = sampleDbfs(samples[i], format);
+      if (!Number.isFinite(db)) { connected = false; continue; }
+      path += (connected ? 'L' : 'M') + x(point) + ' ' + y(db) + (connected ? '' : 'h0');
       connected = true;
     }
     return path;
@@ -51,8 +67,21 @@ function Channels({ block, expanded }) {
     {samples.length !== frames * channels && <small className="dbg-muted">仅保留部分样本</small>}
     {paths.map((path, i) => <div className="dbg-channel" key={i}>
       <span>声道 {i + 1}</span>
-      {path ? <svg role="img" aria-label={`声道 ${i + 1} 波形`} viewBox="0 0 600 48" preserveAspectRatio="none">
-        <path className="dbg-zero" d="M0 24H600" />
+      {path ? <svg role="img" aria-label={`声道 ${i + 1} 波形`} viewBox="0 0 420 148">
+        <title>采样点从 1 开始；幅值以 dBFS 表示，静音绘在 −120 dBFS</title>
+        <g className="dbg-grid">
+          {xTicks.map((point) => <line key={point} x1={x(point)} x2={x(point)} y1={PLOT.top} y2={PLOT.bottom} />)}
+          {yTicks.map((db) => <line key={db} x1={PLOT.left} x2={PLOT.right} y1={y(db)} y2={y(db)} />)}
+        </g>
+        <path className="dbg-axes" d={`M${PLOT.left} ${PLOT.top}V${PLOT.bottom}H${PLOT.right}`} />
+        <g className="dbg-ticks" textAnchor="middle">
+          {xTicks.map((point) => <text key={point} x={x(point)} y={PLOT.bottom + 14}>{point}</text>)}
+          <text x={(PLOT.left + PLOT.right) / 2} y="143">采样点</text>
+        </g>
+        <g className="dbg-ticks" textAnchor="end" dominantBaseline="middle">
+          {yTicks.map((db) => <text key={db} x={PLOT.left - 6} y={y(db)}>{db}</text>)}
+          <text transform={`translate(14 ${(PLOT.top + PLOT.bottom) / 2}) rotate(-90)`} textAnchor="middle">幅值（dBFS）</text>
+        </g>
         <path className="dbg-signal" d={path} />
       </svg> : <small className="dbg-muted">无可绘制样本</small>}
     </div>)}
