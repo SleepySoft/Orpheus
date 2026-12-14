@@ -1,5 +1,5 @@
-import React, { useLayoutEffect, useRef } from 'react';
-import { publishStep, stepReason, steps } from './audioDebugModel';
+import React, { useId, useLayoutEffect, useRef } from 'react';
+import { callSteps, continueStep, publishStep, stepReason, tickStep } from './audioDebugModel';
 
 // 图标使用统一的 24px 几何坐标。指令仍走原会话的身份检查和设备确认。
 const icons = {
@@ -15,16 +15,19 @@ const icons = {
   step_delivery: 'M3 12H10V5L21 12 10 19V16H3Z',
   return_live: 'M20 10A8 8 0 1 0 19 17 M20 4V10H14 M10 9L15 12 10 15Z',
   history: 'M9 4L3 10 9 16 M4 10H15A6 6 0 0 1 15 22H12',
-  expand: 'M4 7H20 M4 17H20 M9 4V10 M15 14V20',
-  fold: 'M5 4L13 12 5 20 M13 4L21 12 13 20',
+  expand: 'M5 4L13 12 5 20 M13 4L21 12 13 20',
 };
 
-function Tool({ action, label, hint, disabled, click, tone = '', showLabel }) {
-  return <button type="button" aria-label={label} title={hint ? label + ' · ' + hint : label}
-    className={'dbg-tool ' + tone + (showLabel ? ' dbg-tool-labelled' : '')} disabled={disabled} onClick={click}>
-    <svg aria-hidden="true" viewBox="0 0 24 24"><path d={icons[action]} /></svg>
-    <span className={showLabel ? undefined : 'dbg-sr'}>{label}</span>
-  </button>;
+function Tool({ action, label, hint, disabled, click, tone = '', expanded }) {
+  const tipId = useId();
+  const title = hint ? label + ' · ' + hint : label;
+  return <span className="dbg-tool-slot" title={disabled ? title : undefined}>
+    <button type="button" aria-label={label} aria-describedby={hint ? tipId : undefined} aria-expanded={expanded}
+      title={title} className={'dbg-tool ' + tone} disabled={disabled} onClick={click}>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d={icons[action]} /></svg>
+    </button>
+    <span className="dbg-tool-tip" id={hint ? tipId : undefined} role="tooltip">{title}</span>
+  </span>;
 }
 
 // 默认停靠在原图上沿。拖动仅改变这次会话的显示位置，视口缩小时不把停止按钮丢到屏外。
@@ -73,31 +76,35 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
   armed, paused, stopped, ended, end, liveAvailable }) {
   const { bar, grip } = useDock();
   const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试' : '启动合成调试';
-  const next = end ? 'step_tick' : 'next_call';
-  const move = (op, label, hint, tone, showLabel) => {
+  const active = paused && !ended && !history;
+  const modern = s.capabilities?.next_call === true;
+  const move = (op, label, hint, tone) => {
     const reason = stepReason(s, op);
     return <Tool key={op} action={op} label={label} hint={history ? '请先回到执行点' : reason || hint} tone={tone}
-      disabled={blocked || history || !!reason} click={() => run(op)} showLabel={showLabel} />;
+      disabled={blocked || history || !!reason} click={() => run(op)} />;
   };
   return <div ref={bar} role="toolbar" aria-label="调试控制" className="dbg-tools">
     <span className="dbg-grip" title="拖动控制条，双击还原" {...grip} />
-    {armed && <Tool action="start" label={resume} tone="go" disabled={blocked} click={() => run('start')} showLabel />}
-    {history && <Tool action="history" label="回到执行点" hint="仅返回查看，不执行" tone="back" click={back} showLabel />}
-    {(s.state === 'RUNNING' || !concise) && <Tool action="pause" label="暂停执行"
+    {armed && <Tool action="start" label={resume} tone="go" disabled={blocked} click={() => run('start')} />}
+    {history && <Tool action="history" label="回到执行点" hint="仅移动查看位置" tone="back" click={back} />}
+    {(s.state === 'RUNNING' || !modern) && <Tool action="pause" label="暂停执行"
+      hint={s.state !== 'RUNNING' ? '当前未运行' : undefined}
       disabled={disabled || s.state !== 'RUNNING'} click={() => run('pause')} />}
-    {concise && paused && !ended && !history && <>
-      {move(next, end ? '执行下一拍' : '到下一节点', end ? '取下一完整缓存块，执行至拍末或更早的停点'
-        : '到本拍下一个实际入口，遇断点、故障或拍末先停', 'primary', true)}
-      {!end && move(...publishStep, '', true)}
-      {move('continue', '继续调试', '保持静音，继续至下一停点', 'go')}
-    </>}
-    {!concise && steps.map(([op, label, hint]) => move(op, label, hint, op === 'continue' ? 'go' : ''))}
-    {liveAvailable && (!concise || (paused && !history)) && <Tool action="return_live" label="回到现场"
-      hint="放弃旧缓存，重建历史并从新输入恢复" disabled={blocked || history || !paused} click={() => run('return_live')} />}
+    {modern && active && !end && move('next_call', '到下一节点', '到本拍下一个实际入口，遇停点或拍末先停', 'primary')}
+    {(!concise || (active && !end)) && move(...publishStep)}
+    {end && (!concise || active) && move(tickStep[0], concise ? '执行下一拍' : tickStep[1], tickStep[2], 'primary')}
+    {(!concise || active) && move(...continueStep, 'go')}
+    {liveAvailable && (!modern || (paused && !history)) && <Tool action="return_live" label="回到现场"
+      hint="放弃旧缓存，从新输入恢复" disabled={blocked || history || !paused} click={() => run('return_live')} />}
     <Tool action="stop" label="停止调试" tone="stop" disabled={!!busy || stopped || s.state === 'STOPPING'} click={() => run('stop')} />
-    {s.capabilities?.next_call === true && <>
+    {!concise && <>
+      {callSteps.map(([op, label, hint]) => move(op, label, hint))}
+      {!end && move(...tickStep)}
+    </>}
+    {modern && <>
       <span className="dbg-divider" />
-      <Tool action={concise ? 'expand' : 'fold'} label={concise ? '高级调试' : '跟块单步'} click={toggleMode} />
+      <Tool action="expand" label={concise ? '高级调试' : '跟块单步'} expanded={!concise}
+        hint={concise ? '展开调用单步' : '收起调用单步'} click={toggleMode} />
     </>}
   </div>;
 }

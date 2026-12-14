@@ -81,6 +81,10 @@ test('点选、回看与折叠不锁断点；单一圆点跟随后端，浮动�
   await expect(tools.getByRole('button', { name: '启动宿主调试' })).toBeVisible();
   await btn('启动宿主调试').click();
   await expect(point).toContainText('TICK_BEGIN');
+  await btn('到下一节点').press('Tab');
+  await expect(btn('下一次发布')).toBeFocused();
+  await expect(tools.getByRole('tooltip').filter({ hasText: '下一次发布' })).toBeVisible();
+  expect(await btn('下一次发布').evaluate((el) => el.offsetWidth)).toBe(await btn('到下一节点').evaluate((el) => el.offsetWidth));
   await btn('全图').click();
   const id = 'delay_program';
   await node(id).click();

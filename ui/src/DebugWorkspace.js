@@ -176,9 +176,8 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, h
       toggleMode={() => setAdvanced(!advanced)} />
     <div className={concise ? 'dbg-follow' : 'dbg-advanced'}>
     <section className={'dbg-card dbg-control' + (paused && !ended && !stale ? ' dbg-paused' : '')} aria-label="运行状态">
-      {s.capabilities?.next_call === true && <div className="dbg-flex dbg-mode">
+      {s.capabilities?.next_call === true && <div className="dbg-mode">
         <strong>{concise ? '跟块单步' : '高级调试'}</strong>
-        {concise && paused && !ended && !history && <small>{end ? '下一拍取连续缓存' : '下一站待实际派发'}</small>}
       </div>}
       {concise && <div className="dbg-flex dbg-focus-line">
         <strong role="status">{stale ? '上次状态 · ' : ''}{stateNames[s.state] || s.state}</strong>
@@ -189,7 +188,7 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, h
         <span className="dbg-warning">{boundaries[s.reason] || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason)
           ? '组件处理异常 · ' + s.reason : '')}</span>
       </div>}
-      {history && <b className="dbg-trace-history">{emptyPick || viewing?.edge ? '图上选择' : '历史'} · 不推进执行，可设置后续断点</b>}
+      {history && <b className="dbg-trace-history">{emptyPick || viewing?.edge ? '图上选择' : '历史查看'}</b>}
       {concise && s.breakpoint && <div className="dbg-break-info" role="status">断点 · {[
         s.breakpoint.node, s.breakpoint.port, eventNames[s.breakpoint.kind] || s.breakpoint.kind,
       ].filter(Boolean).join(' · ')}</div>}
@@ -220,17 +219,7 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, h
         <span className="dbg-warning">{boundaries[s.reason] || s.reason}</span></>}
       </div>
       {replay && armed && <HostFeed s={s} />}
-      {(!concise || stopped || ended || armed || device) &&
-      (armed || ended || stopped || history || !paused || device || s.current?.kind === 'TICK_END') &&
-      <p className="dbg-muted">{history ? '正在查看历史事件，回到执行点后才可单步。' :
-        stopped ? '已停止。仅保留页面已读取的记录，关闭后释放会话。' :
-          replay && s.reason === 'END' ? '合成记录已读完，仍可查看输入和事件。再次演示请退出并重建会话。' :
-        ended ? '本次宿主调试不能再推进。可查看已有记录，排查后重新建立会话。' :
-        replay && armed ? (concise ? '不设断点时先停在拍首；也可点图中节点的圆圈设入口断点。'
-          : '可设置发布断点，用「下一次发布」查看下一次实际发布。') :
-        paused && s.current?.kind === 'TICK_END' ? '已到拍末，只有逐拍和继续调试会取下一缓存块。' :
-            !liveAvailable ? '逐拍和继续调试只读取同一段记录，不会恢复播放。' :
-        '逐拍与继续调试不恢复播放；回到现场将重建运行历史，仅保留上一段输入供查看。'}</p>}
+      {replay && s.reason === 'END' && <p className="dbg-muted">合成记录已读完。</p>}
       <details><summary>运行段 {s.run_id} · 停点 {s.pause_id} · 会话详情</summary>
         <p>会话 {s.session_id}</p>
         {concise && <p>{s.sample_rate} Hz / {s.block_size} 帧 · 下一源帧 {s.next_source_frame ?? '—'} · {s.reason}</p>}

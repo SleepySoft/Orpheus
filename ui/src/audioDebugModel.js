@@ -67,14 +67,13 @@ export const eventNames = {
   ENTER: '进入调用', PUBLISH: '发布', RETURN: '调用返回', RESUME: '续调返回',
   TICK_BEGIN: '拍首', TICK_END: '拍末', FAULT: '调用故障',
 };
-export const publishStep = ['step_delivery', '下一次发布', '到本拍下一次成功发布；不承诺下游已经收到'];
-export const steps = [
-  ['step_into', '进入', '进入实际的下一层调用，无子调用则到返回处'],
-  ['step_over', '越过', '到当前调用返回，同步下游可能已执行'],
-  ['step_out', '跳出', '到父组件本次续调返回，其他分支可能先执行'],
-  publishStep,
-  ['step_tick', '逐拍', '拍内到本拍末；已在拍末则取紧接的完整块并执行一拍'],
-  ['continue', '继续调试', '保持静音，按顺序消费同一段缓存，直到再次命中或无可用输入'],
+export const publishStep = ['step_delivery', '下一次发布', '停在本拍下一次发布，不等于下游已收到'];
+export const tickStep = ['step_tick', '逐拍', '先到本拍末；已在拍末则执行下一完整块'];
+export const continueStep = ['continue', '继续调试', '保持静音，推进到下一停点或缓存耗尽'];
+export const callSteps = [
+  ['step_into', '进入', '进入下一层调用；无子调用则停在返回处'],
+  ['step_over', '越过', '停在当前调用返回处'],
+  ['step_out', '跳出', '停在父调用恢复处'],
 ];
 
 export function stepReason(s, op) {

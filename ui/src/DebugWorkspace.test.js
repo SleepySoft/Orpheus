@@ -122,7 +122,7 @@ describe('独立调试工作台', () => {
   const render = async (props = {}) => act(async () => {
     root.render(<DebugWorkspace project="Test/Nested" canEdit onClose={() => {}} {...props} />);
   });
-  const button = (text) => [...el.querySelectorAll('button')].find((b) => b.textContent === text);
+  const button = (text) => [...el.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent) === text);
   const click = (text) => act(async () => button(text).click());
   beforeEach(() => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -468,8 +468,19 @@ describe('独立调试工作台', () => {
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
       op: 'next_call', session_id: 'test-session', run_id: 8, pause_id: 2, expected_state_revision: 5,
     }));
+    const toolbar = el.querySelector('[role="toolbar"]');
+    const common = ['到下一节点', '下一次发布', '继续调试', '停止调试'];
+    const glyphs = () => common.map((name) => button(name).querySelector('path').getAttribute('d'));
+    const before = glyphs();
+    expect(button('高级调试').getAttribute('aria-expanded')).toBe('false');
     await click('高级调试');
+    expect(glyphs()).toEqual(before);
+    expect(button('跟块单步').getAttribute('aria-expanded')).toBe('true');
     expect(button('越过')).toBeDefined();
+    for (const control of toolbar.querySelectorAll('button')) {
+      expect(control.textContent).toBe('');
+      expect(control.title).toContain(control.getAttribute('aria-label'));
+    }
   });
 
   test('默认界面点连线自动展开，分开显示本次发布与实收，回看不推进', async () => {
