@@ -55,6 +55,8 @@ for line in sys.stdin:
                           dict(node='vehicle', port='in', channel_offset=0, channels=2, samples_per_tick=64),
                           dict(node='audio_in', port='in', channel_offset=2, channels=30, samples_per_tick=960),
                       ]))
+    if sys.argv[2] == 'graph':
+        result.update(source='graph', feed='graph')
     if op == 'history':
         result['history'] = {'run_id': q.get('capture_run_id', 1), 'samples': [0.25, 0.5]}
         if q.get('start_frame') == 99:
@@ -82,7 +84,7 @@ def rig(tmp_path, monkeypatch):
     project = tmp_path / "workspace" / "demo"
     project.mkdir(parents=True)
     builtin = Path("components/orpheus/builtin")
-    for cid in ("device_in", "gain", "device_out", "wav_out", "task_source", "host_audio",
+    for cid in ("device_in", "gain", "device_out", "wav_out", "task_source", "host_audio", "signal_gen", "null_sink",
                 "delay_line", "channel_selector", "audio_reblock_fifo"):
         shutil.copytree(ROOT / builtin / cid, tmp_path / builtin / cid)
     doc = {
@@ -112,14 +114,15 @@ def rig(tmp_path, monkeypatch):
         raw = temporary.read_text(encoding="utf-8")
         assert '"source_path"' not in raw
         entry = json.loads(raw)["entry_nodes"]
-        assert entry in (["src"], ["program_clock"], ["test_input"])
+        assert entry in (["src"], ["program_clock"], ["test_input"], ["oscillator"])
         if entry == ["test_input"]:
             fixture = json.loads(raw)
             assert fixture["nodes"] == ["test_input", "component_under_test", "test_output"]
             assert fixture["node_configs"]["component_under_test"]["params"]["gain_db"] == -6
-        source = "host-replay" if entry == ["program_clock"] else "synthetic"
+        source = ("host-replay" if entry == ["program_clock"] else "graph"
+                  if entry in (["test_input"], ["oscillator"]) else "synthetic")
         assert args[2] == str(tmp_path / "build" / "components")
-        assert args[3:] == ["--source", source, "--capture-seconds", "2"]
+        assert args[3:] == ["--source", source] + ([] if source == "graph" else ["--capture-seconds", "2"])
         proc = original([sys.executable, "-u", "-c", _FAKE, str(log), source], **kwargs)
         children.append((proc, temporary.parent))
         return proc
@@ -206,9 +209,12 @@ def test_component_fixture_is_in_memory_and_uses_saved_instance_parameters(rig):
         body = preview.json()
         nodes = body["document"]["graph"]["nodes"]
         assert [node["id"] for node in nodes] == ["test_input", "component_under_test", "test_output"]
+        assert [node["component"] for node in nodes] == [
+            "orpheus.builtin.signal_gen", "orpheus.builtin.gain", "orpheus.builtin.null_sink",
+        ]
         assert nodes[1]["params"] == {"channels": 2, "gain_db": -6}
         assert not rig.builds and not rig.children
-        fixture = {**OPEN, "component_node": "gain", "project_revision": body["project_revision"]}
+        fixture = {"source": "graph", "component_node": "gain", "project_revision": body["project_revision"]}
         assert c.post(API + "/open", json={**fixture, "source": "device"}).status_code == 400
         assert c.post(API + "/open", json={**fixture, "project_revision": "过期"}).status_code == 409
         assert not rig.builds and not rig.children
@@ -216,10 +222,33 @@ def test_component_fixture_is_in_memory_and_uses_saved_instance_parameters(rig):
         assert opened.status_code == 200, opened.text
         status = opened.json()
         assert status["component_node"] == "gain"
+        assert status["source"] == "graph" and not status["capabilities"]["history"]
         assert status["project_revision"] == body["project_revision"]
         assert status["breakpoint"] == {"node": "component_under_test", "kind": "ENTER", "port": ""}
         assert c.post(API + "/close", json={"session_id": status["session_id"]}).json()["complete"]
     assert rig.path.read_bytes() == saved
+
+
+def test_original_sine_source_is_read_without_replacement(rig):
+    nodes = rig.doc["graph"]["nodes"]
+    nodes[0].update(id="oscillator", component="orpheus.builtin.signal_gen",
+                    params={"channels": 2, "frequency": 750, "duration_s": 0.002})
+    nodes[-1]["component"] = "orpheus.builtin.null_sink"
+    rig.doc["graph"]["connections"][0]["from"] = "oscillator:out"
+    rig.path.write_text(json.dumps(rig.doc), encoding="utf-8")
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        options = c.get(API + "/status").json()["input_options"]
+        assert options["original_source"] == "graph" and options["graph"] == {"available": True}
+        assert not rig.builds and not rig.children
+        assert c.post(API + "/open", json=OPEN).status_code == 400
+        response = c.post(API + "/open", json={"source": "graph"})
+        assert response.status_code == 200, response.text
+        ready = response.json()
+        assert ready["nodes"][0]["component"] == "orpheus.builtin.signal_gen"
+        assert ready["source"] == "graph" and ready["feed"] == "graph"
+        assert not ready["capabilities"]["history"] and not ready["capabilities"]["return_live"]
+        assert "capture" not in ready
 
 
 def test_commands_are_scoped_validated_and_deduplicated(rig):

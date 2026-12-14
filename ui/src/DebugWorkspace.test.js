@@ -275,18 +275,31 @@ describe('波形工作台', () => {
     } finally { confirm.mockRestore(); }
   });
 
-  test('单组件调试只用隔离测试输入，并锁定预览对应的节点和工程版本', async () => {
+  test('单组件调试使用夹具里的正弦源，并锁定预览对应的节点和工程版本', async () => {
     api.debugStatus.mockResolvedValue(closed);
-    api.debugOpen.mockResolvedValue({ ...paused, source: 'synthetic', component_node: 'gain',
+    api.debugOpen.mockResolvedValue({ ...paused, source: 'graph', component_node: 'gain',
       state: 'READY_PAUSED', paused: false });
-    await render({ graph: { ...graph, component: { node: 'gain', seconds: 5 } } });
+    await render({ graph: { ...graph, component: { node: 'gain' } } });
     expect(button('调试原输入')).toBeUndefined();
     await click('建立单组件调试会话');
     expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', {
-      source: 'synthetic', component_node: 'gain', project_revision: 'A', capture_seconds: 5, waveforms_only: true,
+      source: 'graph', component_node: 'gain', project_revision: 'A', waveforms_only: true,
     });
-    expect(button('启动合成调试')).toBeDefined();
+    expect(button('启动原输入调试')).toBeDefined();
     expect(api.debugCommand).not.toHaveBeenCalled();
+  });
+
+  test('原图已接正弦源时直接调试，不发送录波或替换源参数', async () => {
+    api.debugStatus.mockResolvedValue({ ...closed, input_options: {
+      original_source: 'graph', graph: { available: true }, device: { reason: '没有声卡输入' },
+    } });
+    api.debugOpen.mockResolvedValue({ ...paused, source: 'graph', state: 'READY_PAUSED', paused: false });
+    await render();
+    expect(el.textContent).not.toContain('录波设置');
+    await click('调试原输入');
+    expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'graph', waveforms_only: true });
+    await click('启动原输入调试');
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({ op: 'start' }));
   });
 
   test('拒收错口、截断或过期的整块快照', async () => {

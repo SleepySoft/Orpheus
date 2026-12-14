@@ -75,7 +75,8 @@ function useDock() {
 export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, disabled, run,
   armed, paused, stopped, ended, end, liveAvailable }) {
   const { bar, grip } = useDock();
-  const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试' : '启动合成调试';
+  const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试'
+    : s.source === 'graph' ? '启动原输入调试' : '启动合成调试';
   const active = paused && !ended;
   const audioStep = s.capabilities?.next_audio === true;
   const acrossTicks = audioStep && s.capabilities.next_audio_across_ticks === true;

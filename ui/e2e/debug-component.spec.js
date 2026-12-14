@@ -9,7 +9,7 @@ test('单组件调试用临时图和原参数，退出后原工程未改变', as
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (['PUT', 'PATCH', 'DELETE'].includes(request.method()) || /\/(run|rt\/start)$/.test(path)
-      || (path.endsWith('/debug/open') && request.postDataJSON().source !== 'synthetic')) {
+      || (path.endsWith('/debug/open') && request.postDataJSON().source !== 'graph')) {
       writes.push(path);
       return route.abort();
     }
@@ -24,7 +24,7 @@ test('单组件调试用临时图和原参数，退出后原工程未改变', as
   await page.getByRole('button', { name: '构建与运行' }).click();
   await page.getByRole('button', { name: '单组件调试', exact: true }).click();
   await expect(node('gain')).toHaveCount(0);
-  await expect(node('test_input')).toContainText('合成测试输入');
+  await expect(node('test_input')).toContainText('正弦测试输入');
   await expect(node('test_output')).toContainText('观测终点');
   const subject = node('component_under_test');
   await expect(subject).toBeVisible();
@@ -32,8 +32,10 @@ test('单组件调试用临时图和原参数，退出后原工程未改变', as
   await btn('建立单组件调试会话').click();
   const ready = await (await opened).json();
   expect(ready.component_node).toBe('gain');
+  expect(ready.nodes.find((item) => item.id === 'test_input').component).toBe('orpheus.builtin.signal_gen');
+  expect(ready.nodes.find((item) => item.id === 'test_output').component).toBe('orpheus.builtin.null_sink');
   expect(ready.breakpoint).toMatchObject({ node: 'component_under_test', kind: 'ENTER' });
-  await btn('启动合成调试').click();
+  await btn('启动原输入调试').click();
   await expect(subject).toHaveClass(/dbg-stop-node/);
   const input = panel.getByRole('region', { name: '输入' });
   const output = panel.getByRole('region', { name: '输出' });

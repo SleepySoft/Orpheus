@@ -44,12 +44,15 @@ std::string setting(const NodeConfig& n, const std::string& key, std::string fal
 struct Config {
     Format format{};
     std::string input, output;
-    const bool waveforms_only;
+    const bool waveforms_only, graph_source;
+    const uint64_t graph_frames;
 
     HostReplay replay;
 
-    Config(const Plan& plan, uint32_t seconds, bool host_replay, bool only)
-        : waveforms_only(only) {
+    Config(const Plan& plan, uint32_t seconds, const std::string& mode, bool only)
+        : waveforms_only(only), graph_source(mode == "graph"),
+          graph_frames(plan.duration_frames ? plan.duration_frames : uint64_t(plan.sample_rate) * 10) {
+        const bool host_replay = mode == "host-replay";
         // 只允许已知无外部作用的内置组件。没有挂接任意 DLL、设备名、环回或跨时钟补偿。
         static const std::set<std::string> allowed = {
             "device_in", "device_out", "null_sink", "gain", "mute", "delay", "delay_line",
@@ -69,8 +72,9 @@ struct Config {
             const bool host_audio = host_replay && n.component == prefix + "host_audio";
             const bool clock = host_replay && n.component == prefix + "task_source";
             const bool fifo = host_replay && n.component == prefix + "audio_reblock_fifo";
+            const bool sine = graph_source && n.component == prefix + "signal_gen" && kv.first == plan.entry_nodes.front();
             require(n.component.compare(0, prefix.size(), prefix) == 0 && n.library_path.empty() &&
-                    (host_audio || (n.host_ports.empty() && (clock || fifo || allowed.count(n.component.substr(prefix.size()))))),
+                    (host_audio || (n.host_ports.empty() && (clock || fifo || sine || allowed.count(n.component.substr(prefix.size()))))),
                     "unsupported debug component or external binding");
             if (host_replay) {
                 require(n.component != prefix + "device_in" && n.component != prefix + "device_out",
@@ -80,6 +84,11 @@ struct Config {
             require((n.sample_rate == 0 || n.sample_rate == f.rate) &&
                     (!n.frames || n.frames == f.quantum) && n.period <= 1 && n.divisor <= 1,
                     "unsupported component timing");
+            if (graph_source) {
+                require(n.component != prefix + "device_in" && n.component != prefix + "device_out",
+                        "原图正弦调试不使用声卡组件");
+                continue;
+            }
             const bool source = n.component == prefix + "device_in";
             if (!source && n.component != prefix + "device_out") continue;
             require(setting(n, "device").empty() && setting(n, "source", "microphone") == "microphone",
@@ -90,6 +99,11 @@ struct Config {
             const int channels = std::stoi(setting(n, "channels", "2"));
             require(channels >= 1 && channels <= 32, "invalid channel count");
             (source ? f.inputs : f.outputs) = uint32_t(channels);
+        }
+        if (graph_source) {
+            require(plan.node_configs.at(plan.entry_nodes.front()).component == "orpheus.builtin.signal_gen" &&
+                    graph_frames % f.quantum == 0, "原图调试需要正弦源和完整音频块");
+            return;
         }
         f.capacity = uint64_t(seconds) * f.rate;
         if (host_replay) {
@@ -126,7 +140,7 @@ void audio_callback(ma_device* device, void* out, const void* in, ma_uint32 fram
 // 每个代次都有独立的设备、队列、录波、时间轴和图。工作线程退出前不能销毁它们。
 class Run {
 public:
-    Handoff io;
+    std::unique_ptr<Handoff> handoff;
     DebugExecution debug;
     std::atomic<uint64_t> next{0}, ticks{0}, last_duration_ns{0}, max_duration_ns{0};
     std::atomic<int> result{0};
@@ -138,25 +152,26 @@ public:
     const char* playback_format = "not_opened";
 
     Run(const Plan& plan, const Config& config, const std::string& components)
-        : io(config.format), debug(config.waveforms_only), replay_(config.replay),
+        : handoff(config.graph_source ? nullptr : new Handoff(config.format)),
+          debug(config.waveforms_only), replay_(config.replay), format_(config.format), graph_frames_(config.graph_frames),
           staging_(size_t(config.format.quantum) * config.format.inputs),
           out_(size_t(config.format.quantum) * config.format.outputs) {
         require(graph_.load_plan(plan, components) == ORPHEUS_OK, "debug graph load failed");
         if (!replay_.task.empty()) {
-            replay_.generate(io);
-            out_.resize(size_t(32) * io.format.quantum);
-        } else {
+            replay_.generate(*handoff);
+            out_.resize(size_t(32) * format_.quantum);
+        } else if (handoff) {
             input_ = graph_.get_output_buffer(config.input, "out");
-            require(input_ && input_->data && input_->channels == io.format.inputs &&
-                    input_->frame_capacity >= io.format.quantum, "invalid device input buffer");
+            require(input_ && input_->data && input_->channels == format_.inputs &&
+                    input_->frame_capacity >= format_.quantum, "invalid device input buffer");
         }
         if (!config.output.empty()) {
             output_ = graph_.device_output_buffer(config.output);
             output_status_ = graph_.output_status(config.output);
-            require(output_ && output_->data && output_status_ && output_->channels == io.format.outputs &&
-                    output_->frame_capacity >= io.format.quantum, "invalid device output buffer");
+            require(output_ && output_->data && output_status_ && output_->channels == format_.outputs &&
+                    output_->frame_capacity >= format_.quantum, "invalid device output buffer");
         }
-        debug.set_pause_callback(on_pause, this);
+        if (handoff) debug.set_pause_callback(on_pause, this);
         graph_.set_inspector(&debug);
     }
 
@@ -164,13 +179,14 @@ public:
 
     void start(bool synthetic, bool break_on_entry = false) {
         require(!started, "already started");
-        if (!replay_.task.empty()) {
-            // 无预设断点时仅首拍停一次，避免离线全速运行直接越过整个短片段。
-            if (break_on_entry) require(debug.command("Pause"), "不能设置回放起点");
+        if (!handoff || !replay_.task.empty()) {
+            // 无预设断点时仅首拍停一次，避免离线全速运行直接越过整个片段。
+            if (break_on_entry) require(debug.command("Pause"), "不能设置离线调试起点");
             started = true;
             worker_ = std::thread(&Run::process, this);
             return;
         }
+        Handoff& io = *handoff;
         const Format& f = io.format;
         if (!synthetic) {
             ma_device_config cfg = ma_device_config_init(f.outputs ? ma_device_type_duplex : ma_device_type_capture);
@@ -213,7 +229,7 @@ public:
 
     void stop() {
         if (quit_.exchange(true)) return;
-        io.silence();
+        if (handoff) handoff->silence();
         debug.drain(); // 先唤醒协作停点，不能先等图线程退栈。
         if (initialized_) {
             ma_device_uninit(&device_);
@@ -221,12 +237,14 @@ public:
         }
         if (source_.joinable()) source_.join();
         if (worker_.joinable()) worker_.join();
-        io.recorder->finish();
+        if (handoff) handoff->recorder->finish();
     }
 
 private:
     Runtime graph_;
     const HostReplay& replay_;
+    const Format format_;
+    const uint64_t graph_frames_;
     ma_device device_{};
     bool initialized_ = false;
     std::thread source_, worker_;
@@ -238,12 +256,12 @@ private:
 
     static void on_pause(void* ctx) {
         Run& run = *static_cast<Run*>(ctx);
-        run.io.pause(run.current_);
+        run.handoff->pause(run.current_);
     }
 
     void simulate() {
         // 和实际设备复用同一回调；绝不调用 ma_device_init/start。
-        const Format& f = io.format;
+        const Format& f = format_;
         std::vector<float> input(size_t(f.period) * f.inputs), output(size_t(f.period) * f.outputs);
         uint64_t frame = 0;
         while (!quit_.load()) {
@@ -257,37 +275,51 @@ private:
         }
     }
 
-    void end_replay(const char* why, int rc = ORPHEUS_OK) {
+    void end_source(const char* why, int rc = ORPHEUS_OK) {
         result.store(rc);
         terminal.store(true);
         debug.hold_input(why); // 只允许停止、读状态和浏览；不尝试重交已有半拍。
     }
 
     void process_replay() {
+        Handoff& io = *handoff;
         const auto& f = io.format;
         uint32_t hash = 2166136261u;
         for (uint64_t completed = 0; !quit_.load(); ++completed) {
             const uint64_t first = completed * f.quantum;
             const auto rd = io.recorder->copy(first, f.quantum, staging_.data());
-            if (rd != Read::Ready) return end_replay(reason(rd));
+            if (rd != Read::Ready) return end_source(reason(rd));
             if (quit_.load()) return;
             const int submitted = replay_.submit(graph_, staging_, out_);
-            if (submitted != ORPHEUS_OK) return end_replay("HOST_SUBMIT_FAILED", submitted);
+            if (submitted != ORPHEUS_OK) return end_source("HOST_SUBMIT_FAILED", submitted);
             // 先接纳同一拍的两份完整载荷，再进入原 Task。任何拍内停点都不会重入此处。
             current_ = first;
             replay_summary.store((completed << 33) | (uint64_t(1) << 32) | hash);
             const int rc = graph_.process_task(replay_.task, f.quantum);
-            if (rc != ORPHEUS_OK) return end_replay("TASK_FAILED", rc);
+            if (rc != ORPHEUS_OK) return end_source("TASK_FAILED", rc);
             const int read = replay_.collect(graph_, out_, hash);
-            if (read != ORPHEUS_OK) return end_replay("HOST_READ_FAILED", read);
+            if (read != ORPHEUS_OK) return end_source("HOST_READ_FAILED", read);
             replay_summary.store(((completed + 1) << 33) | hash);
         }
     }
 
+    void process_graph_source() {
+        const auto quantum = format_.quantum;
+        for (uint64_t first = 0; first < graph_frames_ && !quit_.load(); first += quantum) {
+            next.store(first + quantum);
+            ticks.fetch_add(1);
+            const int rc = graph_.process_block(quantum);
+            if (rc != ORPHEUS_OK) return end_source("TASK_FAILED", rc);
+        }
+        if (!quit_.load()) end_source("END");
+    }
+
     void process() {
-        const Format& f = io.format;
         try {
+            if (!handoff) return process_graph_source();
             if (!replay_.task.empty()) return process_replay();
+            Handoff& io = *handoff;
+            const Format& f = io.format;
             while (!quit_.load()) {
                 const uint64_t first = next.load();
                 // 队列满只影响执行段，不破坏可独立浏览的录波。不得自动切换到录波继续跨缺口执行。
@@ -337,7 +369,7 @@ private:
                 }
             }
         } catch (...) {
-            io.silence();
+            if (handoff) handoff->silence();
             faulted.store(true);
         }
     }
@@ -346,7 +378,7 @@ private:
 class Session {
 public:
     Session(const Plan& plan, std::string components, const std::string& source, uint32_t seconds, bool waveforms_only)
-        : plan_(plan), config_(plan, seconds, source == "host-replay", waveforms_only),
+        : plan_(plan), config_(plan, seconds, source, waveforms_only),
           components_(std::move(components)), source_(source),
           run_(new Run(plan_, config_, components_)) {}
 
@@ -394,13 +426,14 @@ public:
             reply["snapshot"] = std::move(detail);
             return reply;
         } else if (op == "history") {
+            require(r.handoff != nullptr, "原图正弦调试不接收外部录波");
             const auto start = number(q, "start_frame");
             const auto count = number(q, "count");
             require(count && count <= 1024, "invalid history length");
-            const auto& f = r.io.format;
+            const auto& f = r.handoff->format;
             std::vector<float> samples(size_t(count) * f.inputs);
             const uint64_t owner = number(q, "capture_run_id", generation_);
-            const Recorder* recording = owner == generation_ ? r.io.recorder.get()
+            const Recorder* recording = owner == generation_ ? r.handoff->recorder.get()
                 : owner == generation_ - 1 ? previous_.get() : nullptr;
             require(recording, "expired capture");
             const Read rd = recording->copy(start, uint32_t(count), samples.data());
@@ -411,9 +444,9 @@ public:
             const DebugStatus status = r.debug.status(0, 0);
             require(number(q, "run_id") == generation_ && pause && status.paused && pause == status.pause_id,
                     "stale run or pause");
-            require(!r.terminal.load(), "回放段已结束，请停止后重新打开");
+            require(!r.terminal.load(), "输入段已结束，请停止后重新打开");
             if (op == "return_live") {
-                require(source_ != "host-replay", "宿主合成回放没有现场设备");
+                require(r.handoff && source_ != "host-replay", "此模式没有现场设备");
                 // 先停止旧设备、封存旧段、退栈，之后才可开新代。绝不复用旧队列或控制状态。
                 r.stop();
                 try {
@@ -422,7 +455,7 @@ public:
                     require(fresh->debug.set_breakpoint(bp_node_, bp_kind_, bp_port_) &&
                             fresh->debug.set_watch(watch_node_, watch_port_), "cannot restore observers");
                     fresh->start(source_ == "synthetic");
-                    previous_ = std::move(r.io.recorder);
+                    previous_ = std::move(r.handoff->recorder);
                     run_.swap(fresh);
                     ++generation_;
                 } catch (...) { stopped = true; throw; }
@@ -444,19 +477,25 @@ public:
 
     json snapshot(uint64_t since = 0, size_t limit = 0) const {
         const auto& r = *run_;
-        const auto& io = r.io;
         const Format& f = config_.format;
         json j = json::parse(r.debug.status_json(since, limit));
-        const Window w = io.recorder->window();
         j["ok"] = true;
         j["state"] = stopped ? "STOPPED" : !r.started ? "READY_PAUSED" :
             r.faulted.load() ? "STOPPING" : j.at("paused").get<bool>() ? "PAUSED" : "RUNNING";
         j["run_id"] = generation_;
-        j["feed"] = io.paused.load() ? "retained" : "live";
         j["next_source_frame"] = r.next.load();
         j["sample_rate"] = f.rate;
         j["block_size"] = f.quantum;
         j["source"] = source_;
+        if (!r.handoff) {
+            j["feed"] = "graph";
+            j["terminal"] = r.terminal.load() && (stopped || j.at("paused").get<bool>());
+            if (r.faulted.load()) j["reason"] = "WORKER_FAILED";
+            return j;
+        }
+        const auto& io = *r.handoff;
+        const Window w = io.recorder->window();
+        j["feed"] = io.paused.load() ? "retained" : "live";
         j["muted"] = io.muted.load() || stopped;
         j["mute_confirmed"] = source_ == "host-replay" || io.mute_frame.load() != UINT64_MAX || stopped;
         if (io.mute_frame.load() != UINT64_MAX) j["mute_frame"] = io.mute_frame.load();
@@ -602,9 +641,9 @@ int main(int argc, char** argv) {
                 waveforms_only = true;
             } else throw std::invalid_argument("unknown option");
         }
-        require((source == "synthetic" || source == "device" || source == "host-replay")
+        require((source == "synthetic" || source == "device" || source == "host-replay" || source == "graph")
                 && seconds && seconds <= 10,
-                "expected --source synthetic|device|host-replay --capture-seconds 1..10");
+                "expected --source synthetic|device|host-replay|graph --capture-seconds 1..10");
 #ifndef _WIN32
         require(source != "device", "device debug requires Windows");
 #endif

@@ -12,20 +12,23 @@ function Setup({ busy, disabled, send, options, component, revision }) {
   if (component) return <section className="dbg-card dbg-setup">
     <p>临时测试图 · 不接声卡</p>
     <button className="dbg-primary" disabled={disabled} onClick={() => send('open', {
-      source: 'synthetic', component_node: component.node, project_revision: revision,
-      capture_seconds: component.seconds, waveforms_only: true,
+      source: 'graph', component_node: component.node, project_revision: revision, waveforms_only: true,
     })}>{busy ? '正在准备…' : '建立单组件调试会话'}</button>
   </section>;
   const action = (source, label, defaultSeconds) => {
     const option = options?.[source];
+    const graphSource = source === 'graph';
     const seconds = duration === '' ? Math.min(defaultSeconds, option?.max_capture_seconds) : Number(duration);
-    const reason = option?.reason || (!option?.max_capture_seconds ? '尚未确认调试支持情况，请刷新状态。'
-      : !Number.isInteger(seconds) || seconds < 1 || seconds > option.max_capture_seconds
+    const available = graphSource ? option?.available : option?.max_capture_seconds;
+    const reason = option?.reason || (!available ? '尚未确认调试支持情况，请刷新状态。'
+      : !graphSource && (!Number.isInteger(seconds) || seconds < 1 || seconds > option.max_capture_seconds)
         ? `录波时长须为 1 至 ${option.max_capture_seconds} 秒的整数。` : '');
     const why = 'debug-input-' + source;
     return <div key={source}>
-      <button className={source === 'device' ? 'dbg-primary' : undefined} aria-describedby={reason ? why : undefined}
-        disabled={disabled || !!reason} onClick={() => send('open', { source, capture_seconds: seconds, waveforms_only: true })}>{label}</button>
+      <button className={source === 'device' || graphSource ? 'dbg-primary' : undefined} aria-describedby={reason ? why : undefined}
+        disabled={disabled || !!reason} onClick={() => send('open', {
+          source, ...(!graphSource && { capture_seconds: seconds }), waveforms_only: true,
+        })}>{label}</button>
       {reason && <p className="dbg-warning" id={why}>{reason}</p>}
     </div>;
   };
@@ -34,7 +37,7 @@ function Setup({ busy, disabled, send, options, component, revision }) {
     options?.host_replay?.max_capture_seconds && action('host_replay', '建立双路合成演示', 1),
   ].filter(Boolean);
   return <section className="dbg-card dbg-setup">
-    {action('device', busy ? '正在准备…' : '调试原输入', 10)}
+    {action(options?.original_source === 'graph' ? 'graph' : 'device', busy ? '正在准备…' : '调试原输入', 10)}
     {tests.length > 0 && <details>
       <summary>使用测试输入</summary>
       <p className="dbg-muted">使用合成数据，不打开麦克风或扬声器，不改变工程。</p>
@@ -59,7 +62,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   const armed = s.state === 'READY_PAUSED';
   const stopped = s.state === 'STOPPED';
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
-  const ended = replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT'));
+  const ended = s.terminal || (replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT')));
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
   const { linked, focus, stop, pick, phase } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;

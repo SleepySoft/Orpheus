@@ -34,9 +34,12 @@ _SAFE_COMPONENTS = frozenset("orpheus.builtin." + name for name in (
 _TASK_SOURCE = "orpheus.builtin.task_source"
 _HOST_AUDIO = "orpheus.builtin.host_audio"
 _FIFO = "orpheus.builtin.audio_reblock_fifo"
-_REPLAY_COMPONENTS = (_SAFE_COMPONENTS - {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
+_SIGNAL_SOURCE = "orpheus.builtin.signal_gen"
+_DEVICE_COMPONENTS = {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
+_REPLAY_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS
                       | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
-_NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay"}
+_GRAPH_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS) | {_SIGNAL_SOURCE}
+_NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay", "graph": "graph"}
 _DEVICE_PLATFORM_REASON = "设备调试仅支持本机 Windows"
 _MAX_CAPTURE_BYTES = 128 * 1024 * 1024
 _MOVES = {"next_call", "next_audio", "step_into", "step_over", "step_out", "step_delivery", "step_tick",
@@ -190,16 +193,18 @@ def _component_fixture(rec: ProjectRecord, registry, node_id: str) -> Project:
     node = original.graph.nodes.get(node_id)
     if node is None:
         raise HTTPException(400, "单组件调试需要已保存主图中的一个节点")
-    if node.component not in _SAFE_COMPONENTS - {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}:
+    if node.component not in _SAFE_COMPONENTS - _DEVICE_COMPONENTS:
         raise HTTPException(400, "首版单组件调试仅支持已知安全的内置处理组件")
     if node.param_resources:
         raise HTTPException(400, "首版单组件调试不支持引用外部资源的参数")
     task = original.tasks.get(node.task) if original.tasks else original.get_default_task()
     if task is None:
         raise HTTPException(400, "所选节点没有可用的采样率与块长配置")
+    rate = _integer(task.sample_rate, "采样率", 8000, 192000)
+    block_size = _integer(task.block_size, "块长", 1, 4096)
     subject = Node(id="component_under_test", component=node.component, label=node.label or node.id,
                    version=node.version, params=deepcopy(node.params), position={"x": 340, "y": 120})
-    fixture = Project(sample_rate=task.sample_rate, block_size=task.block_size, target="win",
+    fixture = Project(sample_rate=rate, block_size=block_size, target="win",
                       flow_mode="task_sequence", registry=original.registry or registry,
                       graph=Graph(nodes={subject.id: subject}))
     try:
@@ -216,9 +221,11 @@ def _component_fixture(rec: ProjectRecord, registry, node_id: str) -> Project:
         if (sig["type"] != "audio" or sig.get("sample_format") != "f32"
                 or not 1 <= (sig.get("channels") or 0) <= 32):
             raise HTTPException(400, "被测组件需要 1 至 32 声道的 f32 音频端口")
-    source = Node(id="test_input", component="orpheus.builtin.device_in", label="合成测试输入",
-                  params={"channels": in_sig["channels"]}, position={"x": 0, "y": 120})
-    sink = Node(id="test_output", component="orpheus.builtin.device_out", label="观测终点",
+    frames = ((10 * rate + block_size - 1) // block_size) * block_size
+    source = Node(id="test_input", component=_SIGNAL_SOURCE, label="正弦测试输入",
+                  params={"channels": in_sig["channels"], "sample_rate": rate,
+                          "duration_s": frames / rate}, position={"x": 0, "y": 120})
+    sink = Node(id="test_output", component="orpheus.builtin.null_sink", label="观测终点",
                 params={"channels": out_sig["channels"]}, position={"x": 680, "y": 120})
     fixture.graph = Graph(nodes={n.id: n for n in (source, subject, sink)}, connections=[
         Connection(PortRef(source.id, "out"), inlet), Connection(outlet, PortRef(sink.id, "in")),
@@ -232,7 +239,8 @@ def _compile(root: Path, project: Project, registry, seconds: int,
     if project.target not in ("auto", "win") or len(project.tasks) > 1:
         raise HTTPException(400, "调试仅支持本机 Windows 单 Task 工程")
     replay = source == "host_replay"
-    allowed = _REPLAY_COMPONENTS if replay else _SAFE_COMPONENTS
+    graph_source = source == "graph"
+    allowed = _REPLAY_COMPONENTS if replay else _GRAPH_COMPONENTS if graph_source else _SAFE_COMPONENTS
     registry = project.registry or registry
     try:
         flat, source_paths = flatten_project_with_sources(project)
@@ -243,7 +251,7 @@ def _compile(root: Path, project: Project, registry, seconds: int,
         plan = GraphCompiler(registry).compile(flat, target="win", backend="dynamic")
     except CompileError as exc:
         raise HTTPException(400, f"调试编译失败：{exc}") from exc
-    if not replay and any(c["component"] == _TASK_SOURCE for c in plan.node_configs.values()):
+    if not replay and not graph_source and any(c["component"] == _TASK_SOURCE for c in plan.node_configs.values()):
         raise HTTPException(400, "当前任务时钟入口没有原输入调试适配器")
     schedule = plan.schedule or {}
     if (len(plan.tasks) != 1 or schedule.get("multi_clock")
@@ -273,12 +281,19 @@ def _compile(root: Path, project: Project, registry, seconds: int,
     layout = []
     if replay:
         layout = _replay_inputs(plan)
+    elif graph_source:
+        sources = [n for n, cfg in plan.node_configs.items() if cfg["component"] == _SIGNAL_SOURCE]
+        if sources != plan.entry_nodes:
+            raise HTTPException(400, "原图需要唯一的正弦信号源作为调试入口")
+        frames = plan.duration_frames or plan.sample_rate * 10
+        if frames % plan.block_size:
+            raise HTTPException(400, "正弦源的运行时长须包含完整音频块，请调整时长或块长")
     else:
         sources = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_in"]
         outputs = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_out"]
         if sources != plan.entry_nodes or len(outputs) > 1:
             raise HTTPException(400, "调试需要唯一 device_in 入口，最多一个 device_out")
-    if seconds > _capture_limit(plan, layout):
+    if not graph_source and seconds > _capture_limit(plan, layout):
         raise HTTPException(400, "原始输入录波超过 128 MiB，请缩短窗口")
     # 只为同一来源的实际执行节点提供路径。调试宿主的事件 ID 是 256 字节 C 字符串；
     # 不能表示时事件会是空 ID，不可将其误认为原图节点。
@@ -359,9 +374,13 @@ class _Host:
             path = Path(self.directory.name) / "plan.json"
             path.write_text(json.dumps(vars(plan), ensure_ascii=False, allow_nan=False),
                             encoding="utf-8", newline="\n")
+            command = [str(exe), str(path), str(components), "--source", source]
+            if source != "graph":
+                command.extend(("--capture-seconds", str(seconds)))
+            if waveforms_only:
+                command.extend(("--waveforms-only", "1"))
             self.proc = subprocess.Popen(
-                [str(exe), str(path), str(components), "--source", source,
-                 "--capture-seconds", str(seconds), *(["--waveforms-only", "1"] if waveforms_only else [])],
+                command,
                 cwd=self.directory.name, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL, encoding="utf-8", bufsize=1,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -509,11 +528,11 @@ class _Session:
                                 "target": receiver.node_id, "inlet": receiver.port_id})
         self.identity = {
             "ok": True, "session_id": secrets.token_hex(16),
-            "source": source, "capture_seconds": seconds,
+            "source": source, **({"capture_seconds": seconds} if source != "graph" else {}),
             **({"component_node": component_node} if component_node is not None else {}),
             "audio_links": audio_links,
-            "capabilities": {"stepping": True, "history": True, "device": source == "device",
-                             "replay": bool(layout), "return_live": not layout},
+            "capabilities": {"stepping": True, "history": source != "graph", "device": source == "device",
+                             "replay": bool(layout), "return_live": source in ("device", "synthetic")},
             "nodes": [{"id": n, "component": c["component"], "inputs": c["input_ports"],
                        "outputs": c["output_ports"], "signatures": c["port_signatures"],
                        "source_path": paths.get(n), **_config_snapshot(c, rec.project.registry)}
@@ -566,6 +585,8 @@ class _Session:
             next_call=limits.get("next_call") is True, next_audio=limits.get("next_audio") is True,
             next_audio_across_ticks=limits.get("next_audio_across_ticks") is True,
             snapshot=bool(self.snapshot_limit))
+        if self.identity["source"] == "graph" and (reply.get("feed") != "graph" or "capture" in reply):
+            raise HTTPException(503, "调试宿主未直接使用原图的正弦源")
         if self.replay_inputs:
             replay, capture = reply.get("host_replay"), reply.get("capture")
             frames = self.identity["capture_seconds"] * self.plan.sample_rate
@@ -624,8 +645,10 @@ class _Session:
         op = args["op"]
         if "run_id" in args and args["run_id"] != self.last.get("run_id"):
             raise HTTPException(409, "不是当前调试轮次")
-        if op == "return_live" and self.replay_inputs:
-            raise HTTPException(400, "宿主回放没有现场设备，不能重返现场")
+        if op == "return_live" and not self.identity["capabilities"]["return_live"]:
+            raise HTTPException(400, "当前输入没有现场设备，不能重返现场")
+        if op == "history" and not self.identity["capabilities"]["history"]:
+            raise HTTPException(400, "原图正弦调试不接收外部录波")
         command = body.get("command_id")
         if command is not None:
             command = _integer(command, "command_id", 1)
@@ -641,6 +664,8 @@ class _Session:
                 raise HTTPException(409, "调试状态已变化，请重新读取")
         if op in _MOVES and self.replay_inputs and self.last.get("host_replay", {}).get("terminal"):
             raise HTTPException(409, "本段回放已结束，仍可读取历史；如需重跑请关闭后重新打开")
+        if op in _MOVES and self.identity["source"] == "graph" and self.last.get("terminal"):
+            raise HTTPException(409, "正弦源已结束；如需重跑请关闭后重新打开")
         if op in _MOVES and args["pause_id"] != self.last.get("pause_id"):
             raise HTTPException(409, "暂停点已变化，请刷新状态")
         if self.host is None:
@@ -766,7 +791,7 @@ class DebugSessionManager:
         except HTTPException as exc:
             return {source: {"reason": exc.detail} for source in _NATIVE_SOURCES}
         options = {}
-        for source in ("synthetic", "host_replay"):
+        for source in ("synthetic", "host_replay", "graph"):
             try:
                 plan, layout, _ = _compile(self.projects.project_root, rec.project, self.registry, 1, source)
             except HTTPException as exc:
@@ -774,9 +799,14 @@ class DebugSessionManager:
                     raise
                 options[source] = {"reason": exc.detail}
             else:
-                options[source] = {"max_capture_seconds": _capture_limit(plan, layout)}
+                options[source] = ({"available": True} if source == "graph"
+                                   else {"max_capture_seconds": _capture_limit(plan, layout)})
         options["device"] = (options["synthetic"] if sys.platform == "win32"
                              else {"reason": _DEVICE_PLATFORM_REASON})
+        options["original_source"] = (
+            "graph" if options["graph"].get("available")
+            or any(n.component == _SIGNAL_SOURCE for n in rec.project.graph.nodes.values()) else "device"
+        )
         return options
 
     def component_preview(self, name: str, node: str) -> dict:
@@ -784,9 +814,8 @@ class DebugSessionManager:
         with self.lock:
             self._check_open_locked(name)
         fixture = _component_fixture(rec, self.registry, node)
-        plan, layout, _ = _compile(self.projects.project_root, fixture, self.registry, 1, "synthetic")
-        return {"document": project_to_dict(fixture), "project_revision": rec.revision,
-                "max_capture_seconds": _capture_limit(plan, layout)}
+        _compile(self.projects.project_root, fixture, self.registry, 1, "graph")
+        return {"document": project_to_dict(fixture), "project_revision": rec.revision}
 
     def open(self, name, owner, body, build_target, build_components) -> dict:
         _keys(body, {"source", "capture_seconds", "waveforms_only", "component_node", "project_revision"})
@@ -795,11 +824,13 @@ class DebugSessionManager:
             raise HTTPException(400, "waveforms_only 必须为布尔值")
         source = body.get("source")
         if not isinstance(source, str) or source not in _NATIVE_SOURCES:
-            raise HTTPException(400, "请明确选择 synthetic、device 或 host_replay")
+            raise HTTPException(400, "请明确选择 graph、synthetic、device 或 host_replay")
+        if source == "graph" and "capture_seconds" in body:
+            raise HTTPException(400, "原图正弦调试不使用外部录波时长")
         component_node = body.get("component_node")
         if "component_node" in body:
-            if not isinstance(component_node, str) or not component_node or source != "synthetic":
-                raise HTTPException(400, "单组件调试必须指定节点并使用合成输入")
+            if not isinstance(component_node, str) or not component_node or source != "graph":
+                raise HTTPException(400, "单组件调试必须指定节点并使用夹具中的正弦源")
         elif "project_revision" in body:
             raise HTTPException(400, "单组件调试版本必须与节点一起指定")
         if sys.platform != "win32" and source == "device":

@@ -2425,13 +2425,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               throw new Error('请先等待工程和布局保存完成，再进入单组件调试。');
             }
             try {
-              const { document, project_revision: revision, max_capture_seconds: seconds } =
+              const { document, project_revision: revision } =
                 await api.debugComponentPreview(current, selectedNode.id);
               const { views: fixture } = await docToViewsAsync(document, catalog);
               if (snapshotRef.current !== snapshot || revision !== snapshot.revision || dirtyRef.current) {
                 throw new Error('准备期间工程已变化，请重新打开单组件调试。');
               }
-              setDebug({ project: current, revision, views: fixture, component: { node: selectedNode.id, seconds },
+              setDebug({ project: current, revision, views: fixture, component: { node: selectedNode.id },
                 pick: sourcePick([], { id: 'component_under_test' }) });
             } catch (error) {
               throw new Error(api.errorDetail(error));
