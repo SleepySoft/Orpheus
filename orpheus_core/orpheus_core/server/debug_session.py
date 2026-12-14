@@ -38,7 +38,7 @@ _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - {"orpheus.builtin.device_in", "orpheus.
 _NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay"}
 _DEVICE_PLATFORM_REASON = "设备调试仅支持本机 Windows"
 _MAX_CAPTURE_BYTES = 128 * 1024 * 1024
-_MOVES = {"next_call", "step_into", "step_over", "step_out", "step_delivery", "step_tick",
+_MOVES = {"next_call", "next_audio", "step_into", "step_over", "step_out", "step_delivery", "step_tick",
           "continue", "return_live"}
 _KINDS = {"ENTER", "PUBLISH", "RETURN", "TICK_BEGIN", "TICK_END", "FAULT", ""}
 _MAX_ID = (1 << 53) - 1
@@ -302,7 +302,7 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
         raise HTTPException(400, "不支持的调试命令")
     for key in ("run_id", "pause_id"):
         if key in body or op in _MOVES:
-            args[key] = _integer(body.get(key), key, 1 if op == "next_call" else 0)
+            args[key] = _integer(body.get(key), key, 1 if op in ("next_call", "next_audio") else 0)
     _keys(body, set(args) | {"session_id", "command_id", "expected_state_revision"})
     return args
 
@@ -521,7 +521,8 @@ class _Session:
         if type(maximum) is int and 0 < maximum <= _MAX_SNAPSHOT_SAMPLES:
             self.snapshot_limit = maximum
         self.identity["capabilities"].update(
-            next_call=limits.get("next_call") is True, snapshot=bool(self.snapshot_limit))
+            next_call=limits.get("next_call") is True, next_audio=limits.get("next_audio") is True,
+            snapshot=bool(self.snapshot_limit))
         if self.replay_inputs:
             replay, capture = reply.get("host_replay"), reply.get("capture")
             frames = self.identity["capture_seconds"] * self.plan.sample_rate
@@ -603,12 +604,12 @@ class _Session:
             if op in ("status", "stop"):
                 return {**self.last, **self.identity, "state_revision": self.revision}
             raise HTTPException(409, "调试已停止，请重新打开")
-        if op in ("snapshot", "next_call"):
+        if op in ("snapshot", "next_call", "next_audio"):
             if not self.identity["capabilities"].get(op):
                 raise HTTPException(409, "当前调试宿主不支持该操作，请更新后重开调试")
             if self.last.get("state") != "PAUSED":
                 raise HTTPException(409, "请先暂停调试")
-            if op == "next_call" and self.last.get("current", {}).get("kind") == "TICK_END":
+            if op in ("next_call", "next_audio") and self.last.get("current", {}).get("kind") == "TICK_END":
                 raise HTTPException(409, "本拍已结束，请使用下一拍")
         if command is not None:
             self.high_water = command

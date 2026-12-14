@@ -428,7 +428,8 @@ public:
                 } catch (...) { stopped = true; throw; }
             } else {
                 static const std::map<std::string, std::string> actions = {
-                    {"next_call", "NextCall"}, {"step_into", "StepInto"}, {"step_over", "StepOver"}, {"step_out", "StepOut"},
+                    {"next_call", "NextCall"}, {"next_audio", "NextAudio"},
+                    {"step_into", "StepInto"}, {"step_over", "StepOver"}, {"step_out", "StepOut"},
                     {"step_delivery", "StepDelivery"}, {"step_tick", "StepTick"}, {"continue", "Continue"}
                 };
                 const auto it = actions.find(op);

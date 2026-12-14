@@ -1,5 +1,5 @@
 import React, { useId, useLayoutEffect, useRef } from 'react';
-import { callSteps, continueStep, publishStep, stepReason, tickStep } from './audioDebugModel';
+import { callSteps, continueStep, nextAudioStep, nextCallStep, publishStep, stepReason, tickStep } from './audioDebugModel';
 
 // 图标使用统一的 24px 几何坐标。指令仍走原会话的身份检查和设备确认。
 const icons = {
@@ -8,6 +8,7 @@ const icons = {
   pause: 'M8 5V19 M16 5V19',
   stop: 'M5 5H19V19H5Z',
   next_call: 'M3 12H17 M11 6L17 12 11 18 M21 5V19',
+  next_audio: 'M2 12H5L8 6 11 18 14 12H19 M16 9L19 12 16 15 M22 5V19',
   step_tick: 'M3 6L10 12 3 18 M11 6L18 12 11 18 M21 5V19',
   step_into: 'M12 3V15 M6 9L12 15 18 9 M8 20H16',
   step_over: 'M3 14C3 4 19 4 19 14 M14 11L19 15 22 9 M9 20H15',
@@ -76,7 +77,8 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
   const { bar, grip } = useDock();
   const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试' : '启动合成调试';
   const active = paused && !ended;
-  const modern = s.capabilities?.next_call === true;
+  const audioStep = s.capabilities?.next_audio === true;
+  const modern = audioStep || s.capabilities?.next_call === true;
   const move = (op, label, hint, tone) => {
     const reason = stepReason(s, op);
     return <Tool key={op} action={op} label={label} hint={reason || hint} tone={tone}
@@ -88,14 +90,15 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
     {(s.state === 'RUNNING' || !modern) && <Tool action="pause" label="暂停执行"
       hint={s.state !== 'RUNNING' ? '当前未运行' : undefined}
       disabled={disabled || s.state !== 'RUNNING'} click={() => run('pause')} />}
-    {modern && active && !end && move('next_call', '到下一节点', '到本拍下一个实际入口，遇停点或拍末先停', 'primary')}
-    {(!concise || (active && !end)) && move(...publishStep)}
+    {modern && active && !end && move(...(audioStep ? nextAudioStep : nextCallStep), 'primary')}
+    {(!concise || (!audioStep && active && !end)) && move(...publishStep)}
     {end && (!concise || active) && move(tickStep[0], concise ? '执行下一拍' : tickStep[1], tickStep[2], 'primary')}
     {(!concise || active) && move(...continueStep, 'go')}
     {liveAvailable && (!modern || paused) && <Tool action="return_live" label="回到现场"
       hint="放弃旧缓存，从新输入恢复" disabled={blocked || !paused} click={() => run('return_live')} />}
     <Tool action="stop" label="停止调试" tone="stop" disabled={!!busy || stopped || s.state === 'STOPPING'} click={() => run('stop')} />
     {!concise && <>
+      {audioStep && s.capabilities.next_call && move(...nextCallStep)}
       {callSteps.map(([op, label, hint]) => move(op, label, hint))}
       {!end && move(...tickStep)}
     </>}

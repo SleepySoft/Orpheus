@@ -207,6 +207,9 @@ def test_commands_are_scoped_validated_and_deduplicated(rig):
         assert call("breakpoint", node="gain", kind="PUBLISH", port="out").is_success
         assert call("watch", node="gain", port="in").is_success
         assert call("start").json()["pause_id"] == 1
+        assert call("next_audio", run_id=1, pause_id=0).status_code == 400
+        unsupported = call("next_audio", run_id=1, pause_id=1)
+        assert unsupported.status_code == 409 and "不支持该操作" in unsupported.json()["detail"]
         assert call("step_out", run_id=1, pause_id=1).status_code == 409
         move = {"run_id": 1, "pause_id": 1, "command_id": 1_800_000_000_123}
         reply = call("step_tick", **move)

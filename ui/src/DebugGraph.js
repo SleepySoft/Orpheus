@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useReactFlow } from 'reactflow';
-import { eventNames, parentPublication, sourceBindings, sourcePick } from './audioDebugModel';
+import { eventNames, parentPublication, sourceBindings, sourcePick, stopPhase } from './audioDebugModel';
 
 // 编辑器保留 React Flow 原图。标记只出现在它的显示层，不能写入 views / 工程。
 export function useDebugCanvas({ debug, setDebug, current, activeView, path, activateView, ready, canEdit, externalChange }) {
@@ -123,7 +123,7 @@ export function DebugMarker({ id, marker }) {
     </button>}
     {nested && point && <span className="dbg-armed">内有断点</span>}
     {!nested && other && <span className="dbg-armed">{kind}断点{other.port && ':' + other.port}</span>}
-    {stop && <span className="dbg-stop-label">{nested ? '内部停点' : '▶ 停点 · ' + (eventNames[marker.phase] || '当前')}</span>}
+    {stop && <span className="dbg-stop-label">{(nested ? '▶ 内部停点 · ' : '▶ 停点 · ') + marker.phase}</span>}
   </div>;
 }
 
@@ -133,7 +133,7 @@ export function useDebugTrace(graph, s, disabled, stale) {
   const bindings = useMemo(() => linked && sourceBindings(views, s.nodes), [linked, views, s.nodes]);
   const running = s.state !== 'STOPPED';
   const pause = s.state === 'PAUSED' && s.paused && !s.draining ? s.current : null;
-  const find = (event) => running && bindings && bindings.byId.get(event?.node);
+  const find = (event) => running && bindings ? bindings.byId.get(event?.node) : undefined;
   const stop = find(pause);
   const selected = bindings && bindings.byPath.get(JSON.stringify(graph?.pick?.path));
   const point = find(s.breakpoint);
@@ -145,13 +145,13 @@ export function useDebugTrace(graph, s, disabled, stale) {
     const delivery = pause && { node: pause.node, inlet: pause.inspection?.driver?.port,
       pub: parentPublication(s.events, pause) };
     publish(bindings && running ? { revision: s.project_revision, bindings, stop, selected, point, disabled,
-      phase: pause?.kind, breakpoint: s.breakpoint, delivery } : null);
-  }, [publish, bindings, running, s.project_revision, stop, selected, point, disabled, pause, s.events, s.breakpoint]);
+      phase: stopPhase(pause, s.reason), breakpoint: s.breakpoint, delivery } : null);
+  }, [publish, bindings, running, s.project_revision, stop, selected, point, disabled, pause, s.events, s.breakpoint, s.reason]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
     const key = stop && JSON.stringify([s.run_id, s.pause_id, stop.id]);
     if (key && key !== last.current) locate(stop);
     last.current = key;
   }, [locate, s.run_id, s.pause_id, stop]);
-  return { linked, selected };
+  return { linked, selected, stop };
 }

@@ -33,7 +33,7 @@ test('导入双路示例时不替换原输入，显式合成演示只展示输�
   await expect(vehicle).toHaveClass(/dbg-break-node/);
   await btn('启动宿主调试').click();
   await expect(vehicle).toHaveClass(/dbg-stop-node/);
-  await btn('下一次发布').click();
+  await btn('下一处音频结果').click();
   await vehicle.click();
   await expect(panel.getByRole('region', { name: '输入' }).getByRole('img')).toHaveCount(0);
   await expect(panel.getByRole('region', { name: '输出' }).getByRole('img')).toHaveCount(2);

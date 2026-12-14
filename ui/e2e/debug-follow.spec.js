@@ -31,6 +31,8 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   await btn('启动宿主调试').click();
   expect((await (await start).json()).ok).toBe(true);
   await expect(node('select_ch0')).toHaveClass(/dbg-stop-node/);
+  const stop = panel.getByRole('status', { name: '当前停点' });
+  await expect(stop).toHaveText('停点：select_ch0 · 调用前 · a');
   const status = await page.waitForResponse((response) => response.url().includes('/debug/status') && response.ok());
   const current = (await status.json()).current;
   expect(current.node).toBe('select_ch0');
@@ -60,8 +62,10 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   expect(snapshots[0]).toMatchObject({ node: 'audio_in', direction: 'output' });
   expect(requests.filter((q) => q.op !== 'snapshot')).toHaveLength(count);
   await expect(node('select_ch0')).toHaveClass(/dbg-stop-node/);
+  await expect(stop).toHaveText('停点：select_ch0 · 调用前 · a');
   await node('select_ch0').click();
-  await btn('下一次发布').click();
+  await btn('下一处音频结果').click();
+  await expect(stop).toHaveText('停点：select_ch0 · 已发布 · out');
   await expect(output.getByRole('img')).toHaveCount(1);
   for (const name of ['内部状态', '调用与交付记录', '实例与断点', '输入录波']) {
     await expect(panel.getByRole('region', { name, exact: true })).toHaveCount(0);

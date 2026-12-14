@@ -27,6 +27,7 @@ struct NodeConfig {
     std::vector<bool> input_is_audio;
     std::vector<bool> input_is_audio_payload;
     std::vector<std::string> output_ports;
+    std::vector<std::string> audio_output_ports;
     std::map<std::string, uint32_t> output_drive_ports;
     std::vector<std::string> trigger_output_ports;
     std::vector<HostPortConfig> host_ports;

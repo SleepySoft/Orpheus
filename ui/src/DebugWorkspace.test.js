@@ -27,7 +27,7 @@ const entry = { node: 'gain', kind: 'ENTER', tick: 2, seq: 2, parent_emit_id: 1,
 const output = publication('gain', 3, [-0.5, -0.75, 0.125, 0.25, 0, 0, 0, 0]);
 const closed = { ok: true, session_id: null, state: 'closed' };
 const paused = { ok: true, session_id: 'test-session', project_revision: 'A', run_id: 8, pause_id: 2, state_revision: 5,
-  state: 'PAUSED', paused: true, source: 'synthetic', capabilities: { stepping: true, next_call: true, snapshot: true },
+  state: 'PAUSED', paused: true, source: 'synthetic', capabilities: { stepping: true, next_call: true, next_audio: true, snapshot: true },
   nodes, audio_links: links, current: output, events: [upstream, entry, output] };
 const graph = { revision: 'A', views: { main: { nodes: nodes.map((n) => ({ id: n.id, data: { component: n.component } })) } },
   pick: sourcePick([], { id: 'gain' }), publish: jest.fn(), locate: jest.fn(), quick: { current: null } };
@@ -79,6 +79,7 @@ describe('波形工作台', () => {
   const button = (text) => [...el.querySelectorAll('button')].find((b) => (b.getAttribute('aria-label') || b.textContent) === text);
   const click = (text) => act(async () => button(text).click());
   const region = (name) => el.querySelector(`section[aria-label="${name}"]`);
+  const stop = () => el.querySelector('[aria-label="当前停点"]').textContent;
   const wave = (name) => [...region(name).querySelectorAll('svg .dbg-signal')].map((path) => path.getAttribute('d'));
   beforeEach(() => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
@@ -113,9 +114,9 @@ describe('波形工作台', () => {
     expect(firstY(wave('输入')[3])).toBeCloseTo(12.124, 3);
     expect(el.querySelectorAll('section')).toHaveLength(2);
     expect(api.debugCommand).not.toHaveBeenCalled();
-    expect(button('到下一节点').disabled).toBe(false);
-    await click('到下一节点');
-    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'next_call' }));
+    expect(button('下一处音频结果').disabled).toBe(false);
+    await click('下一处音频结果');
+    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'next_audio' }));
   });
 
   test('切换节点使面板重新展开，且无记录不画零线；失去租约即移除波形', async () => {
@@ -124,11 +125,26 @@ describe('波形工作台', () => {
     await click('收起调试');
     await render({ graph: { ...graph, pick: sourcePick([], src) } });
     expect(el.querySelector('.dbg-compact')).toBeNull();
+    expect(stop()).toBe('停点：gain · 已发布 · out');
     expect(region('输入').textContent).toContain('无已连接的音频输入');
     expect(wave('输出')).toHaveLength(2);
     await render({ canEdit: false });
     expect(region('输出')).toBeNull();
     expect(graph.publish).toHaveBeenLastCalledWith(null);
+  });
+
+  test('真实入口和返回停点独立于波形选点，且新标签不会误报已有输出', async () => {
+    api.debugStatus.mockResolvedValue({ ...paused, current: { ...entry, port: 'in' } });
+    await render({ graph: { ...graph, pick: null } });
+    expect(stop()).toBe('停点：gain · 调用前 · in');
+    expect(region('输出').textContent).toContain('本拍无发布记录');
+    api.debugStatus.mockResolvedValue({ ...paused, current: { ...entry, kind: 'RETURN', seq: 4 } });
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(stop()).toBe('停点：gain · 调用完成');
+    api.debugCommand.mockResolvedValue({ ...paused, state: 'STOPPED', paused: false });
+    await click('停止调试');
+    expect(el.querySelector('[aria-label="当前停点"]')).toBeNull();
+    expect(button('退出调试').disabled).toBe(false);
   });
 
   test('不列出未接线的 b 和 base，已接线但没有波形的输入仍保留提示', async () => {
@@ -160,11 +176,12 @@ describe('波形工作台', () => {
 
   test('悬浮图标在展开前后保持一致，不改画布停点和断点命令', async () => {
     await render();
-    const basic = ['到下一节点', '下一次发布', '继续调试', '停止调试'];
+    const basic = ['下一处音频结果', '继续调试', '停止调试'];
     const glyphs = () => basic.map((name) => button(name).querySelector('path').getAttribute('d'));
     const before = glyphs();
     await click('高级调试');
     expect(glyphs()).toEqual(before);
+    expect(button('到下一节点')).toBeDefined();
     expect(button('越过')).toBeDefined();
     expect(button('跟块单步').getAttribute('aria-expanded')).toBe('true');
     await act(async () => graph.quick.current('src'));

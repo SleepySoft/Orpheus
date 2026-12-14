@@ -40,13 +40,26 @@ struct Position {
     uint64_t index = 0, epoch = 0;
     uint32_t frames = 0, valid = 0, flags = 0, trigger = UINT32_MAX;
     double rate = 0;
-    bool entered = false;
+    bool entered = false, published_audio = false;
     const char* driver = "unavailable";
     char driver_port[128]{};
     uint64_t published = 0;
     uint64_t publish_seq = 0, snapshot_id = 0;
     uint64_t parent_publish_seq = 0, parent_snapshot_id = 0;
 };
+
+bool audio_publication(const NodeConfig* config, const std::string* port, const OrpheusBuffer* buffer) {
+    return config && port && buffer && buffer->frame_count &&
+        std::find(config->audio_output_ports.begin(), config->audio_output_ports.end(), *port) !=
+            config->audio_output_ports.end();
+}
+
+bool audio_sink(const NodeConfig& config) {
+    return std::find(config.input_is_audio.begin(), config.input_is_audio.end(), true) != config.input_is_audio.end()
+        && (config.audio_output_ports.empty() ||
+            std::any_of(config.host_ports.begin(), config.host_ports.end(),
+                        [](const HostPortConfig& hp) { return hp.access == "read"; }));
+}
 
 // 保留的是一次调用在确定边界的自有前缀。未触发的绑定可能来自旧拍，不替它补时间戳。
 struct Clip {
@@ -357,7 +370,7 @@ nlohmann::json encode(const DebugEvent& e) {
     };
 }
 
-enum class Move { Run, Pause, Into, Over, Out, Delivery, Tick, NextCall };
+enum class Move { Run, Pause, Into, Over, Out, Delivery, Tick, NextCall, NextAudio };
 } // namespace
 
 struct DebugExecution::Impl {
@@ -399,7 +412,8 @@ struct DebugExecution::Impl {
         wake.wait(lock, [&] { return !paused || draining; });
     }
 
-    const char* stop_reason(const Record& r) const {
+    const char* stop_reason(const Record& r, const NodeConfig* config,
+                            const std::string* port, const OrpheusBuffer* buffer) const {
         const auto is = [&](const char* kind) { return !std::strcmp(r.point.kind, kind); };
         if (overflow && is("TICK_END")) return "DEPTH_LIMIT";
         if (move == Move::Pause) return "Pause";
@@ -412,6 +426,13 @@ struct DebugExecution::Impl {
             if (is("ENTER")) return "NextCall";
             if (is("ENTRY_REJECTED")) return "ENTRY_REJECTED";
             if ((is("RETURN") || is("RESUME")) && (r.rc || r.raw)) return "FAULT";
+            break;
+        case Move::NextAudio:
+            if (is("ENTRY_REJECTED")) return "ENTRY_REJECTED";
+            if ((is("RETURN") || is("RESUME")) && (r.rc || r.raw)) return "FAULT";
+            if (!config) break;
+            if (is("PUBLISH") && audio_publication(config, port, buffer)) return "NextAudio";
+            if (is("RETURN") && !r.pos.published_audio && audio_sink(*config)) return "AudioSink";
             break;
         case Move::Into:
             if ((is("ENTER") && r.pos.parent == origin.call)
@@ -472,7 +493,7 @@ struct DebugExecution::Impl {
             Lock append(history, std::try_to_lock);
             if (append.owns_lock()) ring[stored++ % kHistory] = r;
         }
-        if (const char* why = stop_reason(r)) wait(lock, why);
+        if (const char* why = stop_reason(r, config, port, buffer)) wait(lock, why);
     }
 };
 
@@ -520,7 +541,8 @@ bool DebugExecution::command(const std::string& action, uint64_t expected_pause_
     const Record& r = d.last();
     const auto is = [&](const char* kind) { return !std::strcmp(r.point.kind, kind); };
     const bool active = is("ENTER") || is("PUBLISH") || is("RESUME");
-    if (action == "NextCall" && d.sequence && !d.holding && !is("TICK_END")) d.move = Move::NextCall;
+    if ((action == "NextCall" || action == "NextAudio") && d.sequence && !d.holding && !is("TICK_END"))
+        d.move = action == "NextAudio" ? Move::NextAudio : Move::NextCall;
     else if (action == "StepTick") d.move = Move::Tick;
     else if (action == "Continue") d.move = Move::Run;
     else if (action == "StepDelivery" && d.sequence && !is("TICK_END")) d.move = Move::Delivery;
@@ -607,7 +629,7 @@ std::string DebugExecution::status_json(uint64_t since, size_t limit) const {
     return nlohmann::json({
         {"inspection_limits", {{"ports",kPorts},{"samples",kSamples},{"scalars",kValues},
             {"samples_per_tick",kTickSamples},{"scalars_per_tick",kTickValues},{"events",kHistory},
-            {"next_call",true},{"snapshot_samples",kViewSamples},{"snapshot_slots",kViews},
+            {"next_call",true},{"next_audio",true},{"snapshot_samples",kViewSamples},{"snapshot_slots",kViews},
             {"snapshot_samples_per_segment",kSegmentSamples}}},
         {"paused",s.paused}, {"draining",s.draining}, {"reason",s.reason},
         {"seq",s.seq}, {"pause_id",s.pause_id}, {"dropped",s.dropped},
@@ -726,6 +748,7 @@ void DebugExecution::publish(const Instance& inst, const NodeConfig& cfg,
         for (const auto& entry : cfg.output_drive_ports)
             if (entry.second == port) { name = &entry.first; break; }
     }
+    frame.published_audio |= audio_publication(&cfg, name, delivery ? delivery->buffer : nullptr);
     d.record("PUBLISH", pub, &inst, name, delivery ? delivery->buffer : nullptr, 0, 0, &cfg);
     frame.publish_seq = d.current.seq;
     frame.snapshot_id = name ? d.current.clips[0].snapshot_id : 0;

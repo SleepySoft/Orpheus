@@ -134,8 +134,13 @@ static Plan load_plan(const std::string& path, bool replay) {
             cfg.input_is_audio_payload.push_back(
                 std::find(audio_payloads.begin(), audio_payloads.end(), port_id) != audio_payloads.end());
         }
+        const auto signatures = it.value().value("port_signatures", json::object());
         for (const auto& pid : it.value().value("output_ports", json::array())) {
-            cfg.output_ports.push_back(pid.get<std::string>());
+            const auto port_id = pid.get<std::string>();
+            cfg.output_ports.push_back(port_id);
+            const auto signature = signatures.find(port_id);
+            if (signature != signatures.end() && signature->value("type", "") == "audio")
+                cfg.audio_output_ports.push_back(port_id);
         }
         for (const auto& hp : it.value().value("host_ports", json::array())) {
             HostPortConfig port;

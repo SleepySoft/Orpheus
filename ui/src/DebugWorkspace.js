@@ -3,7 +3,7 @@ import { useDebugTrace } from './DebugGraph';
 import { useSnapshotReader } from './DebugBlock';
 import DebugToolbar from './DebugToolbar';
 import DebugWaveforms from './DebugWaveforms';
-import { boundaries, stateNames } from './audioDebugModel';
+import { boundaries, stateNames, stopPhase } from './audioDebugModel';
 import useDebugSession from './useDebugSession';
 import './DebugWorkspace.css';
 
@@ -43,7 +43,7 @@ function Setup({ busy, disabled, send, options }) {
 
 function Execution({ project, compact, s, busy, disabled, send, stale, graph }) {
   const [advanced, setAdvanced] = useState(false);
-  const concise = s.capabilities?.next_call === true && !advanced;
+  const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
   const device = s.source === 'device';
   const replay = s.source === 'host_replay';
   const liveAvailable = !replay && s.capabilities?.return_live !== false;
@@ -52,10 +52,11 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
   const ended = replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT'));
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
-  const { linked, selected } = useDebugTrace(graph, s, locked, stale);
+  const { linked, selected, stop } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;
   const reader = useSnapshotReader(project, s, !compact && !stale && !unlinked);
-  const node = s.nodes?.find((item) => item.id === selected?.id);
+  const focus = graph?.pick ? selected : stop;
+  const node = s.nodes?.find((item) => item.id === focus?.id);
   useImperativeHandle(graph?.quick || null, () => (id) => {
     if (locked || unlinked || !s.nodes.some((item) => item.id === id)) return;
     const remove = s.breakpoint?.node === id && s.breakpoint.kind === 'ENTER';
@@ -70,10 +71,15 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   };
   const warning = s.complete === false ? '调试宿主未完整收尾' : boundaries[s.reason]
     || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason) ? '组件处理异常' : '');
+  const phase = paused && !stale ? stopPhase(s.current, s.reason) : '';
+  const stopName = stop?.path.join(' › ') || s.current?.node;
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
       blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} />
     {unlinked ? <p role="alert">无法核对原图，请刷新或重新打开调试。</p> : <>
+      {phase && <p className="dbg-stop-summary" role="status" aria-label="当前停点">
+        停点：{stopName ? `${stopName} · ` : ''}{phase}
+      </p>}
       {warning && <p className="dbg-warning" role="status">{warning}</p>}
       {node ? <DebugWaveforms key={node.id} node={node} links={s.audio_links || []}
         events={s.events} stop={s.current} reader={reader} />

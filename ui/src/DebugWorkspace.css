@@ -60,6 +60,10 @@
 .audio-debug .dbg-card > * + * { margin-top: 9px; }
 .audio-debug .dbg-setup > * + * { margin-top: 17px; }
 .audio-debug .dbg-setup label { display: block; }
+.audio-debug .dbg-stop-summary {
+  position: sticky; top: 0; z-index: 1; padding: 5px 8px;
+  border-left: 3px solid #ffba38; background: #27313b; color: #ffcf77;
+}
 .audio-debug .dbg-waveforms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .audio-debug .dbg-wave-title { justify-content: space-between; }
 .audio-debug .dbg-wave-ports .dbg-channel { margin-top: 6px; color: #b9cbdd; font-size: 12px; }
