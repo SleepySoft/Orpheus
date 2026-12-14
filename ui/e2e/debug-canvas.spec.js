@@ -56,8 +56,8 @@ test('在原画布上设断点、跟随交付和查看历史，跨层定位不�
     await page.getByRole('button', { name: '构建与运行' }).click();
     await page.getByRole('button', { name: '音频调试工作台', exact: true }).click();
     await expect(panel).toHaveAttribute('aria-modal', 'false');
-    await panel.getByLabel('输入来源').selectOption('host_replay');
-    await button('建立宿主调试会话').click();
+    await panel.getByText('使用测试输入', { exact: true }).click();
+    await button('建立双路合成演示').click();
     await expect(panel).toContainText('已核对保存版本', { timeout: 180000 });
     await button('高级调试').click();
   };

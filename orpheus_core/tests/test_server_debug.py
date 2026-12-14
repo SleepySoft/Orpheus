@@ -175,6 +175,21 @@ def test_lease_isolation_and_single_writer(rig):
     assert rig.log.read_text().splitlines()[-1] == "stop"
 
 
+def test_closed_status_checks_saved_inputs_without_opening_a_session(rig):
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        status = c.get(API + "/status").json()
+        assert status["state"] == "closed"
+        options = status["input_options"]
+        assert options["synthetic"] == {"max_capture_seconds": 10}
+        if sys.platform == "win32":
+            assert options["device"] == options["synthetic"]
+        else:
+            assert "Windows" in options["device"]["reason"]
+        assert "reason" in options["host_replay"]
+        assert not rig.builds and not rig.children
+
+
 def test_commands_are_scoped_validated_and_deduplicated(rig):
     with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
         key = opened(c)
@@ -741,9 +756,11 @@ def test_replay_source_and_order_are_isolated_from_device_debug(rig):
     rig.path.write_text(json.dumps(replay_example()), encoding="utf-8")
     with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
         acquire(c)
+        options = c.get(API + "/status").json()["input_options"]
+        assert options["host_replay"] == {"max_capture_seconds": 10}
         wrong = c.post(API + "/open", json=OPEN)
-        assert wrong.status_code == 400 and "host_replay" in wrong.json()["detail"]
-        assert not rig.builds
+        assert wrong.status_code == 400 and options["synthetic"]["reason"] == wrong.json()["detail"]
+        assert not rig.builds and not rig.children
         opened = c.post(API + "/open", json=REPLAY)
         assert opened.status_code == 200, opened.text
         for s in (opened.json(), c.get(API + "/status").json()):

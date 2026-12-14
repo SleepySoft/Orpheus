@@ -7,38 +7,37 @@ import DebugTimeline, { Capture } from './DebugTimeline';
 import useDebugSession from './useDebugSession';
 import './DebugWorkspace.css';
 
-function Setup({ busy, disabled, send, consent, setConsent, hostDemo }) {
-  const [source, setSource] = useState(hostDemo ? 'host_replay' : 'synthetic');
-  const [seconds, setSeconds] = useState(hostDemo ? '1' : '10');
-  const device = source === 'device';
-  const replay = source === 'host_replay';
+function Setup({ busy, disabled, send, options }) {
+  const [duration, setDuration] = useState('');
+  const action = (source, label, defaultSeconds) => {
+    const option = options?.[source];
+    const seconds = duration === '' ? Math.min(defaultSeconds, option?.max_capture_seconds) : Number(duration);
+    const reason = option?.reason || (!option?.max_capture_seconds ? '尚未确认调试支持情况，请刷新状态。'
+      : !Number.isInteger(seconds) || seconds < 1 || seconds > option.max_capture_seconds
+        ? `录波时长须为 1 至 ${option.max_capture_seconds} 秒的整数。` : '');
+    const why = 'debug-input-' + source;
+    return <div key={source}>
+      <button className={source === 'device' ? 'dbg-primary' : undefined} aria-describedby={reason ? why : undefined}
+        disabled={disabled || !!reason} onClick={() => send('open', { source, capture_seconds: seconds })}>{label}</button>
+      {reason && <p className="dbg-warning" id={why}>{reason}</p>}
+    </div>;
+  };
+  const tests = [
+    options?.synthetic?.max_capture_seconds && action('synthetic', '建立合成调试会话', 10),
+    options?.host_replay?.max_capture_seconds && action('host_replay', '建立双路合成演示', 1),
+  ].filter(Boolean);
   return <section className="dbg-card dbg-setup">
-    <h3>准备独立调试会话</h3>
-    <p>Windows 本机 · 单任务 · 使用已保存的工程。{replay
-      ? '宿主先为各路输入提交同一帧起点的完整块，再推动任务一拍。不会打开麦克风或扬声器。'
-      : '工程需要唯一的默认设备输入。选择合成输入不会打开麦克风或扬声器。'}</p>
-    <div className="dbg-flex">
-      <label>输入来源 <select value={source} disabled={disabled}
-        onChange={(e) => { setSource(e.target.value); setConsent(false); }}>
-        <option value="synthetic">合成输入 · 不接设备</option>
-        <option value="host_replay">宿主同步输入（演示）</option>
-        <option value="device">设备调试 · 默认音频设备</option>
-      </select></label>
-      <label>{replay ? '记录时长（秒）' : '录波总窗（秒）'} <input type="number" min="1" max="10" step="1" value={seconds}
-        disabled={disabled} onChange={(e) => setSeconds(e.target.value)} /></label>
-    </div>
-    {replay ? <p className="dbg-muted">
-      {hostDemo ? '检测到双路宿主演示图，已预选此模式。' : '适用于宿主提供输入、由任务时钟推进的图。'}
-      合成记录长 1 至 10 秒，按拍读取，段末停住。示例的 vehicle 和 audio_in 同拍供数，不是真实车况或麦克风录音。
-    </p> : <p className="dbg-muted">1 至 10 秒，含断点前后输入。暂停后按缓存顺序逐拍执行，缺块时停住。实际容量以会话回复为准。</p>}
-    {device && <label className="dbg-warning">
-      <input type="checkbox" checked={consent} disabled={disabled} onChange={(e) => setConsent(e.target.checked)} />
-      我允许使用默认麦克风和播放设备，了解会采集音频、可能出声，暂停会断音并丢弃窗外输入。
-    </label>}
-    <p><button className="dbg-primary" disabled={disabled || (device && !consent) || !Number.isInteger(+seconds)
-      || +seconds < 1 || +seconds > 10} onClick={() => send('open', { source, capture_seconds: +seconds })}>
-      {busy ? '正在准备…' : replay ? '建立宿主调试会话' : device ? '建立设备调试会话' : '建立合成调试会话'}
-    </button></p>
+    {action('device', busy ? '正在准备…' : '调试原输入', 10)}
+    {tests.length > 0 && <details>
+      <summary>使用测试输入</summary>
+      <p className="dbg-muted">使用合成数据，不打开麦克风或扬声器，不改变工程。</p>
+      {tests}
+    </details>}
+    {(tests.length > 0 || options?.device?.max_capture_seconds) && <details>
+      <summary>录波设置</summary>
+      <label>录波时长（秒） <input type="number" min="1" max="10" step="1" value={duration} placeholder="自动"
+        disabled={disabled} onChange={(e) => setDuration(e.target.value)} /></label>
+    </details>}
   </section>;
 }
 
@@ -119,7 +118,7 @@ function HostFeed({ s }) {
   </p>;
 }
 
-function Execution({ project, compact, s, target, busy, disabled, send, stale, consent, hostDemo, graph }) {
+function Execution({ project, compact, s, target, busy, disabled, send, stale, hostDemo, graph }) {
   const [advanced, setAdvanced] = useState(false);
   const concise = s.capabilities?.next_call === true && !advanced;
   const [cursor, setCursor] = useState(null);
@@ -161,8 +160,8 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
   const place = s.current?.node || (end ? '拍末' : s.current?.kind === 'TICK_BEGIN' ? '拍首' : '任务');
   const category = eventNames[s.current?.kind] || s.current?.kind;
   const run = (op) => {
-    if (device && ((op === 'start' && !consent) || op === 'return_live')
-      && !window.confirm(op === 'start' ? '启动默认设备采集和播放？'
+    if (device && (op === 'start' || op === 'return_live')
+      && !window.confirm(op === 'start' ? '使用默认麦克风采集和播放？可能出声，暂停调试时会断音。'
         : '放弃未处理的缓存，重建算法历史并从新输入恢复设备输出？')) return;
     send(op);
   };
@@ -262,7 +261,6 @@ function Execution({ project, compact, s, target, busy, disabled, send, stale, c
 
 export default function DebugWorkspace({ project, target, canEdit, onClose, hostDemo, graph }) {
   const [compact, setCompact] = useState(false);
-  const [consent, setConsent] = useState(false);
   const { s, active, busy, failure, stale, refresh, send } = useDebugSession(project, canEdit, onClose);
   const pick = graph?.pick;
   const lastPick = useRef(pick);
@@ -300,8 +298,8 @@ export default function DebugWorkspace({ project, target, canEdit, onClose, host
         {busy && <div role="status">正在等待调试宿主确认：{busy}</div>}
         {(failure || stale) && <div role="alert">{failure} {stale}</div>}
         {!s ? !stale && <p role="status">正在确认会话…</p> : s.session_id ?
-          <Execution key={s.session_id} {...{ project, compact, s, target, disabled, busy, send, stale, consent, hostDemo, graph }} /> :
-          <Setup disabled={disabled || graph?.changed} {...{ busy, send, consent, setConsent, hostDemo }} />}
+          <Execution key={s.session_id} {...{ project, compact, s, target, disabled, busy, send, stale, hostDemo, graph }} /> :
+          <Setup disabled={disabled || graph?.changed} options={s.input_options} {...{ busy, send }} />}
       </>}
     </div>
   </aside>;

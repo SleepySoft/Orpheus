@@ -43,12 +43,12 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   const entry = point.getByRole('region', { name: '调用输入' });
   const output = point.getByRole('region', { name: '本次输出' });
   const internal = point.getByRole('region', { name: '内部状态' });
-  const source = panel.getByLabel('输入来源');
-  await expect(source).toHaveValue('host_replay');
-  await source.selectOption('synthetic');
-  await source.selectOption({ label: '宿主同步输入（演示）' });
+  await expect(btn('调试原输入')).toBeDisabled();
+  await expect(panel.getByText('当前任务时钟入口没有原输入调试适配器')).toBeVisible();
+  await expect(btn('建立双路合成演示')).toBeHidden();
+  await panel.getByText('使用测试输入', { exact: true }).click();
   expect(opens).toHaveLength(0);
-  await btn('建立宿主调试会话').click();
+  await btn('建立双路合成演示').click();
   await expect(state).toContainText('就绪', { timeout: 180000 });
   await btn('高级调试').click();
   expect(opens).toEqual([{ source: 'host_replay', capture_seconds: 1 }]);

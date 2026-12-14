@@ -35,6 +35,8 @@ _FIFO = "orpheus.builtin.audio_reblock_fifo"
 _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
                       | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
 _NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay"}
+_DEVICE_PLATFORM_REASON = "设备调试仅支持本机 Windows"
+_MAX_CAPTURE_BYTES = 128 * 1024 * 1024
 _MOVES = {"next_call", "step_into", "step_over", "step_out", "step_delivery", "step_tick",
           "continue", "return_live"}
 _KINDS = {"ENTER", "PUBLISH", "RETURN", "TICK_BEGIN", "TICK_END", "FAULT", ""}
@@ -200,7 +202,7 @@ def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
     except CompileError as exc:
         raise HTTPException(400, f"调试编译失败：{exc}") from exc
     if not replay and any(c["component"] == _TASK_SOURCE for c in plan.node_configs.values()):
-        raise HTTPException(400, "task_source 不是声卡入口；双路 host_audio 工程请选择宿主回放（host_replay）")
+        raise HTTPException(400, "当前任务时钟入口没有原输入调试适配器")
     schedule = plan.schedule or {}
     if (len(plan.tasks) != 1 or schedule.get("multi_clock")
             or schedule.get("tick") != plan.block_size or len(plan.entry_nodes) != 1
@@ -229,14 +231,12 @@ def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
     layout = []
     if replay:
         layout = _replay_inputs(plan)
-        channels = sum(item["channels"] for item in layout)
     else:
         sources = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_in"]
         outputs = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_out"]
         if sources != plan.entry_nodes or len(outputs) > 1:
             raise HTTPException(400, "调试需要唯一 device_in 入口，最多一个 device_out")
-        channels = plan.node_configs[sources[0]]["output_port_channels"]["out"]
-    if channels * seconds * plan.sample_rate * 4 > 128 * 1024 * 1024:
+    if seconds > _capture_limit(plan, layout):
         raise HTTPException(400, "原始输入录波超过 128 MiB，请缩短窗口")
     # 只为同一来源的实际执行节点提供路径。调试宿主的事件 ID 是 256 字节 C 字符串；
     # 不能表示时事件会是空 ID，不可将其误认为原图节点。
@@ -246,6 +246,12 @@ def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
         and node in plan.node_configs and plan.node_configs[node]["component"] == flat.graph.nodes[node].component
     }
     return plan, layout, paths
+
+
+def _capture_limit(plan: ExecutionPlan, layout: list[dict]) -> int:
+    channels = (sum(item["channels"] for item in layout) if layout
+                else plan.node_configs[plan.entry_nodes[0]]["output_port_channels"]["out"])
+    return min(10, _MAX_CAPTURE_BYTES // (channels * plan.sample_rate * 4))
 
 
 def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
@@ -682,27 +688,55 @@ class DebugSessionManager:
                 with self.lock:
                     self.starting_devices -= 1
 
+    def _check_open_locked(self, name: str) -> None:
+        if self.shutdown or self.session or self.opening:
+            raise HTTPException(409, "请先关闭已有调试会话")
+        rt = self.rt_sessions.get(name)
+        if self.starting_devices or self.rt_sessions.has_device_session() or (rt and rt.running):
+            raise HTTPException(409, "请先停止普通设备运行或当前工程的实时会话")
+
+    def _project(self, name: str) -> ProjectRecord:
+        try:
+            return self.projects.get(name)
+        except ProjectError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+
+    def input_options(self, name: str) -> dict:
+        """只检查已保存的图，不构建、不启动宿主、不探测设备。"""
+        rec = self._project(name)
+        try:
+            with self.lock:
+                self._check_open_locked(name)
+        except HTTPException as exc:
+            return {source: {"reason": exc.detail} for source in _NATIVE_SOURCES}
+        options = {}
+        for source in ("synthetic", "host_replay"):
+            try:
+                plan, layout, _ = _compile(self.projects.project_root, rec, self.registry, 1, source)
+            except HTTPException as exc:
+                if exc.status_code != 400:
+                    raise
+                options[source] = {"reason": exc.detail}
+            else:
+                options[source] = {"max_capture_seconds": _capture_limit(plan, layout)}
+        options["device"] = (options["synthetic"] if sys.platform == "win32"
+                             else {"reason": _DEVICE_PLATFORM_REASON})
+        return options
+
     def open(self, name, owner, body, build_target, build_components) -> dict:
         _keys(body, {"source", "capture_seconds"})
         source = body.get("source")
         if not isinstance(source, str) or source not in _NATIVE_SOURCES:
             raise HTTPException(400, "请明确选择 synthetic、device 或 host_replay")
         if sys.platform != "win32" and source == "device":
-            raise HTTPException(400, "设备调试仅支持本机 Windows")
+            raise HTTPException(400, _DEVICE_PLATFORM_REASON)
         seconds = _integer(body.get("capture_seconds", 10), "capture_seconds", 1, 10)
         with self.lock:
-            if self.shutdown or self.session or self.opening:
-                raise HTTPException(409, "请先关闭已有调试会话")
-            rt = self.rt_sessions.get(name)
-            if self.starting_devices or self.rt_sessions.has_device_session() or (rt and rt.running):
-                raise HTTPException(409, "请先停止普通设备运行或当前工程的实时会话")
+            self._check_open_locked(name)
             self.opening = name
         host = session = None
         try:
-            try:
-                rec = self.projects.get(name)
-            except ProjectError as exc:
-                raise HTTPException(exc.status_code, exc.message) from exc
+            rec = self._project(name)
             root = self.projects.project_root
             plan, layout, paths = _compile(root, rec, self.registry, seconds, source)
             exe = "orpheus_debug_host" + (".exe" if sys.platform == "win32" else "")

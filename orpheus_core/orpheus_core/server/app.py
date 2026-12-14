@@ -1357,8 +1357,12 @@ def create_app(project_root: Path, *,
 
     @app.get("/api/projects/{name:project_name}/debug/status")
     def debug_status(name: str, request: Request, response: Response, since: int = 0, limit: int = 64):
-        return debug.dispatch(name, debug_owner(request, response),
-                              {"op": "status", "since": since, "limit": limit})
+        owner = debug_owner(request, response)
+        status = debug.dispatch(name, owner, {"op": "status", "since": since, "limit": limit})
+        if not status["session_id"]:
+            status["input_options"] = debug.input_options(name)
+            debug_owner(request, response)
+        return status
 
     @app.post("/api/projects/{name:project_name}/debug/command")
     def debug_command(name: str, request: Request, response: Response, body: dict = Body(...)):

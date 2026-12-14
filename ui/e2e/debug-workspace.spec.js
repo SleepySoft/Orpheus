@@ -31,6 +31,9 @@ test('合成输入：断点、原栈单步、缓存续拍、历史与新段', as
   const btn = (name) => panel.getByRole('button', { name, exact: true });
   const point = panel.getByRole('region', { name: '调试快照' });
   const state = panel.getByRole('region', { name: '运行状态' });
+  await expect(btn('调试原输入')).toBeEnabled();
+  await expect(btn('建立合成调试会话')).toBeHidden();
+  await panel.getByText('使用测试输入', { exact: true }).click();
   await btn('建立合成调试会话').click();
   await expect(state).toContainText('就绪', { timeout: 180000 });
   await btn('高级调试').click();

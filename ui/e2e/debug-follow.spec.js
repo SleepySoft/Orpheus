@@ -37,8 +37,8 @@ test('跟块到实际入口，图上回看整块与同拍两次 FIFO 调用，�
     await expect(project).toHaveValue(name);
     await page.getByRole('button', { name: '构建与运行' }).click();
     await page.getByRole('button', { name: '音频调试工作台', exact: true }).click();
-    await expect(panel.getByLabel('输入来源')).toHaveValue('host_replay');
-    await btn('建立宿主调试会话').click();
+    await panel.getByText('使用测试输入', { exact: true }).click();
+    await btn('建立双路合成演示').click();
     await expect(control).toContainText('跟块单步', { timeout: 180000 });
     await expect(btn('越过')).toHaveCount(0);
   };

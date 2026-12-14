@@ -140,24 +140,34 @@ describe('独立调试工作台', () => {
     jest.useRealTimers();
   });
 
-  test('默认合成；设备必须显式选择和授权；运行失败不降级为普通播放', async () => {
-    api.debugStatus.mockResolvedValue(closed);
-    api.debugOpen.mockRejectedValue(new Error('不支持该图'));
+  test('原输入直接准备；只有确认后才发送设备启动命令', async () => {
+    api.debugStatus.mockResolvedValue({ ...closed, input_options: {
+      device: { max_capture_seconds: 5 }, synthetic: { max_capture_seconds: 5 },
+    } });
+    const ready = { ...paused, source: 'device', state: 'READY_PAUSED', paused: false };
+    api.debugOpen.mockResolvedValue(ready);
+    api.debugCommand.mockResolvedValue({ ...ready, state: 'RUNNING' });
     await render();
-    expect(button('建立合成调试会话')).toBeDefined();
-    const source = el.querySelector('select');
-    act(() => { source.value = 'device'; source.dispatchEvent(new Event('change', { bubbles: true })); });
-    expect(button('建立设备调试会话').disabled).toBe(true);
+    expect(el.querySelector('select')).toBeNull();
+    expect(button('调试原输入').disabled).toBe(false);
+    expect(button('建立合成调试会话').closest('details').open).toBe(false);
     expect(api.debugOpen).not.toHaveBeenCalled();
-    act(() => el.querySelector('[type=checkbox]').click());
-    await click('建立设备调试会话');
-    expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'device', capture_seconds: 10 });
-    expect(el.textContent).toContain('不支持该图');
-    expect(api.debugCommand).not.toHaveBeenCalled();
+    await click('调试原输入');
+    expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'device', capture_seconds: 5 });
+    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+    try {
+      await click('启动设备调试');
+      expect(api.debugCommand).not.toHaveBeenCalled();
+      await click('启动设备调试');
+      expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({ op: 'start' }));
+    } finally { confirm.mockRestore(); }
   });
 
-  test('双路演示仅推荐，不自动启动；真实段末保留波形读取，不能单步或回到现场', async () => {
-    api.debugStatus.mockResolvedValue(closed);
+  test('不支持原输入时显示禁用原因；双路演示是独立入口，段末仍可看波形', async () => {
+    api.debugStatus.mockResolvedValue({ ...closed, input_options: {
+      device: { reason: '当前任务时钟入口没有原输入调试适配器' },
+      host_replay: { max_capture_seconds: 10 },
+    } });
     const ready = {
       ...paused, source: 'host_replay', paused: false, state: 'READY_PAUSED',
       capabilities: { ...paused.capabilities, return_live: false, replay: true },
@@ -168,9 +178,13 @@ describe('独立调试工作台', () => {
     };
     api.debugOpen.mockResolvedValue(ready);
     await render({ hostDemo: true });
-    expect(el.querySelector('select').value).toBe('host_replay');
+    expect(button('调试原输入').disabled).toBe(true);
+    expect(el.querySelector('#debug-input-device').textContent).toContain('没有原输入调试适配器');
+    expect(button('建立双路合成演示').closest('details').open).toBe(false);
+    await click('调试原输入');
     expect(api.debugOpen).not.toHaveBeenCalled();
-    await click('建立宿主调试会话');
+    await act(async () => el.querySelector('summary').click());
+    await click('建立双路合成演示');
     expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'host_replay', capture_seconds: 1 });
     expect(api.debugCommand).not.toHaveBeenCalled();
     expect(el.textContent).toContain('待提交 1500 个完整块');
