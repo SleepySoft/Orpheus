@@ -1,4 +1,4 @@
-import React, { useEffect, useImperativeHandle, useRef, useState } from 'react';
+import React, { useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
 import { useDebugTrace } from './DebugGraph';
 import { useSnapshotReader } from './DebugBlock';
 import DebugToolbar from './DebugToolbar';
@@ -43,6 +43,8 @@ function Setup({ busy, disabled, send, options }) {
 
 function Execution({ project, compact, s, busy, disabled, send, stale, graph }) {
   const [advanced, setAdvanced] = useState(false);
+  const waveformTab = useId();
+  const waveformPanel = `${waveformTab}-panel`;
   const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
   const device = s.source === 'device';
   const replay = s.source === 'host_replay';
@@ -75,15 +77,19 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
       blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} />
-    {unlinked ? <p role="alert">无法核对原图，请刷新或重新打开调试。</p> : <>
-      {phase && <p className="dbg-stop-summary" role="status" aria-label="当前停点">
-        停点：{stopName ? `${stopName} · ` : ''}{phase}
-      </p>}
-      {warning && <p className="dbg-warning" role="status">{warning}</p>}
-      {node ? <DebugWaveforms key={node.id} node={node} links={s.audio_links || []}
+    {!unlinked && phase && <p className="dbg-stop-summary" role="status" aria-label="当前停点">
+      停点：{stopName ? `${stopName} · ` : ''}{phase}
+    </p>}
+    {!unlinked && warning && <p className="dbg-warning" role="status">{warning}</p>}
+    <div className="dbg-tabs" role="tablist" aria-label="调试观测">
+      <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>
+    </div>
+    <div role="tabpanel" id={waveformPanel} aria-labelledby={waveformTab} tabIndex={0}>
+      {unlinked ? <p role="alert">无法核对原图，请刷新或重新打开调试。</p>
+        : node ? <DebugWaveforms key={node.id} node={node} links={s.audio_links || []}
         events={s.events} stop={s.current} reader={reader} />
         : <p className="dbg-muted">{pick ? '请选择具体组件。' : '点击节点查看波形。'}</p>}
-    </>}
+    </div>
   </>;
 }
 

@@ -102,6 +102,14 @@ describe('波形工作台', () => {
 
   test('默认两路、展开全部；输入输出各用自己的交错样本，选点不锁单步', async () => {
     await render();
+    const [tab] = el.querySelectorAll('[role="tab"]');
+    expect(el.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    expect(tab.textContent).toBe('波形');
+    expect(tab.getAttribute('aria-selected')).toBe('true');
+    const panel = document.getElementById(tab.getAttribute('aria-controls'));
+    expect(panel.getAttribute('aria-labelledby')).toBe(tab.id);
+    expect(panel.contains(region('输入')) && panel.contains(region('输出'))).toBe(true);
+    expect(panel.contains(el.querySelector('[aria-label="当前停点"]'))).toBe(false);
     expect(region('输入').textContent).toContain('src:out');
     expect(wave('输入')).toHaveLength(2);
     expect(wave('输出')).toHaveLength(2);

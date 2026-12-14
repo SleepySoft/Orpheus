@@ -64,6 +64,11 @@
   position: sticky; top: 0; z-index: 1; padding: 5px 8px;
   border-left: 3px solid #ffba38; background: #27313b; color: #ffcf77;
 }
+.audio-debug .dbg-tabs { display: flex; gap: 4px; border-bottom: 1px solid #384b60; }
+.audio-debug .dbg-tabs [role=tab] {
+  padding: 4px 14px; border-radius: 5px 5px 0 0; border-color: transparent; background: transparent;
+}
+.audio-debug .dbg-tabs [aria-selected=true] { border-bottom-color: #65c8ed; color: #9ce5ff; background: #22374d; }
 .audio-debug .dbg-waveforms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .audio-debug .dbg-wave-title { justify-content: space-between; }
 .audio-debug .dbg-wave-ports .dbg-channel { margin-top: 6px; color: #b9cbdd; font-size: 12px; }
