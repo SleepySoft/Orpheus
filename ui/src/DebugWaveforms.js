@@ -12,6 +12,26 @@ export function sampleDbfs(sample, format) {
   return Math.max(DB_FLOOR, 20 * Math.log10(Math.abs(sample) / fullScale));
 }
 
+function dbViewport(samples, format) {
+  let minimum = Infinity;
+  let activeMinimum = Infinity;
+  let peak = -Infinity;
+  for (const sample of samples) {
+    const level = sampleDbfs(sample, format);
+    if (!Number.isFinite(level)) continue;
+    minimum = Math.min(minimum, level);
+    peak = Math.max(peak, level);
+    if (level > DB_FLOOR) activeMinimum = Math.min(activeMinimum, level);
+  }
+  if (peak <= DB_FLOOR) return { domain: [DB_FLOOR, DB_FLOOR + 24], clipped: false };
+  // 静音和极小的样本不拉低整个视野，否则有效波形会重新挤到顶部。
+  const low = Math.max(activeMinimum, peak - 36);
+  const center = (low + peak) / 2;
+  const half = Math.max(12, (peak - low) / 2 + 6);
+  const floor = Math.max(DB_FLOOR, Math.floor((center - half) / 6) * 6);
+  return { domain: [floor, Math.ceil((center + half) / 6) * 6], clipped: minimum < floor };
+}
+
 export function nodeWaveforms(node, links, events, stop) {
   const recent = Number.isSafeInteger(stop?.tick)
     ? events.filter((event) => event.tick === stop.tick && event.seq <= stop.seq).reverse() : [];
@@ -43,16 +63,16 @@ export function nodeWaveforms(node, links, events, stop) {
 function Channels({ block, expanded }) {
   const { samples, channels, format, valid_frames: frames } = block;
   if (!samples?.length) return <p className="dbg-muted">无可用样本</p>;
-  const peak = samples.reduce((max, value) => Number.isFinite(value) ? Math.max(max, Math.abs(value)) : max, 0);
-  const ceiling = Math.max(0, Math.ceil(sampleDbfs(peak, format) / 24) * 24);
-  const yDomain = [DB_FLOOR, ceiling];
+  const { domain: yDomain, clipped } = dbViewport(samples, format);
   const xDomain = [1, Math.max(2, frames)];
   const x = (point) => projectValue(point, xDomain, PLOT.left, PLOT.right, {});
-  const y = (db) => projectValue(db, yDomain, PLOT.bottom, PLOT.top, {});
+  const y = (db) => projectValue(Math.max(db, yDomain[0]), yDomain, PLOT.bottom, PLOT.top, {});
   const tickCount = Math.min(5, frames);
   const xTicks = Array.from({ length: tickCount }, (_, i) =>
     1 + Math.round(i * (frames - 1) / Math.max(1, tickCount - 1)));
-  const yTicks = [...new Set([DB_FLOOR, ...axisTicks({}, yDomain, 6), 0, ceiling])].sort((a, b) => a - b);
+  const yTickMargin = (yDomain[1] - yDomain[0]) / 10;
+  const yTicks = [yDomain[0], ...axisTicks({}, yDomain, 6)
+    .filter((db) => db > yDomain[0] + yTickMargin && db < yDomain[1] - yTickMargin), yDomain[1]];
   const count = Math.min(channels, expanded ? channels : 2);
   const paths = Array.from({ length: count }, (_, channel) => {
     let path = '', connected = false;
@@ -66,10 +86,11 @@ function Channels({ block, expanded }) {
   });
   return <>
     {samples.length !== frames * channels && <small className="dbg-muted">仅保留部分样本</small>}
+    {clipped && <p className="dbg-muted">低于 {yDomain[0]} dBFS 的样本绘在底边</p>}
     {paths.map((path, i) => <div className="dbg-channel" key={i}>
       <span>声道 {i + 1}</span>
       {path ? <svg role="img" aria-label={`声道 ${i + 1} 波形`} viewBox="0 0 420 148">
-        <title>采样点从 1 开始；幅值以 dBFS 表示，静音绘在 −120 dBFS</title>
+        <title>采样点从 1 开始；幅值以 dBFS 表示，静音按 −120 dBFS 计</title>
         <g className="dbg-grid">
           {xTicks.map((point) => <line key={point} x1={x(point)} x2={x(point)} y1={PLOT.top} y2={PLOT.bottom} />)}
           {yTicks.map((db) => <line key={db} x1={PLOT.left} x2={PLOT.right} y1={y(db)} y2={y(db)} />)}

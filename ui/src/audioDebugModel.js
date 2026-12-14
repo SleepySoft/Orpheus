@@ -48,12 +48,16 @@ export const eventNames = {
   ENTER: '进入调用', PUBLISH: '发布', RETURN: '调用返回', RESUME: '续调返回',
   TICK_BEGIN: '拍首', TICK_END: '拍末', FAULT: '调用故障',
 };
-export function stopPhase(event, reason) {
+export function stopPhase(event, reason, portType) {
   if (!event?.kind) return '';
   if (reason === 'FAULT' || event.kind === 'FAULT') return '处理异常';
   if (event.kind === 'ENTRY_REJECTED') return '入口被拒绝';
-  if (event.kind === 'ENTER') return event.port ? `调用前 · ${event.port}` : '调用前';
-  if (event.kind === 'PUBLISH') return event.port ? `已发布 · ${event.port}` : '已发布';
+  if (event.kind === 'ENTER') return event.port ? `入口 ${event.port}` : '入口';
+  if (event.kind === 'PUBLISH') {
+    const phase = portType === 'trigger' ? '触发'
+      : portType === 'audio' ? (event.valid_frames === 0 ? '空块' : '输出') : '发布';
+    return event.port ? `${phase} ${event.port}` : phase;
+  }
   if (event.kind === 'RETURN') return '调用完成';
   return eventNames[event.kind] || event.kind;
 }

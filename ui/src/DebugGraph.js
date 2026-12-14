@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { NodeToolbar, Position, useReactFlow } from 'reactflow';
+import { NodeToolbar, Position, useReactFlow, useViewport } from 'reactflow';
 import { eventNames, parentPublication, sourceBindings, sourcePick, stopPhase } from './audioDebugModel';
 
 // 编辑器保留 React Flow 原图。标记只出现在它的显示层，不能写入 views / 工程。
@@ -73,11 +73,14 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
   const decorateEdge = (edge) => {
     if (edge.type !== 'audio' || !prefix || !active) return edge;
     const at = (id) => active.bindings.byPath.get(JSON.stringify([...prefix, id]))?.id;
-    const matched = (e) => e?.pub && e.pub.node === at(edge.source) && e.pub.port === edge.sourceHandle
+    const source = at(edge.source);
+    const output = active.output && active.output.node === source && active.output.port === edge.sourceHandle;
+    const matched = (e) => e?.pub && e.pub.node === source && e.pub.port === edge.sourceHandle
       && e.node === at(edge.target) && e.inlet === edge.targetHandle;
-    if (!matched(active.delivery)) return edge;
+    const highlight = output ? 'dbg-output-edge' : matched(active.delivery) ? 'dbg-live-edge' : '';
+    if (!highlight) return edge;
     return { ...edge, data: { ...edge.data, showLabelWire: true },
-      className: [edge.className, 'dbg-live-edge'].filter(Boolean).join(' ') };
+      className: [edge.className, highlight].filter(Boolean).join(' ') };
   };
   const decorate = (node, enterNode) => {
     if (!active || !prefix) return { node };
@@ -104,30 +107,34 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
 }
 
 export function DebugMarker({ id, marker }) {
+  const { zoom } = useViewport();
   if (!marker) return null;
   const { stop, point, enter, nested, toggle, disabled, breakpoint } = marker;
+  const scale = stop ? 1 : zoom;
   const entry = !!point && breakpoint?.kind === 'ENTER';
   const title = (entry ? '清除断点' : '设置入口断点') + '：' + id;
   const other = !entry && point && breakpoint;
   const kind = other && (eventNames[other.kind] || other.kind);
-  return <NodeToolbar nodeId={id} isVisible position={Position.Top} align="start" offset={12}
-    className={`dbg-node-marker nodrag nopan${stop ? ' dbg-node-marker-stop' : ''}`}
-    role="group" aria-label={`${id} 的调试栏`} onClick={(e) => e.stopPropagation()}>
-    {enter && <button className="nodrag nopan dbg-enter" type="button" aria-label={'进入复合组件：' + id}
-      title={'进入复合组件：' + id} onDoubleClick={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); enter(); }}>↳</button>}
-    {toggle && <button type="button" className="nodrag nopan dbg-breakpoint" aria-label={title}
-      title={other ? title + '（替换' + kind + '断点）' : title} aria-pressed={entry} disabled={disabled}
-      onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
-      onClick={(e) => { e.stopPropagation(); toggle(); }}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" fill={entry ? 'currentColor' : 'white'} />
-      </svg>
-    </button>}
-    {nested && point && <span className="dbg-armed">内有断点</span>}
-    {!nested && other && <span className="dbg-armed">{kind}断点{other.port && ':' + other.port}</span>}
-    {stop && <span className="dbg-stop-label">{(nested ? '▶ 内部停点 · ' : '▶ 停点 · ') + marker.phase}</span>}
+  return <NodeToolbar nodeId={id} isVisible position={Position.Top} align="start" offset={12 * scale}
+    className="dbg-node-overlay">
+    <div style={{ transform: `scale(${scale})` }} className={`dbg-node-marker nodrag nopan${stop ? ' dbg-node-marker-stop' : ''}`}
+      role="group" aria-label={`${id} 的调试栏`} onClick={(e) => e.stopPropagation()}>
+      {enter && <button className="nodrag nopan dbg-enter" type="button" aria-label={'进入复合组件：' + id}
+        title={'进入复合组件：' + id} onDoubleClick={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); enter(); }}>↳</button>}
+      {toggle && <button type="button" className="nodrag nopan dbg-breakpoint" aria-label={title}
+        title={other ? title + '（替换' + kind + '断点）' : title} aria-pressed={entry} disabled={disabled}
+        onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
+        onClick={(e) => { e.stopPropagation(); toggle(); }}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" fill={entry ? 'currentColor' : 'white'} />
+        </svg>
+      </button>}
+      {nested && point && <span className="dbg-armed">内有断点</span>}
+      {!nested && other && <span className="dbg-armed">{kind}断点{other.port && ':' + other.port}</span>}
+      {stop && <span className="dbg-stop-label">{(nested ? '内部 · ' : '') + marker.phase}</span>}
+    </div>
   </NodeToolbar>;
 }
 
@@ -137,6 +144,9 @@ export function useDebugTrace(graph, s, disabled, stale) {
   const bindings = useMemo(() => linked && sourceBindings(views, s.nodes), [linked, views, s.nodes]);
   const running = s.state !== 'STOPPED';
   const pause = s.state === 'PAUSED' && s.paused && !s.draining ? s.current : null;
+  const portType = pause?.kind === 'PUBLISH'
+    ? s.nodes?.find((node) => node.id === pause.node)?.signatures?.[pause.port]?.type : undefined;
+  const phase = stale ? '' : stopPhase(pause, s.reason, portType);
   const find = (event) => running && bindings ? bindings.byId.get(event?.node) : undefined;
   const stop = find(pause);
   const stopKey = stop && JSON.stringify([s.session_id, s.run_id, s.pause_id, stop.id]);
@@ -149,15 +159,16 @@ export function useDebugTrace(graph, s, disabled, stale) {
   const last = useRef('');
   useLayoutEffect(() => {
     if (!publish) return;
-    const delivery = pause && { node: pause.node, inlet: pause.inspection?.driver?.port,
+    const delivery = pause?.kind === 'ENTER' && { node: pause.node, inlet: pause.inspection?.driver?.port,
       pub: parentPublication(s.events, pause) };
+    const output = portType === 'audio' && pause.valid_frames > 0 ? pause : null;
     publish(bindings && running ? { revision: s.project_revision, bindings, stop, stopKey, selected, point, disabled,
-      phase: stopPhase(pause, s.reason), breakpoint: s.breakpoint, delivery } : null);
-  }, [publish, bindings, running, s.project_revision, stop, stopKey, selected, point, disabled, pause, s.events, s.breakpoint, s.reason]);
+      phase, breakpoint: s.breakpoint, delivery, output } : null);
+  }, [publish, bindings, running, s.project_revision, stop, stopKey, selected, point, disabled, pause, s.events, s.breakpoint, phase, portType]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
     if (stop && stopKey !== last.current) locate(stop);
     last.current = stop && stopKey;
   }, [locate, stopKey, stop]);
-  return { linked, focus: pick ? selected : stop, stop, pick };
+  return { linked, focus: pick ? selected : stop, stop, pick, phase };
 }

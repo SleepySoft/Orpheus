@@ -81,6 +81,9 @@
 .debugging .dbg-live-edge .audio-edge-path:not(.mismatch) .react-flow__edge-path {
   stroke: #b26b04 !important; stroke-width: 5 !important;
 }
+.debugging .dbg-output-edge .audio-edge-path:not(.mismatch) .react-flow__edge-path {
+  stroke: #b26b04 !important; stroke-width: 5 !important; stroke-dasharray: 6 3 !important;
+}
 .audio-debug .dbg-muted, .audio-debug details, .audio-debug small { color: #b9cbdd; font-size: 12px; }
 .audio-debug .dbg-warning { color: #ffd28c; }
 .audio-debug [role=alert] { background: #4f3029; color: #ffdbbe; padding: 8px 12px; border-radius: 5px; }
@@ -156,8 +159,10 @@
   outline-color: #ffb62e;
   box-shadow: 0 0 0 11px #245cbe;
 }
+.dbg-node-overlay { pointer-events: none; }
 .dbg-node-marker {
   display: flex; align-items: center; gap: 4px; padding: 2px 4px;
+  transform-origin: left bottom;
   border: 1px solid #536981; border-radius: 6px; background: #14273b;
   box-shadow: 0 2px 6px #101d2b45;
   white-space: nowrap; font: 650 12px/1.4 system-ui, "Microsoft YaHei", sans-serif;

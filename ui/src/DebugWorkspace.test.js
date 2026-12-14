@@ -4,7 +4,7 @@ import * as api from './api';
 import { snapshotStore } from './DebugBlock';
 import { nodeWaveforms, sampleDbfs } from './DebugWaveforms';
 import DebugWorkspace from './DebugWorkspace';
-import { commandFields, mergeTrace, sourceBindings, sourcePick, stepReason } from './audioDebugModel';
+import { commandFields, mergeTrace, sourceBindings, sourcePick, stepReason, stopPhase } from './audioDebugModel';
 
 jest.mock('./api', () => ({
   debugStatus: jest.fn(), debugOpen: jest.fn(), debugCommand: jest.fn(), debugClose: jest.fn(),
@@ -63,6 +63,13 @@ test('轮询不会覆盖旧记录，推进命令仍绑定停点', () => {
   expect(stepReason({ ...paused, reason: 'GAP' }, 'step_tick')).not.toBe('');
 });
 
+test('停点区分真实的输出端口、纯触发和空块', () => {
+  expect(stopPhase({ kind: 'PUBLISH', port: 'left', valid_frames: 32 }, '', 'audio')).toBe('输出 left');
+  expect(stopPhase({ kind: 'PUBLISH', port: 'right', valid_frames: 32 }, '', 'audio')).toBe('输出 right');
+  expect(stopPhase({ kind: 'PUBLISH', port: 'tick', valid_frames: 0 }, '', 'trigger')).toBe('触发 tick');
+  expect(stopPhase({ kind: 'PUBLISH', port: 'left', valid_frames: 0 }, '', 'audio')).toBe('空块 left');
+});
+
 test('dBFS 用满幅归一化，保留过幅，静音绘在下限而无效样本不补零', () => {
   expect(sampleDbfs(-0.5, 'f32')).toBeCloseTo(-6.0206, 4);
   expect(sampleDbfs(2, 'f32')).toBeCloseTo(6.0206, 4);
@@ -114,20 +121,32 @@ describe('波形工作台', () => {
     expect(wave('输入')).toHaveLength(2);
     expect(wave('输出')).toHaveLength(2);
     const ticks = [...region('输入').querySelectorAll('svg:first-of-type text')].map((tick) => tick.textContent);
-    expect(ticks).toEqual(expect.arrayContaining(['1', '2', '采样点', '0', '-120', '幅值（dBFS）']));
+    expect(ticks).toEqual(expect.arrayContaining(['1', '2', '采样点', '0', '-30', '6', '幅值（dBFS）']));
     const firstY = (path) => Number(path.match(/^M54 ([\d.]+)h0/)[1]);
-    expect(firstY(wave('输入')[0])).toBeCloseTo(25.3525, 3);
-    expect(firstY(wave('输出')[0])).toBeCloseTo(15.1175, 3);
+    expect(firstY(wave('输入')[0])).toBeCloseTo(78.1751, 3);
+    expect(firstY(wave('输出')[0])).toBeCloseTo(44.0584, 3);
     expect(wave('输出')[0]).toMatch(/L403 112$/);
+    expect(region('输出').textContent).toContain('低于 -30 dBFS 的样本绘在底边');
     await click('显示全部声道');
     expect(wave('输入')).toHaveLength(4);
     expect(wave('输出')).toHaveLength(4);
-    expect(firstY(wave('输入')[3])).toBeCloseTo(12.124, 3);
+    expect(firstY(wave('输入')[3])).toBeCloseTo(34.0799, 3);
     expect(el.querySelectorAll('section')).toHaveLength(2);
     expect(api.debugCommand).not.toHaveBeenCalled();
     expect(button('下一处音频结果').disabled).toBe(false);
     await click('下一处音频结果');
     expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'next_audio' }));
+  });
+
+  test('稳定幅值居于绘图区中间，静音点不把量程拉回固定的 -120 dBFS', async () => {
+    const level = publication('gain', 3, [-0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5]);
+    api.debugStatus.mockResolvedValue({ ...paused, current: level, events: [upstream, entry, level] });
+    await render();
+    const trace = wave('输出')[0];
+    const firstY = Number(trace.match(/^M54 ([\d.]+)h0/)[1]);
+    expect(firstY).toBeGreaterThan(40);
+    expect(firstY).toBeLessThan(75);
+    expect(trace).toMatch(/L403 112$/);
   });
 
   test('切换节点使面板重新展开，且无记录不画零线；失去租约即移除波形', async () => {
@@ -136,7 +155,7 @@ describe('波形工作台', () => {
     await click('收起调试');
     await pickSource();
     expect(el.querySelector('.dbg-compact')).toBeNull();
-    expect(stop()).toBe('停点：gain · 已发布 · out');
+    expect(stop()).toBe('停点：gain · 输出 out');
     expect(region('输入').textContent).toContain('无已连接的音频输入');
     expect(wave('输出')).toHaveLength(2);
     await render({ canEdit: false });
@@ -147,7 +166,7 @@ describe('波形工作台', () => {
   test('真实入口和返回停点独立于波形选点，且新标签不会误报已有输出', async () => {
     api.debugStatus.mockResolvedValue({ ...paused, current: { ...entry, port: 'in' } });
     await render({ graph: { ...graph, pick: null } });
-    expect(stop()).toBe('停点：gain · 调用前 · in');
+    expect(stop()).toBe('停点：gain · 入口 in');
     expect(region('输出').textContent).toContain('本拍无发布记录');
     api.debugStatus.mockResolvedValue({ ...paused, current: { ...entry, kind: 'RETURN', seq: 4 } });
     await act(async () => jest.advanceTimersByTime(500));
@@ -172,7 +191,7 @@ describe('波形工作台', () => {
     await pickSource();
     await act(async () => jest.advanceTimersByTime(500));
     expect(heading()).toBe('src');
-    expect(stop()).toBe('停点：gain · 已发布 · out');
+    expect(stop()).toBe('停点：gain · 输出 out');
   });
 
   test('不列出未接线的 b 和 base，已接线但没有波形的输入仍保留提示', async () => {

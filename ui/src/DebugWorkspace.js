@@ -3,7 +3,7 @@ import { useDebugTrace } from './DebugGraph';
 import { useSnapshotReader } from './DebugBlock';
 import DebugToolbar from './DebugToolbar';
 import DebugWaveforms from './DebugWaveforms';
-import { boundaries, stateNames, stopPhase } from './audioDebugModel';
+import { boundaries, stateNames } from './audioDebugModel';
 import useDebugSession from './useDebugSession';
 import './DebugWorkspace.css';
 
@@ -54,7 +54,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
   const ended = replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT'));
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
-  const { linked, focus, stop, pick } = useDebugTrace(graph, s, locked, stale);
+  const { linked, focus, stop, pick, phase } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;
   const reader = useSnapshotReader(project, s, !compact && !stale && !unlinked);
   const node = s.nodes?.find((item) => item.id === focus?.id);
@@ -72,7 +72,6 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   };
   const warning = s.complete === false ? '调试宿主未完整收尾' : boundaries[s.reason]
     || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason) ? '组件处理异常' : '');
-  const phase = paused && !stale ? stopPhase(s.current, s.reason) : '';
   const stopName = stop?.path.join(' › ') || s.current?.node;
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
