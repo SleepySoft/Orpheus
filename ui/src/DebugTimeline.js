@@ -3,7 +3,7 @@ import { channelSamples, eventNames, historyChannel, inspectCall, inspectPorts, 
 import { BlockPayload, BufferState } from './DebugBlock';
 
 const statusMessages = {
-  not_watched: '当时未观察此口。选择整个实例或观察全部，从下一拍开始记录。',
+  not_watched: '当时未观察此口。回到执行点，在「观察范围与断点设置」选择整个实例或观察全部；从下一拍记录。',
   no_payload: '仅触发，不含样本。',
   unbound: '此口未绑定数据。',
   unsupported: '暂不支持此数据格式。',
@@ -70,19 +70,20 @@ function Samples({ record, title, inputs }) {
   </div>;
 }
 
-function PortGroup({ event, node, reader, output = false }) {
-  const ports = inspectPorts(event, output ? 'outputs' : 'inputs');
+function PortGroup({ event, node, reader, output = false, audioPort }) {
+  const ports = inspectPorts(event, output ? 'outputs' : 'inputs').filter((p) => !audioPort || p.port === audioPort);
   const [choice, setChoice] = useState(null);
   const empty = (p) => p.snapshot_status === 'empty' || (p.valid_frames === 0 && p.status === 'captured' && p.channels > 0);
   const sampled = ports.filter((p) => !empty(p) && (p.status === 'captured' || (reader && p.snapshot_status === 'saved')));
   const current = sampled.find((p) => p.port === choice) || sampled[0];
   return <>
-    {!ports.length && <p className="dbg-muted">{output ? '已发布，未记录输出负载。'
+    {!ports.length && <p className="dbg-muted">{audioPort ? '该端口没有保留样本快照。' : output ? '已发布，未记录输出负载。'
       : event.inspection?.driver?.kind === 'root' ? '由任务直接调用，无输入快照。' : '入口没有保留端口数据。'}</p>}
     {ports.map((p, i) => <div key={i} className="dbg-port">
       <b>{p.port || '无端口名'}</b>
       {sourceNames[p.source] && <span>{sourceNames[p.source]}</span>}
-      {empty(p) ? <span>本次交付 0 个有效帧</span>
+      {p.snapshot_status === 'no_payload' ? <span>{statusMessages.no_payload}</span>
+        : empty(p) ? <span>本次交付 0 个有效帧</span>
         : p.status === 'captured' || (reader && p.snapshot_status === 'saved') ? <span>{p.format || '—'} · {p.channels} 路 × {p.valid_frames ?? '—'} 帧
         {p.frame_index != null && ' · 起点 ' + p.frame_index}
         {p.status === 'not_watched' && <span> · 预览未观察</span>}
@@ -95,19 +96,42 @@ function PortGroup({ event, node, reader, output = false }) {
       {sampled.map((p) => <option key={p.port}>{p.port}</option>)}
     </select></label>}
     {current && <BlockPayload key={current.port} event={event} output={output} port={current} reader={reader}
-      type={node?.signatures?.[current.port]?.type}>
-      {(record) => <Samples record={record} title={output ? '事件样本' : '输入样本'} />}
+      type={audioPort ? 'audio' : node?.signatures?.[current.port]?.type}>
+      {(record) => <Samples record={record} title={audioPort
+        ? (output ? '源端发布样本' : '下游实收样本') : (output ? '事件样本' : '输入样本')} />}
     </BlockPayload>}
     {event.inspection?.truncated && !ports.some((p) => p.truncated) && <small className="dbg-warning">事件快照不完整。</small>}
   </>;
 }
 
-function Output({ item, call, node, reader, concise }) {
+function EdgeSnapshot({ edge, reader }) {
+  const { publication, receiver, target } = edge;
+  const inlet = target.pick.inlet;
+  const name = (path, port) => (path?.join(' › ') || '未知端点') + (port ? ':' + port : '');
+  return <>
+    <p className="dbg-stamp">拍 {publication.tick} · {name(target.pick.path, target.port)} → {name(target.pick.receiver, inlet)}</p>
+    <section className="dbg-evidence dbg-output" aria-label="源端发布">
+      <h4>源端发布 · #{publication.seq}</h4>
+      <PortGroup event={publication} reader={reader} audioPort={target.port} output />
+    </section>
+    <section className="dbg-evidence dbg-input" aria-label="下游实收">
+      <h4>下游实收{receiver && ' · 入口 #' + receiver.seq}</h4>
+      {receiver ? <>
+        <p className="dbg-muted">已核对为同一次发布触发的入口，不代表下游处理已完成。</p>
+        <PortGroup event={receiver} reader={reader} audioPort={inlet} />
+      </> : <p className="dbg-muted">{target.receiver
+        ? '截至停点，未保留与这次发布对应的下游入口。不等于未交付；发布断点可能先于下游执行。'
+        : '无法把画布上的接收端映射到唯一运行实例，不能核对交付。'}</p>}
+    </section>
+  </>;
+}
+
+function Output({ item, call, node, reader }) {
   const { outputs, published, missing } = call;
   const [seq, setSeq] = useState(null);
   const event = outputs.find((p) => p.seq === seq) || outputs[outputs.length - 1];
   const message = item.kind === 'ENTRY_REJECTED' ? '入口被拒绝，未进入处理。'
-    : item.kind === 'ENTER' ? (concise ? '刚进入，尚未发布。' : '刚进入组件，尚未发布。用“下一交付”查看本拍的下一次发布，可能来自其他组件。')
+    : item.kind === 'ENTER' ? '刚进入，尚未发布。用「下一次发布」查找本拍后续的发布，可能来自其他组件。'
       : missing ? '发布记录已缺失，无法查看样本。'
         : published === 0 ? (item.kind === 'RETURN' ? '本次调用已返回，没有发布。' : '截至此处尚未发布。')
           : '没有可核对的发布记录，不能推断为零输出。';
@@ -198,7 +222,7 @@ function CallSnapshot({ item, trace, node, reader, concise, onSelect }) {
       {entry ? <PortGroup event={entry} node={node} reader={reader} /> : <p className="dbg-muted">{item.kind === 'ENTRY_REJECTED'
         ? '组件未执行。' : '本次入口不在保留记录中，不沿用其他调用的输入。'}</p>}
     </section>
-    <Output item={item} call={call} node={node} reader={reader} concise={concise} />
+    <Output item={item} call={call} node={node} reader={reader} />
     {!activeState && <State item={item} entry={entry} node={node} />}
     <details><summary>调用关系与时间轴</summary>
       <div className="dbg-metrics">
@@ -256,6 +280,7 @@ export function Capture({ s, disabled, send }) {
 export default function DebugTimeline({ s, selected, onSelect, stale, children, concise, reader, emptyPick }) {
   const trace = s.events;
   const item = emptyPick ? null : selected?.event || (s.current?.kind ? s.current : trace[trace.length - 1]);
+  const edge = selected?.edge;
   const current = trace.findIndex((e) => e.seq === item?.seq);
   const node = s.nodes?.find((n) => n.id === item?.node);
   const snapshot = useRef(null);
@@ -285,13 +310,13 @@ export default function DebugTimeline({ s, selected, onSelect, stale, children, 
     <section className="dbg-card dbg-snapshot" aria-label="调试快照" ref={snapshot}
       hidden={concise && !selected && !emptyPick && !paused}>
       <div className="dbg-flex">
-        <h3>{emptyPick ? '图上选择' : selected ? '历史查看' : stale ? '上次记录 · 状态待确认' : paused ? '执行停点' : '最近事件'}</h3>
+        <h3>{edge ? '音频连线' : emptyPick ? '图上选择' : selected ? '历史查看' : stale ? '上次记录 · 状态待确认' : paused ? '执行停点' : '最近事件'}</h3>
         <button disabled={current <= 0} onClick={() => onSelect(trace[current - 1])}>上一事件</button>
         <button disabled={current < 0 || current >= trace.length - 1} onClick={() => onSelect(trace[current + 1])}>下一事件</button>
       </div>
       {emptyPick && <p className="dbg-muted">{emptyPick}</p>}
       {!item && !emptyPick && <p className="dbg-muted">设置输出端口的发布断点，启动后可对照本次输入、输出和内部状态。</p>}
-      {item && <>
+      {edge ? <EdgeSnapshot key={s.run_id + ':' + edge.publication.seq + ':' + edge.receiver?.seq} edge={edge} reader={reader} /> : item && <>
         <p className={selected ? 'dbg-trace-history' : 'dbg-trace-stop'}><strong>
           {name} · #{item.seq} {item.kind}　{item.node || '任务'}{item.port && ':' + item.port}
         </strong></p>

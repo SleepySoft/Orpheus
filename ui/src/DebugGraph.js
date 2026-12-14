@@ -157,12 +157,12 @@ export function useDebugTrace(graph, s, selected, disabled, stale) {
   }, [publish, bindings, running, s.project_revision, stop, history, point, watch, disabled, pause, selected, s.events, s.breakpoint]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
-    const key = here && JSON.stringify([s.run_id, s.pause_id, selected?.seq, here.id]);
-    if (key && follow && key !== last.current) locate(here);
+    const key = stop && JSON.stringify([s.run_id, s.pause_id, stop.id]);
+    if (key && follow && key !== last.current) locate(stop);
     last.current = follow ? key : '';
-  }, [follow, locate, s.run_id, s.pause_id, selected, here]);
+  }, [follow, locate, s.run_id, s.pause_id, stop]);
   const target = graph?.pick && { node: bindings && bindings.byPath.get(JSON.stringify(graph.pick.path))?.id,
     receiver: bindings && bindings.byPath.get(JSON.stringify(graph.pick.receiver))?.id,
     port: graph.pick.port, pick: graph.pick };
-  return { linked, target, follow, setFollow, here, locate, unmapped: !here && !!(selected || pause)?.node };
+  return { linked, target, follow, setFollow, here, stop, locate, unmapped: !here && !!(selected || pause)?.node };
 }

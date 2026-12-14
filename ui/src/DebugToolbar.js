@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useRef } from 'react';
-import { stepReason, steps } from './audioDebugModel';
+import { publishStep, stepReason, steps } from './audioDebugModel';
 
 // 图标使用统一的 24px 几何坐标。指令仍走原会话的身份检查和设备确认。
 const icons = {
@@ -19,11 +19,11 @@ const icons = {
   fold: 'M5 4L13 12 5 20 M13 4L21 12 13 20',
 };
 
-function Tool({ action, label, hint, disabled, click, tone = '' }) {
+function Tool({ action, label, hint, disabled, click, tone = '', showLabel }) {
   return <button type="button" aria-label={label} title={hint ? label + ' · ' + hint : label}
-    className={'dbg-tool ' + tone} disabled={disabled} onClick={click}>
+    className={'dbg-tool ' + tone + (showLabel ? ' dbg-tool-labelled' : '')} disabled={disabled} onClick={click}>
     <svg aria-hidden="true" viewBox="0 0 24 24"><path d={icons[action]} /></svg>
-    <span className="dbg-sr">{label}</span>
+    <span className={showLabel ? undefined : 'dbg-sr'}>{label}</span>
   </button>;
 }
 
@@ -74,20 +74,21 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
   const { bar, grip } = useDock();
   const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试' : '启动合成调试';
   const next = end ? 'step_tick' : 'next_call';
-  const move = (op, label, hint, tone) => {
+  const move = (op, label, hint, tone, showLabel) => {
     const reason = stepReason(s, op);
     return <Tool key={op} action={op} label={label} hint={history ? '请先回到执行点' : reason || hint} tone={tone}
-      disabled={blocked || history || !!reason} click={() => run(op)} />;
+      disabled={blocked || history || !!reason} click={() => run(op)} showLabel={showLabel} />;
   };
   return <div ref={bar} role="toolbar" aria-label="调试控制" className="dbg-tools">
     <span className="dbg-grip" title="拖动控制条，双击还原" {...grip} />
-    {armed && <Tool action="start" label={resume} tone="go" disabled={blocked} click={() => run('start')} />}
-    {history && <Tool action="history" label="回到执行点" hint="仅返回查看，不执行" tone="back" click={back} />}
+    {armed && <Tool action="start" label={resume} tone="go" disabled={blocked} click={() => run('start')} showLabel />}
+    {history && <Tool action="history" label="回到执行点" hint="仅返回查看，不执行" tone="back" click={back} showLabel />}
     {(s.state === 'RUNNING' || !concise) && <Tool action="pause" label="暂停执行"
       disabled={disabled || s.state !== 'RUNNING'} click={() => run('pause')} />}
     {concise && paused && !ended && !history && <>
       {move(next, end ? '执行下一拍' : '到下一节点', end ? '取下一完整缓存块，执行至拍末或更早的停点'
-        : '到本拍下一个实际入口，遇断点、故障或拍末先停', 'primary')}
+        : '到本拍下一个实际入口，遇断点、故障或拍末先停', 'primary', true)}
+      {!end && move(...publishStep, '', true)}
       {move('continue', '继续调试', '保持静音，继续至下一停点', 'go')}
     </>}
     {!concise && steps.map(([op, label, hint]) => move(op, label, hint, op === 'continue' ? 'go' : ''))}

@@ -74,11 +74,11 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   await expect(entry).toContainText('宿主供数');
   await expect(entry).toContainText('30 路 × 32 帧');
   await expect(entry).toContainText('帧 0 · -0.4667969');
-  await expect(output).toContainText('已截断');
+  await expect(output).toContainText('整块');
   await eventAt('vehicle', 0).click();
   await expect(point).toContainText('帧 0 · -0.5');
   await btn('回到执行点').click();
-  await btn('下一交付').click();
+  await btn('下一次发布').click();
   await expect(point).toContainText('PUBLISH delay_program:out');
   const cursor = point.getByRole('slider', { name: '事件样本游标', exact: true });
   await expect(cursor).toBeVisible();
@@ -117,7 +117,7 @@ test('双路宿主：从示例进入调试，验证同拍输入、17 帧延迟�
   await expect(state).toContainText('已停止');
   await btn('退出调试').click();
   await expect(panel).toHaveCount(0);
-  expect(commands.map((c) => c.op)).toEqual([
+  expect(commands.filter((c) => c.op !== 'snapshot').map((c) => c.op)).toEqual([
     'watch', 'breakpoint', 'start', 'step_delivery', 'breakpoint',
     'step_tick', 'step_tick', 'continue', 'history', 'stop',
   ]);

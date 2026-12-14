@@ -67,11 +67,12 @@ export const eventNames = {
   ENTER: '进入调用', PUBLISH: '发布', RETURN: '调用返回', RESUME: '续调返回',
   TICK_BEGIN: '拍首', TICK_END: '拍末', FAULT: '调用故障',
 };
+export const publishStep = ['step_delivery', '下一次发布', '到本拍下一次成功发布；不承诺下游已经收到'];
 export const steps = [
   ['step_into', '进入', '进入实际的下一层调用，无子调用则到返回处'],
   ['step_over', '越过', '到当前调用返回，同步下游可能已执行'],
   ['step_out', '跳出', '到父组件本次续调返回，其他分支可能先执行'],
-  ['step_delivery', '下一交付', '仅在本拍查找下一次成功发布'],
+  publishStep,
   ['step_tick', '逐拍', '拍内到本拍末；已在拍末则取紧接的完整块并执行一拍'],
   ['continue', '继续调试', '保持静音，按顺序消费同一段缓存，直到再次命中或无可用输入'],
 ];
@@ -128,22 +129,20 @@ export function parentPublication(events, child) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-// 默认只在当前运行段的本拍选点；换拍、换段或分支没有执行时不能借用上次的值。
-export function eventForPick(events, current, target) {
-  if (!target?.node || !current?.seq) return null;
+// 只取当前停点以前的本拍证据。后一次发布没有接收记录时，不拿同拍的旧接收补齐。
+export function evidenceForPick(events, current, target) {
+  if (!target?.node || !current?.seq || !Number.isSafeInteger(current.tick)) return null;
   const recent = events.filter((e) => e.tick === current.tick && e.seq <= current.seq).reverse();
   if (target.port) {
-    const child = recent.find((e) => e.node === target.receiver && e.kind === 'ENTER'
-      && e.inspection?.driver?.port === target.pick.inlet);
-    const pub = parentPublication(recent, child);
-    if (pub?.node === target.node && pub.port === target.port) return pub;
-    // 边只用于选择源端，不推断下游是否已收到。反馈槽可能对应别的调用。
-    return recent.find((e) => e.kind === 'PUBLISH' && e.node === target.node && e.port === target.port) || null;
+    const publication = recent.find((e) => e.kind === 'PUBLISH' && e.node === target.node && e.port === target.port);
+    if (!publication) return null;
+    const receiver = target.receiver && target.pick?.inlet && recent.find((e) => e.node === target.receiver
+      && e.kind === 'ENTER' && e.inspection?.driver?.port === target.pick.inlet
+      && parentPublication(recent, e) === publication);
+    return { event: receiver || publication, edge: { publication, receiver: receiver || null, target } };
   }
-  if (current.node === target.node) return current;
-  const last = recent.find((e) => e.node === target.node);
-  const call = recent.filter((e) => e.node === target.node && e.call_id === last?.call_id);
-  return call.find((e) => e.kind === 'PUBLISH') || last || null;
+  const event = current.node === target.node ? current : recent.find((e) => e.node === target.node);
+  return event ? { event } : null;
 }
 
 export function fifoReadout(node, entry, item) {

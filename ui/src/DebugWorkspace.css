@@ -73,7 +73,6 @@
 .audio-debug .dbg-columns { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .audio-debug .dbg-advanced { display: contents; }
 .audio-debug .dbg-follow { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.audio-debug .dbg-columns:not(.dbg-focused) > .dbg-selection-wrap { grid-row: 1; }
 .audio-debug .dbg-mode { justify-content: space-between; }
 .audio-debug .dbg-mode strong { font-size: 16px; }
 .audio-debug .dbg-break-info { color: #ffacb4; }
@@ -195,6 +194,9 @@
 .audio-debug .dbg-tool.back { color: #9ec4ff; }
 .audio-debug .dbg-tool.stop svg { fill: currentColor; stroke-width: .5; }
 .audio-debug .dbg-tool:focus-visible { outline-offset: 0; }
+.audio-debug .dbg-tools .dbg-tool-labelled {
+  display: flex; gap: 4px; width: auto; padding: 0 6px; white-space: nowrap;
+}
 @media (max-width: 1150px) {
   .audio-debug .dbg-tools { gap: 1px; }
   .audio-debug .dbg-tool { width: 29px; }

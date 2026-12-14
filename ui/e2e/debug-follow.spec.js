@@ -62,6 +62,9 @@ test('跟块到实际入口，图上回看整块与同拍两次 FIFO 调用，�
   await input.getByLabel('输入样本声道').selectOption('29');
   await input.getByLabel('输入样本游标').press('End');
   await expect(input).toContainText('帧 31 · 0.04492188');
+  await btn('下一次发布').click();
+  await expect(point).toContainText('PUBLISH select_ch0:out');
+  await expect(output).toContainText('帧 0 · -0.4667969');
   await advance('ENTER delay_program:in');
   await expect(node('delay_program')).toHaveClass(/dbg-stop-node/);
   await expect(page.locator('.dbg-live-edge')).toHaveCount(1);
@@ -108,7 +111,10 @@ test('跟块到实际入口，图上回看整块与同拍两次 FIFO 调用，�
     return { x: xy.x, y: xy.y };
   });
   await page.mouse.click(center.x, center.y);
-  await expect(point).toContainText('PUBLISH select_ch0:out');
+  await expect(point).toContainText('select_ch0:out → delay_program:in');
+  await expect(point.getByRole('region', { name: '源端发布' })).toContainText('源端发布样本');
+  await expect(point.getByRole('region', { name: '下游实收' })).toContainText('同一次发布触发的入口');
+  await expect(point.getByRole('region', { name: '下游实收' })).toContainText('下游实收样本');
   await btn('回到执行点').click();
   await expect(control.locator('summary')).toHaveText(paused);
   expect(commands.filter((q) => q.op !== 'snapshot')).toHaveLength(n);

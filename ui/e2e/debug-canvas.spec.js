@@ -92,14 +92,14 @@ test('在原画布上设断点、跟随交付和查看历史，跨层定位不�
   await expect(shape).toHaveClass(/dbg-stop-node/);
   await expect(panel).toContainText('停点 · select_ch0 · PUBLISH');
   await expect(input).toContainText('30 路 × 32 帧');
-  await expect(input).toContainText('已截断');
-  await expect(input).toContainText('仅前缀 5/32 帧');
+  await expect(input).toContainText('整块');
   await input.getByLabel('输入样本声道').selectOption('29');
-  await expect(input).toContainText('仅前缀 4/32 帧');
+  await input.getByLabel('输入样本游标').press('End');
+  await expect(input).toContainText('帧 31 · 0.04492188');
   await expect(output).toContainText('1 路 × 32 帧');
   await expect(output).toContainText('帧 0 · -0.4667969');
   const before = await flow.getAttribute('style');
-  await button('下一交付').click();
+  await button('下一次发布').click();
   await expect(node('delay_program')).toHaveClass(/dbg-stop-node/);
   await expect(shape).not.toHaveClass(/dbg-stop-node/);
   await expect.poll(() => flow.getAttribute('style')).not.toBe(before);

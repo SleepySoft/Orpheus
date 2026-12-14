@@ -84,7 +84,7 @@ test('点选、回看与折叠不锁断点；单一圆点跟随后端，浮动�
   await btn('全图').click();
   const id = 'delay_program';
   await node(id).click();
-  await expect(point).toContainText('本拍未找到对应的调用记录');
+  await expect(point).toContainText('本拍未保留此实例的调用记录');
   const dot = circle(id);
   await expect(dot).toHaveAttribute('aria-pressed', 'false');
   const before = await geometry(dot);
@@ -96,7 +96,7 @@ test('点选、回看与折叠不锁断点；单一圆点跟随后端，浮动�
   const after = await geometry(dot);
   after.forEach((v, i) => expect(v).toBeCloseTo(before[i], 2));
   await expect(dot.locator('circle')).toHaveAttribute('fill', 'currentColor');
-  await expect(point).toContainText('本拍未找到对应的调用记录');
+  await expect(point).toContainText('本拍未保留此实例的调用记录');
   await expect(btn('继续调试')).toHaveCount(0);
   await btn('收起调试').click();
   await expect(point).toBeHidden();

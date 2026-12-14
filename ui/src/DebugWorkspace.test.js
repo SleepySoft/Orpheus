@@ -5,7 +5,7 @@ import DebugWorkspace from './DebugWorkspace';
 import { snapshotStore } from './DebugBlock';
 import {
   channelSamples, commandFields, sourceBindings, sourcePick, historyChannel, isHostReplayDemo, mergeTrace,
-  stepReason, eventForPick, parentPublication, fifoReadout,
+  stepReason, evidenceForPick, parentPublication, fifoReadout,
 } from './audioDebugModel';
 
 jest.mock('./api', () => ({
@@ -87,7 +87,7 @@ test('命令绑定 session、运行段、暂停代次与服务端状态版本，
   expect(stepReason({ ...paused, host_replay: { terminal: true } }, 'step_tick')).toBeTruthy();
 });
 
-test('选边优先精确父发布；同拍兄弟、过期、未来和上次调用不能补值', () => {
+test('选边核对最新发布对应的精确入口；同拍兄弟、过期、未来和上次调用不能补值', () => {
   const source = { ...publish, tick: 0, emit_id: 7 };
   const sibling = { ...source, seq: 3, call_id: 6, emit_id: 8 };
   const child = { seq: 4, tick: 0, node: 's', kind: 'ENTER', parent_call_id: 4,
@@ -96,11 +96,12 @@ test('选边优先精确父发布；同拍兄弟、过期、未来和上次调�
   expect(parentPublication([source, sibling], child)).toBe(source);
   expect(parentPublication([sibling], child)).toBeNull();
   expect(parentPublication([source], { ...child, parent_publish_seq: 1 })).toBeNull();
-  expect(eventForPick([source, sibling, child], child, route)).toBe(source);
-  expect(eventForPick([source], { ...child, tick: 1 }, route)).toBeNull();
-  expect(eventForPick([{ ...source, seq: 5 }], child, { node: source.node })).toBeNull();
+  expect(evidenceForPick([source, child], child, route).edge).toMatchObject({ publication: source, receiver: child });
+  expect(evidenceForPick([source, sibling, child], child, route).edge).toMatchObject({ publication: sibling, receiver: null });
+  expect(evidenceForPick([source], { ...child, tick: 1 }, route)).toBeNull();
+  expect(evidenceForPick([{ ...source, seq: 5 }], child, { node: source.node })).toBeNull();
   const latest = { ...sibling, kind: 'RETURN' };
-  expect(eventForPick([source, latest], child, { node: source.node })).toBe(latest);
+  expect(evidenceForPick([source, latest], child, { node: source.node }).event).toBe(latest);
 });
 
 test('FIFO 仅以同次调用确认水位和读写；读位置不是当前存帧数', () => {
@@ -200,7 +201,7 @@ describe('独立调试工作台', () => {
     await click('逐拍');
     await act(async () => resolve(paused));
     expect(el.textContent).toContain('停点 3');
-    expect(button('下一交付').disabled).toBe(true);
+    expect(button('下一次发布').disabled).toBe(true);
     await render({ canEdit: false });
     expect(el.textContent).not.toContain('right__gain');
     expect(el.textContent).toContain('编辑权已失效');
@@ -224,6 +225,7 @@ describe('独立调试工作台', () => {
     await click('上一事件');
     expect(last().history.path).toEqual(['left__gain']);
     expect(last().stop.path).toEqual(['right__gain']);
+    expect(graph.locate).toHaveBeenCalledTimes(1);
     await render({ graph: { ...graph, changed: true } });
     expect(last()).toBeNull();
     expect(el.textContent).toContain('保存版本不一致');
@@ -288,7 +290,7 @@ describe('独立调试工作台', () => {
       const tools = el.querySelector('[role="toolbar"]');
       expect(tools.closest('[hidden]')).toBeNull();
       const all = [...tools.querySelectorAll('button')];
-      expect(all.length).toBeLessThanOrEqual(5);
+      expect(all.length).toBeLessThanOrEqual(6);
       all.forEach((b) => {
         expect(b.querySelector('svg')).not.toBeNull();
         expect(b.title).toContain(b.getAttribute('aria-label'));
@@ -444,12 +446,43 @@ describe('独立调试工作台', () => {
     api.debugCommand.mockResolvedValue(active);
     await render();
     expect(button('越过')).toBeUndefined();
+    expect(el.querySelector('.dbg-follow').textContent).toContain('观察范围与断点设置');
+    expect(el.querySelector('.dbg-follow').textContent).toContain('源输入录波');
+    await click('下一次发布');
+    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'step_delivery' }));
     await click('到下一节点');
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
       op: 'next_call', session_id: 'test-session', run_id: 8, pause_id: 2, expected_state_revision: 5,
     }));
     await click('高级调试');
     expect(button('越过')).toBeDefined();
+  });
+
+  test('默认界面点连线自动展开，分开显示本次发布与实收，回看不推进', async () => {
+    const port = (id, value) => ({ status: 'captured', port: id, samples: [value], channels: 1, valid_frames: 1 });
+    const source = { ...publish, tick: 0, emit_id: 7, inspection: { outputs: [port('out', 0.25)] } };
+    const receiver = { seq: 4, tick: 0, node: 'left__gain', kind: 'ENTER', parent_call_id: 4,
+      parent_emit_id: 7, parent_publish_seq: 2, inspection: { driver: { port: 'in' }, inputs: [port('in', 0.5)] } };
+    const nodes = paused.nodes.map((n) => ({ ...n, source_path: [n.id] }));
+    const state = { ...paused, capabilities: { ...paused.capabilities, next_call: true }, project_revision: 'A',
+      nodes, events: [source, receiver], current: receiver };
+    const graph = { revision: 'A', pathKnown: true, views: { main: {
+      nodes: nodes.map((n) => ({ id: n.id, data: { component: n.component } })),
+    } }, locate: jest.fn() };
+    const edge = { type: 'audio', source: source.node, sourceHandle: 'out', target: receiver.node, targetHandle: 'in' };
+    api.debugStatus.mockResolvedValue(state);
+    await render({ graph });
+    await click('收起调试');
+    await render({ graph: { ...graph, pick: sourcePick([], null, edge) } });
+    expect(el.querySelector('.dbg-compact')).toBeNull();
+    const proof = (name) => el.querySelector('[aria-label="' + name + '"]').textContent;
+    expect(proof('源端发布')).toContain('0.25');
+    expect(proof('下游实收')).toContain('0.5');
+    expect(button('到下一节点')).toBeUndefined();
+    await click('回到执行点');
+    expect(el.querySelector('[aria-label="下游实收"]')).toBeNull();
+    expect(button('到下一节点')).toBeDefined();
+    expect(api.debugCommand).not.toHaveBeenCalled();
   });
 
   test('整块读取复用同一份证据；过期、跨段、错口、残块不得替换原前缀或工作台状态', async () => {

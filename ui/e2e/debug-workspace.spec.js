@@ -56,7 +56,7 @@ test('合成输入：断点、原栈单步、缓存续拍、历史与新段', as
   await expect(point).toContainText('RETURN gain');
   await btn('逐拍').click();
   await expect(point).toContainText('TICK_END');
-  await expect(btn('下一交付')).toBeDisabled();
+  await expect(btn('下一次发布')).toBeDisabled();
   await btn('逐拍').click();
   await expect(state).toContainText('下一源帧 64');
   await expect(point).toContainText('PUBLISH gain:out');
@@ -71,7 +71,7 @@ test('合成输入：断点、原栈单步、缓存续拍、历史与新段', as
   await btn('读取录波').click();
   await expect(panel.getByRole('region', { name: '输入录波' })).toContainText('帧 0 · -0.5');
   expect(commands[commands.length - 1]).toMatchObject({ run_id: 2, capture_run_id: 1, op: 'history' });
-  // 不重开会话，在运行中切换到另一个实例，并检查“下一交付”没有跨拍。
+  // 不重开会话，在运行中切换到另一个实例，并检查“下一次发布”没有跨拍。
   await btn('清除断点').click();
   await btn('回到现场').click();
   await expect(state).toContainText('运行段 3');
@@ -87,7 +87,7 @@ test('合成输入：断点、原栈单步、缓存续拍、历史与新段', as
   await expect(point).toContainText('PUBLISH src:out');
   await expect(point).toContainText('事件样本');
   const tick = await point.getByText(/^拍 \d+ · 帧/).innerText();
-  await btn('下一交付').click();
+  await btn('下一次发布').click();
   await expect(point).toContainText('PUBLISH gain:out');
   await expect(point).toContainText(tick);
   await btn('清除断点').click();
@@ -99,12 +99,13 @@ test('合成输入：断点、原栈单步、缓存续拍、历史与新段', as
   await expect(state).toContainText('已停止');
   await btn('退出调试').click();
   await expect(panel).toHaveCount(0);
-  expect(commands.map((c) => c.op)).toEqual([
+  const actions = commands.filter((c) => c.op !== 'snapshot');
+  expect(actions.map((c) => c.op)).toEqual([
     'watch', 'breakpoint', 'start', 'history', 'step_into', 'step_out', 'step_over',
     'step_tick', 'step_tick', 'continue', 'return_live', 'history',
     'breakpoint', 'return_live', 'watch', 'breakpoint', 'step_delivery',
     'breakpoint', 'return_live', 'pause', 'stop',
   ]);
-  expect(new Set(commands.map((c) => c.command_id)).size).toBe(commands.length);
+  expect(new Set(actions.map((c) => c.command_id)).size).toBe(actions.length);
   expect(errors).toEqual([]);
 });
