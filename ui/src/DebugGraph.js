@@ -139,7 +139,8 @@ export function DebugMarker({ id, marker }) {
 }
 
 export function useDebugTrace(graph, s, disabled, stale) {
-  const linked = !!graph?.revision && !graph.changed && !stale && graph.revision === s.project_revision;
+  const linked = !!graph?.revision && !graph.changed && !stale && graph.revision === s.project_revision
+    && graph.component?.node === s.component_node;
   const views = graph?.views;
   const bindings = useMemo(() => linked && sourceBindings(views, s.nodes), [linked, views, s.nodes]);
   const running = s.state !== 'STOPPED';

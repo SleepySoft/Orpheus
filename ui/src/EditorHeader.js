@@ -77,7 +77,8 @@ export default function EditorHeader({ project, projects, examples, editing, can
   const pendingRef = useRef(false);
   useEffect(() => { setOpen(null); }, [project]);
   const { canEdit, leaseStatus, leaseMessage, dirty, notesDirty, saving, autoSave, externalChange } = editing;
-  const { selectedCount, nodeCount, hasAlters, ready, arranging, flowMode, driveDisplay, showControlLinks } = canvas;
+  const { selectedCount, nodeCount, hasAlters, ready, arranging, flowMode, driveDisplay, showControlLinks,
+    componentDebugAvailable } = canvas;
   const { running, faulted, buildingComponents, target, ports, baud, pace, debugMode } = execution;
   const busy = !!pending || saving || arranging || buildingComponents;
   const noProject = !project ? '请先打开工程' : '';
@@ -226,6 +227,9 @@ export default function EditorHeader({ project, projects, examples, editing, can
         <MenuGroup title="音频调试">
           {command('音频调试工作台', '选择观察点、断点和单步。独立会话，不启动普通播放。', 'debugWorkspace',
             buildReason || (dirty ? '请先保存工程' : '') || (isSerial ? '调试工作台仅支持本机' : ''))}
+          {command('单组件调试', '复制所选节点到临时测试图，不改变原工程。', 'debugComponent',
+            buildReason || (dirty ? '请先保存工程' : '') || (isSerial ? '调试工作台仅支持本机' : '')
+              || (!componentDebugAvailable ? '请在主图选中一个组件' : ''))}
         </MenuGroup>
         <MenuGroup title="检查与动态组件">
           {command('检查图', '编译图并生成执行计划；不编译组件 C/C++ 源码', 'compile', idleReason)}

@@ -7,8 +7,15 @@ import { boundaries, stateNames } from './audioDebugModel';
 import useDebugSession from './useDebugSession';
 import './DebugWorkspace.css';
 
-function Setup({ busy, disabled, send, options }) {
+function Setup({ busy, disabled, send, options, component, revision }) {
   const [duration, setDuration] = useState('');
+  if (component) return <section className="dbg-card dbg-setup">
+    <p>临时测试图 · 不接声卡</p>
+    <button className="dbg-primary" disabled={disabled} onClick={() => send('open', {
+      source: 'synthetic', component_node: component.node, project_revision: revision,
+      capture_seconds: component.seconds, waveforms_only: true,
+    })}>{busy ? '正在准备…' : '建立单组件调试会话'}</button>
+  </section>;
   const action = (source, label, defaultSeconds) => {
     const option = options?.[source];
     const seconds = duration === '' ? Math.min(defaultSeconds, option?.max_capture_seconds) : Number(duration);
@@ -128,7 +135,8 @@ export default function DebugWorkspace({ project, canEdit, onClose, graph }) {
         {(failure || stale) && <div role="alert">{failure} {stale}</div>}
         {!s ? !stale && <p role="status">正在确认会话…</p> : s.session_id ?
           <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph }} /> :
-          <Setup disabled={disabled || graph?.changed} options={s.input_options} {...{ busy, send }} />}
+          <Setup disabled={disabled || graph?.changed} options={s.input_options}
+            component={graph?.component} revision={graph?.revision} {...{ busy, send }} />}
       </>}
     </div>
   </aside>;

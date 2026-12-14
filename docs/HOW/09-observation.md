@@ -45,6 +45,12 @@ Probe 是运行期观测边界。组件不直接访问 UI 或文件，只把观�
 
 从示例新建 [`13_host_replay_debug`](../../examples/13_host_replay_debug/README.md)，进入「使用测试输入 → 建立双路合成演示」。可用 `select_ch0` 的输入试验从两路展开到 30 路。也可用 [`14_fifo_step_debug`](../../examples/14_fifo_step_debug/README.md) 对照同拍 FIFO 的输入与发布。两个示例均不接声卡，缓存结束即停。
 
+### 单组件调试
+
+在已保存的主图选中一个节点，打开「构建与运行 → 单组件调试」。工作台用该实例的已保存参数和所属任务的采样率、块长，在内存中搭建「合成测试输入 → 被测组件 → 观测终点」的临时图；建立会话后默认在被测组件入口设断点。启动不会开声卡，退出即恢复原图，不保存测试图，也不把试验数据或断点写入原图。
+
+首版支持调试宿主已支持的内置处理组件，要求一个 f32 音频输入和一个 f32 音频输出，不支持复合组件、额外端口或外部参数资源。只复制静态实例配置，不复制原图运行期的控制输入、DSP 历史或已暂停的调用栈；整图调试入口不变，也不会临时换源。
+
 实现入口：[原生调试宿主](../../orpheus_runtime/src/debug_host.cpp)、[工作台 API](../../orpheus_core/orpheus_core/server/debug_session.py)、[前端工作台](../../ui/src/DebugWorkspace.js)。原理与边界见 [ADR 0007](../ADR/0007-audio-capture-and-stepping.md) 和 [详细设计](reference/audio-inspection-and-stepping.md)。
 
 ## 常见观测

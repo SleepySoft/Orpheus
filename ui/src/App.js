@@ -309,13 +309,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   useEffect(() => {
     const viewKey = `${current || 'empty'}:${activeView}`;
-    if (!nodesInitialized || !view.nodes.length || initializedViewRef.current === viewKey) return;
+    if (debug?.component || !nodesInitialized || !view.nodes.length || initializedViewRef.current === viewKey) return;
     initializedViewRef.current = viewKey;
     updateView(activeView, (currentView) => ({
       ...currentView,
       nodes: currentView.nodes.map((node) => ({ ...node })),
     }));
-  }, [activeView, current, nodesInitialized, updateView, view.nodes.length]);
+  }, [activeView, current, debug?.component, nodesInitialized, updateView, view.nodes.length]);
 
   // ---------------------------------------------------------- data loading
 
@@ -1284,7 +1284,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }, []);
 
   const debugCanvas = useDebugCanvas({
-    debug, setDebug, current, activeView, activateView, ready: nodesInitialized, canEdit: editLease.canEdit,
+    debug, setDebug, current, activeView: debug?.component ? 'main' : activeView, activateView, ready: nodesInitialized, canEdit: editLease.canEdit,
     path: viewPaths[activeView] === viewPath ? viewPath : null, externalChange,
   });
 
@@ -2304,7 +2304,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       },
     } } };
   }) : displayNodes;
-  const previewNodes = debug ? canvasNodes.map(debugCanvas.preview) : canvasNodes;
+  const previewNodes = debug ? (debug.component ? debug.views.main.nodes : canvasNodes).map(debugCanvas.preview) : canvasNodes;
   const debugNodes = debug ? previewNodes.map((node) => debugCanvas.decorate(node, onNodeDoubleClick)) : null;
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
@@ -2394,7 +2394,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           dirty, notesDirty: nodeNotesDirty, saving, autoSave, externalChange }}
         canvas={{ selectedCount: selectedIds.length, nodeCount: view.nodes.length,
           hasAlters: selectedIds.some((id) => (view.nodes.find((node) => node.id === id)?.data.alters || []).length > 0),
-          ready: nodesInitialized && !loading, arranging, flowMode, driveDisplay, showControlLinks }}
+          ready: nodesInitialized && !loading, arranging, flowMode, driveDisplay, showControlLinks,
+          componentDebugAvailable: activeView === 'main' && selectedIds.length === 1 && !!selectedNode }}
         execution={{ running: rt.running, faulted: rt.endpointFaulted, buildingComponents, target: rtTarget, ports: serialPorts,
           baud: serialBaud, pace: paceRun, debugMode: !!doc?.debug_mode }}
         hasLesson={!!doc?.lesson} status={status}
@@ -2416,6 +2417,26 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             setDebug({ project: current, revision: snapshotRef.current.revision, views,
               pick: sourcePick(debugCanvas.prefix, selectedNode) });
           },
+          debugComponent: async () => {
+            const snapshot = snapshotRef.current;
+            if (!selectedNode || activeView !== 'main' || selectedIds.length !== 1) throw new Error('请在主图选中一个组件。');
+            if (!snapshot?.revision || snapshot.name !== current || dirtyRef.current
+                || layoutPendingRef.current || saveBusyRef.current || draggingRef.current) {
+              throw new Error('请先等待工程和布局保存完成，再进入单组件调试。');
+            }
+            try {
+              const { document, project_revision: revision, max_capture_seconds: seconds } =
+                await api.debugComponentPreview(current, selectedNode.id);
+              const { views: fixture } = await docToViewsAsync(document, catalog);
+              if (snapshotRef.current !== snapshot || revision !== snapshot.revision || dirtyRef.current) {
+                throw new Error('准备期间工程已变化，请重新打开单组件调试。');
+              }
+              setDebug({ project: current, revision, views: fixture, component: { node: selectedNode.id, seconds },
+                pick: sourcePick([], { id: 'component_under_test' }) });
+            } catch (error) {
+              throw new Error(api.errorDetail(error));
+            }
+          },
           target: setRtTarget, refreshPorts: refreshSerialPorts, baud: setSerialBaud, pace: setPaceRun,
           run: doRun, stop: doRtStop, compile: doCompile, buildComponents: doBuildComponents,
           generate: doGenerate, runGenerated: doRunGenerated,
@@ -2426,10 +2447,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         }} />}
       {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
       <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
-      <ViewNavigation current={current} views={views} openTabs={openTabs} activeView={activeView}
+      {!debug?.component && <ViewNavigation current={current} views={views} openTabs={openTabs} activeView={activeView}
         viewPaths={viewPaths} viewPath={viewPath} catalogById={catalogById} subsMeta={subsMeta}
         onActivate={activateView} onClose={closeTab}
-        onRetainChain={() => setOpenTabs((tabs) => retainChainTabs(tabs, viewPath))} />
+        onRetainChain={() => setOpenTabs((tabs) => retainChainTabs(tabs, viewPath))} />}
       <div className="main">
         {!debug && <button
           className="side-toggle side-toggle-left"
@@ -2536,12 +2557,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             showNodeReading: (nodeId, tab, ownerDocument) => openNodeReading(activeView, nodeId, tab, null, ownerDocument),
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <ReactFlow
-            key={`${current || 'empty'}:${activeView}`}
+            key={`${current || 'empty'}:${debug?.component ? 'component-debug' : activeView}`}
             nodes={debugNodes ? debugNodes.map(({ node }) => node) : canvasNodes}
-            edges={debug ? displayEdges.map(debugCanvas.decorateEdge) : displayEdges}
+            edges={debug ? (debug.component ? debug.views.main.edges : displayEdges).map(debugCanvas.decorateEdge) : displayEdges}
             onNodesChange={debug ? (changes) => {
               debugCanvas.moveNodes(changes);
-              onNodesChange(changes); // 调试时仅接收尺寸和选择，位置不会落盘
+              if (!debug.component) onNodesChange(changes); // 原图调试只接收尺寸和选择
             } : onNodesChange}
             onEdgesChange={onEdgesChange}
             onConnect={debug ? undefined : onConnect}
@@ -2549,10 +2570,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             onConnectEnd={debug ? undefined : onConnectEnd}
             onEdgeUpdate={debug ? undefined : (edge, params) => onConnect(params, edge)}
             onNodeClick={(_, node) => {
+              if (debug?.component) { debugCanvas.pick(node); return; }
               setHighlightedExport(null); setEdgeInspection(null); setSelectedId(node.id);
               if (debug) debugCanvas.pick(node);
             }}
             onEdgeClick={(_, edge) => {
+              if (debug?.component) return;
               setHighlightedExport(null);
               if (edge.type === 'audio'
                 || (edge.type === 'control' && edge.data?.mismatch)) {
@@ -2562,8 +2585,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               }
             }}
             onNodeDoubleClick={onNodeDoubleClick}
-            onPaneClick={() => { setHighlightedExport(null); setEdgeInspection(null); setSelectedId(null); }}
+            onPaneClick={() => {
+              if (debug?.component) return;
+              setHighlightedExport(null); setEdgeInspection(null); setSelectedId(null);
+            }}
             onSelectionChange={({ nodes: sn }) => {
+              if (debug?.component) return;
               const ids = (sn || []).map((n) => n.id);
               setSelectedIds(ids);
               // 视觉选中同步参数面板：某些内部元素（如监控节点 ⤢）会吞掉 click，

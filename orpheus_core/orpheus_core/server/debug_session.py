@@ -13,13 +13,14 @@ import tempfile
 import threading
 import time
 from contextlib import contextmanager
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException, Request, Response
 
 from orpheus_core.compiler import CompileError, ExecutionPlan, GraphCompiler
-from orpheus_core.project import PortRef
+from orpheus_core.project import Connection, Graph, Node, PortRef, Project, project_to_dict
 from orpheus_core.server.edit_lease import EDIT_HEADER, LEASE_SECONDS
 from orpheus_core.server.manager import ProjectError, ProjectRecord
 from orpheus_core.subgraph import flatten_project_with_sources
@@ -184,10 +185,50 @@ def _replay_inputs(plan: ExecutionPlan) -> list[dict]:
     return layout
 
 
-def _compile(root: Path, rec: ProjectRecord, registry, seconds: int,
+def _component_fixture(rec: ProjectRecord, registry, node_id: str) -> Project:
+    original = rec.project
+    node = original.graph.nodes.get(node_id)
+    if node is None:
+        raise HTTPException(400, "单组件调试需要已保存主图中的一个节点")
+    if node.component not in _SAFE_COMPONENTS - {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}:
+        raise HTTPException(400, "首版单组件调试仅支持已知安全的内置处理组件")
+    if node.param_resources:
+        raise HTTPException(400, "首版单组件调试不支持引用外部资源的参数")
+    task = original.tasks.get(node.task) if original.tasks else original.get_default_task()
+    if task is None:
+        raise HTTPException(400, "所选节点没有可用的采样率与块长配置")
+    subject = Node(id="component_under_test", component=node.component, label=node.label or node.id,
+                   version=node.version, params=deepcopy(node.params), position={"x": 340, "y": 120})
+    fixture = Project(sample_rate=task.sample_rate, block_size=task.block_size, target="win",
+                      flow_mode="task_sequence", registry=original.registry or registry,
+                      graph=Graph(nodes={subject.id: subject}))
+    try:
+        signatures, ports = GraphCompiler(fixture.registry).resolve_port_signatures(fixture)
+    except CompileError as exc:
+        raise HTTPException(400, f"无法解析被测组件的端口：{exc}") from exc
+    inputs = [p["id"] for p in ports[subject.id] if p["direction"] == "input"]
+    outputs = [p["id"] for p in ports[subject.id] if p["direction"] == "output"]
+    if len(inputs) != 1 or len(outputs) != 1:
+        raise HTTPException(400, "首版单组件调试需要一个音频输入和一个音频输出")
+    inlet, outlet = PortRef(subject.id, inputs[0]), PortRef(subject.id, outputs[0])
+    in_sig, out_sig = signatures[str(inlet)], signatures[str(outlet)]
+    for sig in (in_sig, out_sig):
+        if (sig["type"] != "audio" or sig.get("sample_format") != "f32"
+                or not 1 <= (sig.get("channels") or 0) <= 32):
+            raise HTTPException(400, "被测组件需要 1 至 32 声道的 f32 音频端口")
+    source = Node(id="test_input", component="orpheus.builtin.device_in", label="合成测试输入",
+                  params={"channels": in_sig["channels"]}, position={"x": 0, "y": 120})
+    sink = Node(id="test_output", component="orpheus.builtin.device_out", label="观测终点",
+                params={"channels": out_sig["channels"]}, position={"x": 680, "y": 120})
+    fixture.graph = Graph(nodes={n.id: n for n in (source, subject, sink)}, connections=[
+        Connection(PortRef(source.id, "out"), inlet), Connection(outlet, PortRef(sink.id, "in")),
+    ])
+    return fixture
+
+
+def _compile(root: Path, project: Project, registry, seconds: int,
              source: str) -> tuple[ExecutionPlan, list[dict], dict[str, tuple[str, ...]]]:
-    """只编译已保存的工程快照，不能覆盖用户的 .plan.json 或启动其它宿主。"""
-    project = rec.project
+    """只编译传入的图，不写工程计划或启动宿主。"""
     if project.target not in ("auto", "win") or len(project.tasks) > 1:
         raise HTTPException(400, "调试仅支持本机 Windows 单 Task 工程")
     replay = source == "host_replay"
@@ -456,7 +497,7 @@ def _config_snapshot(cfg: dict, registry) -> dict:
 
 
 class _Session:
-    def __init__(self, owner, rec, plan, source, seconds, host, layout, paths):
+    def __init__(self, owner, rec, plan, source, seconds, host, layout, paths, component_node=None):
         self.replay_inputs = layout
         self.owner, self.name, self.plan, self.host = owner, rec.name, plan, host
         audio_links = []
@@ -469,6 +510,7 @@ class _Session:
         self.identity = {
             "ok": True, "session_id": secrets.token_hex(16),
             "source": source, "capture_seconds": seconds,
+            **({"component_node": component_node} if component_node is not None else {}),
             "audio_links": audio_links,
             "capabilities": {"stepping": True, "history": True, "device": source == "device",
                              "replay": bool(layout), "return_live": not layout},
@@ -726,7 +768,7 @@ class DebugSessionManager:
         options = {}
         for source in ("synthetic", "host_replay"):
             try:
-                plan, layout, _ = _compile(self.projects.project_root, rec, self.registry, 1, source)
+                plan, layout, _ = _compile(self.projects.project_root, rec.project, self.registry, 1, source)
             except HTTPException as exc:
                 if exc.status_code != 400:
                     raise
@@ -737,14 +779,29 @@ class DebugSessionManager:
                              else {"reason": _DEVICE_PLATFORM_REASON})
         return options
 
+    def component_preview(self, name: str, node: str) -> dict:
+        rec = self._project(name)
+        with self.lock:
+            self._check_open_locked(name)
+        fixture = _component_fixture(rec, self.registry, node)
+        plan, layout, _ = _compile(self.projects.project_root, fixture, self.registry, 1, "synthetic")
+        return {"document": project_to_dict(fixture), "project_revision": rec.revision,
+                "max_capture_seconds": _capture_limit(plan, layout)}
+
     def open(self, name, owner, body, build_target, build_components) -> dict:
-        _keys(body, {"source", "capture_seconds", "waveforms_only"})
+        _keys(body, {"source", "capture_seconds", "waveforms_only", "component_node", "project_revision"})
         waveforms_only = body.get("waveforms_only", False)
         if type(waveforms_only) is not bool:
             raise HTTPException(400, "waveforms_only 必须为布尔值")
         source = body.get("source")
         if not isinstance(source, str) or source not in _NATIVE_SOURCES:
             raise HTTPException(400, "请明确选择 synthetic、device 或 host_replay")
+        component_node = body.get("component_node")
+        if "component_node" in body:
+            if not isinstance(component_node, str) or not component_node or source != "synthetic":
+                raise HTTPException(400, "单组件调试必须指定节点并使用合成输入")
+        elif "project_revision" in body:
+            raise HTTPException(400, "单组件调试版本必须与节点一起指定")
         if sys.platform != "win32" and source == "device":
             raise HTTPException(400, _DEVICE_PLATFORM_REASON)
         seconds = _integer(body.get("capture_seconds", 10), "capture_seconds", 1, 10)
@@ -754,8 +811,11 @@ class DebugSessionManager:
         host = session = None
         try:
             rec = self._project(name)
+            if component_node is not None and body.get("project_revision") != rec.revision:
+                raise HTTPException(409, "已保存工程已变化，请重新打开单组件调试")
+            project = (_component_fixture(rec, self.registry, component_node) if component_node is not None else rec.project)
             root = self.projects.project_root
-            plan, layout, paths = _compile(root, rec, self.registry, seconds, source)
+            plan, layout, paths = _compile(root, project, self.registry, seconds, source)
             exe = "orpheus_debug_host" + (".exe" if sys.platform == "win32" else "")
             binary = build_target("orpheus_debug_host", exe)
             build_components(rec, plan)
@@ -769,8 +829,10 @@ class DebugSessionManager:
             if not unchanged:
                 raise HTTPException(409, "构建期间工程或依赖已更改，请重新加载后打开调试")
             host = _Host(binary, root / "build" / "components", plan, _NATIVE_SOURCES[source], seconds, waveforms_only)
-            session = _Session(owner, rec, plan, source, seconds, host, layout, paths)
+            session = _Session(owner, rec, plan, source, seconds, host, layout, paths, component_node)
             status = session.execute({"op": "status"})
+            if component_node is not None:
+                status = session.execute({"op": "breakpoint", "node": "component_under_test", "kind": "ENTER"})
             with self.lock:
                 if self.shutdown or not self.lease.owns(owner):
                     raise HTTPException(409, "调试启动已取消")

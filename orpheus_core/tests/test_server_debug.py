@@ -112,7 +112,11 @@ def rig(tmp_path, monkeypatch):
         raw = temporary.read_text(encoding="utf-8")
         assert '"source_path"' not in raw
         entry = json.loads(raw)["entry_nodes"]
-        assert entry in (["src"], ["program_clock"])
+        assert entry in (["src"], ["program_clock"], ["test_input"])
+        if entry == ["test_input"]:
+            fixture = json.loads(raw)
+            assert fixture["nodes"] == ["test_input", "component_under_test", "test_output"]
+            assert fixture["node_configs"]["component_under_test"]["params"]["gain_db"] == -6
         source = "host-replay" if entry == ["program_clock"] else "synthetic"
         assert args[2] == str(tmp_path / "build" / "components")
         assert args[3:] == ["--source", source, "--capture-seconds", "2"]
@@ -188,6 +192,34 @@ def test_closed_status_checks_saved_inputs_without_opening_a_session(rig):
             assert "Windows" in options["device"]["reason"]
         assert "reason" in options["host_replay"]
         assert not rig.builds and not rig.children
+
+
+def test_component_fixture_is_in_memory_and_uses_saved_instance_parameters(rig):
+    rig.doc["graph"]["nodes"][1]["params"]["gain_db"] = -6
+    rig.path.write_text(json.dumps(rig.doc), encoding="utf-8")
+    saved = rig.path.read_bytes()
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        assert c.get(API + "/component", params={"node": "src"}).status_code == 400
+        preview = c.get(API + "/component", params={"node": "gain"})
+        assert preview.status_code == 200, preview.text
+        body = preview.json()
+        nodes = body["document"]["graph"]["nodes"]
+        assert [node["id"] for node in nodes] == ["test_input", "component_under_test", "test_output"]
+        assert nodes[1]["params"] == {"channels": 2, "gain_db": -6}
+        assert not rig.builds and not rig.children
+        fixture = {**OPEN, "component_node": "gain", "project_revision": body["project_revision"]}
+        assert c.post(API + "/open", json={**fixture, "source": "device"}).status_code == 400
+        assert c.post(API + "/open", json={**fixture, "project_revision": "过期"}).status_code == 409
+        assert not rig.builds and not rig.children
+        opened = c.post(API + "/open", json=fixture)
+        assert opened.status_code == 200, opened.text
+        status = opened.json()
+        assert status["component_node"] == "gain"
+        assert status["project_revision"] == body["project_revision"]
+        assert status["breakpoint"] == {"node": "component_under_test", "kind": "ENTER", "port": ""}
+        assert c.post(API + "/close", json={"session_id": status["session_id"]}).json()["complete"]
+    assert rig.path.read_bytes() == saved
 
 
 def test_commands_are_scoped_validated_and_deduplicated(rig):

@@ -1350,6 +1350,13 @@ def create_app(project_root: Path, *,
         return {"path": filename, "size": dest.stat().st_size}
 
     # ---- ADR-0007：调试宿主独立于普通 Bridge；读取快照同样需要本机编辑租约。
+    @app.get("/api/projects/{name:project_name}/debug/component")
+    def debug_component_preview(name: str, node: str, request: Request, response: Response):
+        debug_owner(request, response)
+        result = debug.component_preview(name, node)
+        debug_owner(request, response)
+        return result
+
     @app.post("/api/projects/{name:project_name}/debug/open")
     def debug_open(name: str, request: Request, response: Response, body: dict = Body(...)):
         owner = debug_owner(request, response)

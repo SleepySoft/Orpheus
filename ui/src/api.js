@@ -118,6 +118,8 @@ export const runGenerated = (name) => unwrap(api.post(`${projectPath(name)}/run_
 export const generateProject = (name) => unwrap(api.post(`${projectPath(name)}/generate`));
 export const listDevices = () => unwrap(api.get('/devices'));
 // 调试使用独立会话，所有读取仍经过编辑租约；失败时不回退到普通运行。
+export const debugComponentPreview = (name, node) =>
+  unwrap(api.get(`${projectPath(name)}/debug/component`, { params: { node } }));
 export const debugStatus = (name, signal) => unwrap(api.get(`${projectPath(name)}/debug/status`, {
   params: { since: 0, limit: 128 }, signal, timeout: 8000,
 }));

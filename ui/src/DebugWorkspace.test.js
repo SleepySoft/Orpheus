@@ -275,6 +275,20 @@ describe('波形工作台', () => {
     } finally { confirm.mockRestore(); }
   });
 
+  test('单组件调试只用隔离测试输入，并锁定预览对应的节点和工程版本', async () => {
+    api.debugStatus.mockResolvedValue(closed);
+    api.debugOpen.mockResolvedValue({ ...paused, source: 'synthetic', component_node: 'gain',
+      state: 'READY_PAUSED', paused: false });
+    await render({ graph: { ...graph, component: { node: 'gain', seconds: 5 } } });
+    expect(button('调试原输入')).toBeUndefined();
+    await click('建立单组件调试会话');
+    expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', {
+      source: 'synthetic', component_node: 'gain', project_revision: 'A', capture_seconds: 5, waveforms_only: true,
+    });
+    expect(button('启动合成调试')).toBeDefined();
+    expect(api.debugCommand).not.toHaveBeenCalled();
+  });
+
   test('拒收错口、截断或过期的整块快照', async () => {
     const key = JSON.stringify([44, 1, 'src', 'out', 'output', 4, 2, 'f32']);
     const reply = (patch) => ({ ok: true, session_id: paused.session_id, run_id: 8, snapshot: {
