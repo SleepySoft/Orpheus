@@ -38,7 +38,15 @@ test('多标签可滚动和跳转，保留当前链不丢失其它组件的未�
   await page.getByRole('button', { name: '编辑工程用途', exact: true }).click();
   for (let i = 1; i < 10; i += 1) await open(`支路${i}`);
   await open('主处理链');
-  await page.locator('.react-flow__node[data-id="child"] .node-title').dblclick();
+  const child = page.locator('.react-flow__node[data-id="child"] .orpheus-node');
+  await expect(child).toHaveClass(/component-project/);
+  await expect(child.locator('.node-header')).toHaveCSS('background-color', 'rgb(229, 219, 255)');
+  await page.getByRole('button', { name: '组件库', exact: true }).click();
+  await page.getByPlaceholder('搜索组件（中/英文模糊）').fill('通用父组件');
+  await expect(page.locator('.palette-item.sub.component-project')).toHaveCSS('background-color', 'rgb(248, 245, 255)');
+  await page.getByPlaceholder('搜索组件（中/英文模糊）').clear();
+  await page.getByRole('button', { name: '工程树', exact: true }).click();
+  await child.locator('.node-title').dblclick();
   const location = page.getByRole('navigation', { name: '画布层级' });
   await expect(location.getByRole('listitem')).toHaveText(['主图', '›主处理链', '›均衡阶段']);
   await expect(location.locator('[aria-current]')).toHaveText('均衡阶段');

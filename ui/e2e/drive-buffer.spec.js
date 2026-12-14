@@ -255,10 +255,10 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   for (const style of ['compact', 'classic']) {
     await page.getByRole('combobox', { name: '画布图形风格' }).selectOption(style);
     await expect(common.locator('.node-header')).toHaveCSS('background-color', 'rgb(234, 241, 247)');
-    await expect(custom.locator('.node-header')).toHaveCSS('background-color', 'rgb(240, 234, 250)');
+    await expect(custom.locator('.node-header')).toHaveCSS('background-color', 'rgb(225, 244, 236)');
   }
   await page.getByPlaceholder('搜索组件（中/英文模糊）').fill('test.step');
-  await expect(page.locator('.palette-item.component-project')).toHaveCSS('background-color', 'rgb(246, 242, 252)');
+  await expect(page.locator('.palette-item.component-project')).toHaveCSS('background-color', 'rgb(238, 249, 244)');
   await page.getByPlaceholder('搜索组件（中/英文模糊）').clear();
   // 配置区普通文字可拖动节点；Step 原生排序和控件操作已在上文验证。
   for (const area of [panel.locator('.drive-sequence-heading'), panel.locator('.drive-sequence-destination').first()]) {
