@@ -27,7 +27,9 @@ const entry = { node: 'gain', kind: 'ENTER', tick: 2, seq: 2, parent_emit_id: 1,
 const output = publication('gain', 3, [-0.5, -0.75, 0.125, 0.25, 0, 0, 0, 0]);
 const closed = { ok: true, session_id: null, state: 'closed' };
 const paused = { ok: true, session_id: 'test-session', project_revision: 'A', run_id: 8, pause_id: 2, state_revision: 5,
-  state: 'PAUSED', paused: true, source: 'synthetic', capabilities: { stepping: true, next_call: true, next_audio: true, snapshot: true },
+  state: 'PAUSED', paused: true, source: 'synthetic', capabilities: {
+    stepping: true, next_call: true, next_audio: true, next_audio_across_ticks: true, snapshot: true,
+  },
   nodes, audio_links: links, current: output, events: [upstream, entry, output] };
 const graph = { revision: 'A', views: { main: { nodes: nodes.map((n) => ({ id: n.id, data: { component: n.component } })) } },
   pick: sourcePick([], { id: 'gain' }), publish: jest.fn(), locate: jest.fn(), quick: { current: null } };
@@ -192,6 +194,21 @@ describe('波形工作台', () => {
     await act(async () => jest.advanceTimersByTime(500));
     expect(heading()).toBe('src');
     expect(stop()).toBe('停点：gain · 输出 out');
+  });
+
+  test('拍末仍用音频单步，旧宿主保留逐拍后备且输入缺口禁止推进', async () => {
+    const end = { ...paused, current: { kind: 'TICK_END', tick: 2, seq: 4 } };
+    api.debugStatus.mockResolvedValue(end);
+    await render();
+    expect(el.querySelector('[aria-label="当前音频块"]').textContent).toBe('第 3 块');
+    expect(button('下一处音频结果').disabled).toBe(false);
+    expect(button('执行下一拍')).toBeUndefined();
+    expect(stepReason({ ...end, reason: 'WAIT_INPUT' }, 'next_audio')).toBe('');
+    expect(stepReason({ ...end, reason: 'GAP' }, 'next_audio')).not.toBe('');
+    api.debugStatus.mockResolvedValue({ ...end, capabilities: { ...end.capabilities, next_audio_across_ticks: false } });
+    await act(async () => jest.advanceTimersByTime(500));
+    expect(button('下一处音频结果')).toBeUndefined();
+    expect(button('执行下一拍').disabled).toBe(false);
   });
 
   test('不列出未接线的 b 和 base，已接线但没有波形的输入仍保留提示', async () => {

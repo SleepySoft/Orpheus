@@ -63,6 +63,7 @@
 .audio-debug .dbg-stop-summary {
   position: sticky; top: 0; z-index: 1; padding: 5px 8px;
   border-left: 3px solid #ffba38; background: #27313b; color: #ffcf77;
+  justify-content: space-between;
 }
 .audio-debug .dbg-tabs { display: flex; gap: 4px; border-bottom: 1px solid #384b60; }
 .audio-debug .dbg-tabs [role=tab] {

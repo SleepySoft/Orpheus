@@ -522,6 +522,7 @@ class _Session:
             self.snapshot_limit = maximum
         self.identity["capabilities"].update(
             next_call=limits.get("next_call") is True, next_audio=limits.get("next_audio") is True,
+            next_audio_across_ticks=limits.get("next_audio_across_ticks") is True,
             snapshot=bool(self.snapshot_limit))
         if self.replay_inputs:
             replay, capture = reply.get("host_replay"), reply.get("capture")
@@ -609,7 +610,10 @@ class _Session:
                 raise HTTPException(409, "当前调试宿主不支持该操作，请更新后重开调试")
             if self.last.get("state") != "PAUSED":
                 raise HTTPException(409, "请先暂停调试")
-            if op in ("next_call", "next_audio") and self.last.get("current", {}).get("kind") == "TICK_END":
+            within_tick = op == "next_call" or (op == "next_audio"
+                and not self.identity["capabilities"]["next_audio_across_ticks"])
+            if within_tick and (self.last.get("current", {}).get("kind") == "TICK_END"
+                                or self.last.get("reason") == "WAIT_INPUT"):
                 raise HTTPException(409, "本拍已结束，请使用下一拍")
         if command is not None:
             self.high_water = command

@@ -73,12 +73,14 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   const warning = s.complete === false ? '调试宿主未完整收尾' : boundaries[s.reason]
     || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason) ? '组件处理异常' : '');
   const stopName = stop?.path.join(' › ') || s.current?.node;
+  const tick = s.current?.tick;
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
       blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} />
-    {!unlinked && phase && <p className="dbg-stop-summary" role="status" aria-label="当前停点">
-      停点：{stopName ? `${stopName} · ` : ''}{phase}
-    </p>}
+    {!unlinked && phase && <div className="dbg-stop-summary dbg-flex">
+      <p role="status" aria-label="当前停点">停点：{stopName ? `${stopName} · ` : ''}{phase}</p>
+      {Number.isSafeInteger(tick) && tick >= 0 && <span aria-label="当前音频块">第 {tick + 1} 块</span>}
+    </div>}
     {!unlinked && warning && <p className="dbg-warning" role="status">{warning}</p>}
     <div className="dbg-tabs" role="tablist" aria-label="调试观测">
       <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>

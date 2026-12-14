@@ -78,7 +78,9 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
   const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试' : '启动合成调试';
   const active = paused && !ended;
   const audioStep = s.capabilities?.next_audio === true;
+  const acrossTicks = audioStep && s.capabilities.next_audio_across_ticks === true;
   const modern = audioStep || s.capabilities?.next_call === true;
+  const [primaryOp, primaryLabel, primaryHint] = audioStep ? nextAudioStep : nextCallStep;
   const move = (op, label, hint, tone) => {
     const reason = stepReason(s, op);
     return <Tool key={op} action={op} label={label} hint={reason || hint} tone={tone}
@@ -90,9 +92,11 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
     {(s.state === 'RUNNING' || !modern) && <Tool action="pause" label="暂停执行"
       hint={s.state !== 'RUNNING' ? '当前未运行' : undefined}
       disabled={disabled || s.state !== 'RUNNING'} click={() => run('pause')} />}
-    {modern && active && !end && move(...(audioStep ? nextAudioStep : nextCallStep), 'primary')}
+    {modern && active && (!end || acrossTicks) && move(primaryOp, primaryLabel,
+      primaryHint + (acrossTicks ? '；本块没有结果时接着看下一块' : ''), 'primary')}
     {(!concise || (!audioStep && active && !end)) && move(...publishStep)}
-    {end && (!concise || active) && move(tickStep[0], concise ? '执行下一拍' : tickStep[1], tickStep[2], 'primary')}
+    {end && (!concise || (active && !acrossTicks))
+      && move(tickStep[0], concise ? '执行下一拍' : tickStep[1], tickStep[2], acrossTicks ? '' : 'primary')}
     {(!concise || active) && move(...continueStep, 'go')}
     {liveAvailable && (!modern || paused) && <Tool action="return_live" label="回到现场"
       hint="放弃旧缓存，从新输入恢复" disabled={blocked || !paused} click={() => run('return_live')} />}

@@ -387,6 +387,7 @@ struct DebugExecution::Impl {
     char reason[64]{};
     Move move = Move::Run;
     Position origin;
+    uint64_t origin_tick = 0;
     Record current, ring[kHistory];
     mutable std::mutex history;
     uint64_t stored = 0;
@@ -430,6 +431,11 @@ struct DebugExecution::Impl {
         case Move::NextAudio:
             if (is("ENTRY_REJECTED")) return "ENTRY_REJECTED";
             if ((is("RETURN") || is("RESUME")) && (r.rc || r.raw)) return "FAULT";
+            if (is("TICK_END")) {
+                if (r.rc || r.raw) return "FAULT";
+                // 只允许跨过出发拍的拍末；下一拍即使没有音频结果也不能继续吞块。
+                if (r.tick == origin_tick) return nullptr;
+            }
             if (!config) break;
             if (is("PUBLISH") && audio_publication(config, port, buffer)) return "NextAudio";
             if (is("RETURN") && !r.pos.published_audio && audio_sink(*config)) return "AudioSink";
@@ -541,8 +547,9 @@ bool DebugExecution::command(const std::string& action, uint64_t expected_pause_
     const Record& r = d.last();
     const auto is = [&](const char* kind) { return !std::strcmp(r.point.kind, kind); };
     const bool active = is("ENTER") || is("PUBLISH") || is("RESUME");
-    if ((action == "NextCall" || action == "NextAudio") && d.sequence && !d.holding && !is("TICK_END"))
-        d.move = action == "NextAudio" ? Move::NextAudio : Move::NextCall;
+    if (action == "NextCall" && d.sequence && !d.holding && !is("TICK_END")) d.move = Move::NextCall;
+    else if (action == "NextAudio" && d.sequence && (!d.holding || !std::strcmp(d.reason, "WAIT_INPUT")))
+        d.move = Move::NextAudio;
     else if (action == "StepTick") d.move = Move::Tick;
     else if (action == "Continue") d.move = Move::Run;
     else if (action == "StepDelivery" && d.sequence && !is("TICK_END")) d.move = Move::Delivery;
@@ -551,6 +558,7 @@ bool DebugExecution::command(const std::string& action, uint64_t expected_pause_
     else if (action == "StepOut" && r.pos.parent && r.pos.parent_emit) d.move = Move::Out;
     else return false;
     d.origin = r.pos;
+    d.origin_tick = r.tick;
     d.archive.left = kSegmentSamples;
     d.reason[0] = 0;
     d.paused = false;
@@ -629,7 +637,8 @@ std::string DebugExecution::status_json(uint64_t since, size_t limit) const {
     return nlohmann::json({
         {"inspection_limits", {{"ports",kPorts},{"samples",kSamples},{"scalars",kValues},
             {"samples_per_tick",kTickSamples},{"scalars_per_tick",kTickValues},{"events",kHistory},
-            {"next_call",true},{"next_audio",true},{"snapshot_samples",kViewSamples},{"snapshot_slots",kViews},
+            {"next_call",true},{"next_audio",true},{"next_audio_across_ticks",true},
+            {"snapshot_samples",kViewSamples},{"snapshot_slots",kViews},
             {"snapshot_samples_per_segment",kSegmentSamples}}},
         {"paused",s.paused}, {"draining",s.draining}, {"reason",s.reason},
         {"seq",s.seq}, {"pause_id",s.pause_id}, {"dropped",s.dropped},

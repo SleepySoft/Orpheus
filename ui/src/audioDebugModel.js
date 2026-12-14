@@ -62,7 +62,7 @@ export function stopPhase(event, reason, portType) {
   return eventNames[event.kind] || event.kind;
 }
 
-export const nextAudioStep = ['next_audio', '下一处音频结果', '停在音频发布或音频终点；遇断点、故障或拍末先停'];
+export const nextAudioStep = ['next_audio', '下一处音频结果', '停在音频发布或音频终点'];
 export const nextCallStep = ['next_call', '到下一节点', '到本拍下一个实际入口，遇停点或拍末先停'];
 export const publishStep = ['step_delivery', '下一次发布', '停在本拍下一次发布，不等于下游已收到'];
 export const tickStep = ['step_tick', '逐拍', '先到本拍末；已在拍末则执行下一完整块'];
@@ -80,7 +80,8 @@ export function stepReason(s, op) {
   if (s.host_replay?.terminal) return '本次宿主调试已结束';
   const current = s.current || {};
   if (op === 'step_tick' || op === 'continue') return '';
-  if (current.kind === 'TICK_END' || s.reason === 'WAIT_INPUT') return '拍末仅可逐拍或继续调试';
+  if ((current.kind === 'TICK_END' || s.reason === 'WAIT_INPUT')
+      && !(op === 'next_audio' && s.capabilities.next_audio_across_ticks)) return '拍末不可执行此拍内操作';
   if (op === 'next_call' || op === 'next_audio') return s.capabilities[op] && current.seq ? '' : '宿主未提供此单步操作';
   if (op === 'step_delivery') return current.seq ? '' : '尚未发生交付事件';
   if (current.kind === 'TICK_BEGIN' && op === 'step_into') return '';
