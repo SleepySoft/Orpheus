@@ -12,8 +12,8 @@ jest.mock('./api', () => ({
 }));
 
 const audio = { type: 'audio' };
-const gain = { id: 'gain', source_path: ['gain'], component: 'gain', inputs: ['in', 'tick'], outputs: ['out'],
-  signatures: { out: audio, in: audio, tick: { type: 'trigger' } } };
+const gain = { id: 'gain', source_path: ['gain'], component: 'gain', inputs: ['in', 'b', 'base', 'tick'], outputs: ['out'],
+  signatures: { out: audio, in: audio, b: audio, base: audio, tick: { type: 'trigger' } } };
 const src = { ...gain, id: 'src', source_path: ['src'], inputs: [] };
 const nodes = [src, gain];
 const links = [{ source: 'src', outlet: 'out', target: 'gain', inlet: 'in' }];
@@ -124,11 +124,18 @@ describe('波形工作台', () => {
     await click('收起调试');
     await render({ graph: { ...graph, pick: sourcePick([], src) } });
     expect(el.querySelector('.dbg-compact')).toBeNull();
-    expect(region('输入').textContent).toContain('无音频端口');
+    expect(region('输入').textContent).toContain('无已连接的音频输入');
     expect(wave('输出')).toHaveLength(2);
     await render({ canEdit: false });
     expect(region('输出')).toBeNull();
     expect(graph.publish).toHaveBeenLastCalledWith(null);
+  });
+
+  test('不列出未接线的 b 和 base，已接线但没有波形的输入仍保留提示', async () => {
+    api.debugStatus.mockResolvedValue({ ...paused, current: { kind: 'TICK_BEGIN', tick: 3, seq: 4 } });
+    await render();
+    expect([...region('输入').querySelectorAll('strong')].map((port) => port.textContent)).toEqual(['in']);
+    expect(region('输入').textContent).toContain('本拍无发布记录');
   });
 
   test('两端共用发布整块快照，不向宿主读取入口副本', async () => {

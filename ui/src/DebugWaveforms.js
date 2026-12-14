@@ -21,20 +21,21 @@ export function nodeWaveforms(node, links, events, stop) {
     name, event, source, port: inspectPorts(event, 'outputs').find((data) => data.port === port),
   });
   const audio = (ports) => ports.filter((name) => node.signatures?.[name]?.type === 'audio');
-  const inputs = audio(node.inputs).map((name) => {
+  const inputs = audio(node.inputs).flatMap((name) => {
     const incoming = links.filter((link) => link.target === node.id && link.inlet === name);
+    if (!incoming.length) return [];
     const entry = recent.find((event) => event.kind === 'ENTER' && event.node === node.id
       && event.inspection?.driver?.port === name);
     if (entry?.parent_emit_id) {
       const event = parentPublication(recent, entry);
       if (event && incoming.some((link) => link.source === event.node && link.outlet === event.port)) {
-        return row(name, event, event.port, `${event.node}:${event.port}`);
+        return [row(name, event, event.port, `${event.node}:${event.port}`)];
       }
-      return row(name);
+      return [row(name)];
     }
-    if (incoming.length !== 1) return row(name);
+    if (incoming.length !== 1) return [row(name)];
     const { source, outlet } = incoming[0];
-    return row(name, latest(source, outlet, entry?.seq), outlet, `${source}:${outlet}`);
+    return [row(name, latest(source, outlet, entry?.seq), outlet, `${source}:${outlet}`)];
   });
   return { inputs, outputs: audio(node.outputs).map((name) => row(name, latest(node.id, name), name)) };
 }
@@ -91,7 +92,7 @@ function Channels({ block, expanded }) {
 function Ports({ title, rows, reader, expanded }) {
   return <section className="dbg-card dbg-wave-ports" aria-label={title}>
     <h3>{title}</h3>
-    {!rows.length && <p className="dbg-muted">无音频端口</p>}
+    {!rows.length && <p className="dbg-muted">{title === '输入' ? '无已连接的音频输入' : '无音频端口'}</p>}
     {rows.map(({ name, source, port, event }) => <div key={name}>
       <strong>{name}</strong>{source && <small title="上游发布">{' ← ' + source}</small>}
       {port ? <BlockPayload event={event} port={port} reader={reader}>
