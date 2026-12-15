@@ -35,9 +35,9 @@ export default function InspectorWorkspace({ contextKey, selectionKey, module, n
     {edge ? <><strong>{edge.source} → {edge.target}</strong><code>{edge.id}</code></>
       : <NodeIdentity node={node} project={project} viewKey={viewKey} path={viewPath}
           onRename={onRenameNode} readOnly={workspaceProps.readOnly || !!module?.read_only} />}
-    <p>{module ? `位于组件定义「${module.name || module.id}」内。` : '位于主图。'}
-      {edge ? '以下设置属于此连线。' : module
-        ? '内部节点修改由使用此定义的实例共享。' : '以下参数属于当前工程实例。'}</p>
+    {!edge && <p>{module
+      ? `组件定义「${module.name || module.id}」内 · 修改由所有实例共享`
+      : '主图 · 参数属于当前工程实例'}</p>}
   </div> : module && <div className="inspector-context module-context">
     <span className="inspector-scope-label">当前组件定义{module.read_only ? ' · 只读' : ''}</span>
     {moduleInstance ? <NodeIdentity node={{ ...moduleInstance, data: { ...moduleInstance.data, componentName: module.name || module.id } }}
@@ -46,7 +46,6 @@ export default function InspectorWorkspace({ contextKey, selectionKey, module, n
       : <><div className="identity-purpose"><span className="identity-key">工程用途</span><strong>未从实例进入</strong></div>
           <div className="identity-component"><span className="identity-key">组件名称</span><span>{module.name || module.id}</span></div>
           <details className="identity-details"><summary>组件标识</summary><code>组件 ID：{module.id}</code></details></>}
-    <p>管理共享定义的对外端口、公开参数和内部映射。</p>
   </div>;
 
   return <ParameterWorkspace {...workspaceProps} navigation={navigation} identityPanel={identityPanel}>

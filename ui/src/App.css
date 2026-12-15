@@ -2829,6 +2829,47 @@ pre {
   font-size: 12px;
   margin-top: 4px;
 }
+.interface-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+  min-width: 0;
+}
+.interface-meta code {
+  font: 10px/1.6 Consolas, monospace;
+  color: #8a97a6;
+  overflow-wrap: anywhere;
+}
+.iface-badge {
+  flex-shrink: 0;
+  font-size: 9px;
+  line-height: 1.7;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #edf1f6;
+  color: #6b7d90;
+  border: 1px solid #dde5ee;
+  white-space: nowrap;
+}
+.interface-section-hint {
+  margin: -2px 0 8px;
+  font-size: 10px;
+  line-height: 1.6;
+  color: #909aa7;
+}
+.subport-kind {
+  flex-shrink: 0;
+  font-size: 9px;
+  line-height: 1.7;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: #edf1f6;
+  color: #6b7d90;
+  border: 1px solid #dde5ee;
+  white-space: nowrap;
+}
 .audio-port-row small {
   display: block;
   max-width: 160px;

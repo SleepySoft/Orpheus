@@ -99,7 +99,7 @@ export default function SubPortsPanel({
           <span className={`subport-dir ${p.direction}`}>{p.direction === 'input' ? '参入' : '参出'}</span>
           <span className="subport-id">{p.id}</span>
           <span className="subport-maps">→ {p.maps_to}</span>
-          <small>{isInitializationParameter(p) ? '初始化配置' : p.direction === 'output' ? '观测 / 控制输出' : '运行期参数'}</small>
+          <span className="subport-kind">{isInitializationParameter(p) ? '初始化配置' : p.direction === 'output' ? '观测 / 控制输出' : '运行期参数'}</span>
           </button>
           <button type="button" className="subport-del" title="删除公开参数"
             onClick={(event) => onRemoveParameter(p.id, event.currentTarget.ownerDocument.defaultView)}>×</button>

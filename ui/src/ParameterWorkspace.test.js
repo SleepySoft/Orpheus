@@ -123,7 +123,7 @@ test('失权后设置草稿仍保留，但不能修改或提交', () => {
   expect(props.onSave).not.toHaveBeenCalled();
 });
 
-test('参数、Buffer 与端口按分组折叠，观测更新不重新展开', () => {
+test('参数、Buffer 与端口按分组折叠，观测更新不重新展开也不关上手动的展开', () => {
   const node = { id: 'test', data: {
     component: 'test.component', parameters: [{ id: 'gain', type: 'float', default: 1 }],
     bulkSlots: [{ id: 'samples', count: 16 }], ports: [{ id: 'out', direction: 'output' }],
@@ -131,10 +131,12 @@ test('参数、Buffer 与端口按分组折叠，观测更新不重新展开', (
   act(() => root.render(<ParamPanel node={node} viewKey="main" />));
   const sections = container.querySelectorAll('.interface-section');
   expect(sections).toHaveLength(3);
-  act(() => { sections[0].open = false; });
+  expect(sections[0].open).toBe(true);
+  expect(sections[1].open).toBe(false);
+  expect(sections[2].open).toBe(false);
+  act(() => { sections[0].open = false; sections[2].open = true; });
   act(() => root.render(<ParamPanel node={{ ...node, data: { ...node.data, probe: { level: 2 } } }}
     viewKey="main" />));
   expect(sections[0].open).toBe(false);
-  expect(sections[1].open).toBe(true);
   expect(sections[2].open).toBe(true);
 });

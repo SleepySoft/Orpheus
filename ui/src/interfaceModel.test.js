@@ -107,14 +107,14 @@ test('完整声明参数包含 readback/未知旧权限，读权限只读而非�
   for (const id of ['samples', 'legacy']) {
     expect(container.querySelector(`[data-interface="parameter:${id}"] .param-field input`).disabled).toBe(false);
   }
-  expect(container.querySelector('[data-interface="parameter:legacy"]').textContent).toContain('权限未显式声明');
+  expect(container.querySelector('[data-interface="parameter:legacy"] code').getAttribute('title')).toContain('权限未显式声明');
   expect(container.querySelectorAll('[data-interface^="bulk:"]')).toHaveLength(1);
   expect(container.querySelectorAll('[data-interface^="port:"]')).toHaveLength(3);
   expect(container.textContent).toContain('f32 · 2ch · 8帧');
   expect(container.textContent).toContain('s16 · 6ch · 16帧');
   expect(container.textContent).toContain('f32 · 1ch · 32帧');
   expect(container.textContent).toContain('引用来源：host:other');
-  expect(container.querySelector('[data-interface="parameter:ready"]').textContent).toContain('由完整 PCM 提交原子更新');
+  expect(container.querySelector('[data-interface="parameter:ready"] small').getAttribute('title')).toContain('由完整 PCM 提交原子更新');
 });
 
 test('默认不画接口；同名配置、数据、Buffer 分开显露，不提升配置连接权限', () => {
@@ -200,7 +200,7 @@ test('初始化配置独立审查，显露后不出现运行期方块或橙色�
   expect(groups).toContain('初始化配置（2）');
   expect(groups).toContain('运行期参数（1）');
   expect(groups).toContain('观测 / 交付状态（1）');
-  expect(container.querySelector('[data-interface="parameter:select"]').textContent).toContain('启动前注入');
+  expect(container.querySelector('.interface-section-hint').textContent).toContain('启动前注入');
 });
 
 test('显露 Buffer 独立于参数显示，不因多参数重复绘制', () => {
@@ -399,7 +399,7 @@ test('实际 ready=true 仅作为观测显示，旧设计值保存时归一为�
   const checkbox = container.querySelector('[data-interface="parameter:ready"] .param-field input');
   expect(checkbox.checked).toBe(true);
   expect(checkbox.disabled).toBe(true);
-  expect(container.querySelector('[data-interface="parameter:ready"]').textContent).toContain('宿主交付状态：true');
+  expect(container.querySelector('[data-interface="parameter:ready"]').textContent).toContain('宿主交付：true');
   act(() => checkbox.click());
   expect(onParamChange).not.toHaveBeenCalled();
   expect(canEditParameter(parameters[1])).toBe(true);

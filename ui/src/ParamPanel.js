@@ -9,6 +9,26 @@ import { isHostDeliveryStatus } from './graphUtils';
 const UNIVERSAL_IDS = new Set(['channels', 'sample_rate']);
 const isUniversalParam = (p) => p.affects_signature || UNIVERSAL_IDS.has(p.id);
 
+/** 参数的完整声明信息默认收进悬停提示，常驻区只留 id 与非默认特性的徽章。 */
+const parameterMeta = (schema) => [
+  schema.id,
+  schema.type,
+  accessText(schema),
+  schema.update_policy && `更新 ${schema.update_policy}`,
+  `shape ${JSON.stringify(schema.shape || [])}`,
+].filter(Boolean).join(' · ');
+
+const parameterBadges = (schema, node) => {
+  const hostDelivery = isHostDeliveryStatus(schema, node.data);
+  return [
+    !canEditDesignParameter(schema, node.data) ? (hostDelivery ? '宿主' : '只读') : null,
+    schema.readback ? '回读' : null,
+    schema.bindable ? '可绑定' : null,
+    schema.control_source ? '控制源' : null,
+    isInitializationParameter(schema) ? '重启生效' : null,
+  ].filter(Boolean);
+};
+
 /** Right-hand panel: edit the selected node's parameters per its manifest schema. */
 export default function ParamPanel({
   node,
@@ -25,6 +45,7 @@ export default function ParamPanel({
   flowMode,
   ctx,
   onInterfaceChange,
+  heading = true,
 }) {
   if (!node) {
     return (
@@ -46,8 +67,11 @@ export default function ParamPanel({
   const runtime = ordered.filter((p) => !isInitializationParameter(p) && canEditDesignParameter(p, node.data));
   const observations = ordered.filter((p) => !isInitializationParameter(p) && !canEditDesignParameter(p, node.data));
   const interfaces = node.data.interfaces || {};
+  const portIssues = node.data.portResolution?.status === 'error'
+    || node.data.portResolution?.status === 'blocked'
+    || (node.data.portResolution?.diagnostics || []).length > 0;
   const exposure = (field, id, locked = false) => (
-    <label className="interface-exposure">
+    <label className="interface-exposure" title="显露不改变访问或控制权限">
       <input type="checkbox" aria-label={`显露 ${field}:${id}`}
         checked={(interfaces[field] || []).includes(id)} disabled={locked}
         onChange={(event) => onInterfaceChange?.(field, id, event.target.checked)} />
@@ -55,39 +79,35 @@ export default function ParamPanel({
     </label>
   );
 
-  const renderField = (schema) => (
-    <div key={schema.id} className="declared-interface" data-interface={`parameter:${schema.id}`}>
-      <ParamField schema={schema}
-        value={isHostDeliveryStatus(schema, node.data) ? node.data.probe?.[schema.id]
-          : canEditParameter(schema) ? params?.[schema.id] ?? schema.default
-          : node.data.probe?.[schema.id] ?? params?.[schema.id] ?? schema.default}
-        disabled={!canEditDesignParameter(schema, node.data)}
-        disabledLabel={isHostDeliveryStatus(schema, node.data) ? '宿主交付' : '只读'}
-        onChange={onParamChange} ctx={ctx} />
-      <small>{schema.id} · {schema.type} · {accessText(schema)}
-        {' · '}更新：{schema.update_policy || '未声明'}
-        {' · '}shape：{JSON.stringify(schema.shape || [])}
-        {schema.bindable ? ' · 可绑定目标' : ''}
-        {schema.control_source ? ' · 控制源' : ''}
-        {schema.readback ? ' · 支持回读' : ''}
-      </small>
-      {isInitializationParameter(schema) && <small>
-        初始化配置：启动前注入；运行后修改需重新准备，不作为运行期控制端口。
-      </small>}
-      {node.data.exportedControlParameters?.[schema.id] && <small>
-        外层公开：{node.data.exportedControlParameters[schema.id].id}；隐藏图上显示不删除公开映射。
-      </small>}
-      {isHostDeliveryStatus(schema, node.data) && <small>
-        宿主交付状态：{node.data.probe?.[schema.id] === undefined ? '未观测' : String(node.data.probe[schema.id])}；
-        设计初始化为 false，由完整 PCM 提交原子更新，此面板不直接写入。
-      </small>}
-      {exposure('exposedParameters', schema.id, interfaces.lockedParameters?.includes(schema.id))}
-    </div>
-  );
+  const renderField = (schema) => {
+    const hostDelivery = isHostDeliveryStatus(schema, node.data);
+    return (
+      <div key={schema.id} className="declared-interface" data-interface={`parameter:${schema.id}`}>
+        <ParamField schema={schema}
+          value={hostDelivery ? node.data.probe?.[schema.id]
+            : canEditParameter(schema) ? params?.[schema.id] ?? schema.default
+            : node.data.probe?.[schema.id] ?? params?.[schema.id] ?? schema.default}
+          disabled={!canEditDesignParameter(schema, node.data)}
+          disabledLabel={hostDelivery ? '宿主交付' : '只读'}
+          onChange={onParamChange} ctx={ctx} />
+        <div className="interface-meta">
+          <code title={parameterMeta(schema)}>{schema.id}</code>
+          {parameterBadges(schema, node).map((badge) => <span key={badge} className="iface-badge">{badge}</span>)}
+        </div>
+        {node.data.exportedControlParameters?.[schema.id] && <small>
+          外层公开：{node.data.exportedControlParameters[schema.id].id}；隐藏图上显示不删除公开映射。
+        </small>}
+        {hostDelivery && <small title="由完整 PCM 提交原子更新，此面板不直接写入">
+          宿主交付：{node.data.probe?.[schema.id] === undefined ? '未观测' : String(node.data.probe[schema.id])}
+        </small>}
+        {exposure('exposedParameters', schema.id, interfaces.lockedParameters?.includes(schema.id))}
+      </div>
+    );
+  };
 
   return (
     <div className="sidebar">
-      <h3>组件属性</h3>
+      {heading && <h3>组件属性</h3>}
       {!node.data.bridgeConfig && flowMode !== 'task_sequence' && (
         <div className="param-field">
           <label>所属 Task</label>
@@ -99,13 +119,13 @@ export default function ParamPanel({
       {flowMode === 'task_sequence' && !node.data.bridgeConfig && (
         <p className="muted drive-panel-hint">
           {node.data.clockSource
-            ? '驱动源：宿主推进入口；紫色分支可单独分频，不传输PCM。'
-            : '驱动箭头指向节点顶部；数据从独立绑定的输入端口读取。'}
-          {' '}点击紫色箭头标签可设置周期和相位。
+            ? '驱动源：宿主推进入口；紫色分支可单独分频，不传输 PCM。'
+            : '驱动箭头指向节点顶部；点紫色箭头标签设置周期和相位。'}
         </p>
       )}
       {initialization.length > 0 && (
-        <InterfaceSection title="初始化配置" count={initialization.length}>
+        <InterfaceSection title="初始化配置" count={initialization.length}
+          hint="启动前注入；运行后修改需重新准备，不作为运行期控制端口。">
           {initialization.map(renderField)}
         </InterfaceSection>
       )}
@@ -115,18 +135,23 @@ export default function ParamPanel({
       {observations.length > 0 && <InterfaceSection title="观测 / 交付状态" count={observations.length}>
         {observations.map(renderField)}
       </InterfaceSection>}
-      <InterfaceSection title="声明的 Buffer 资源" count={(node.data.bulkSlots || []).length}>
+      <InterfaceSection title="Buffer 资源" count={(node.data.bulkSlots || []).length} open={false}>
       {(node.data.bulkSlots || []).map((slot) => (
         <div key={slot.id} className="declared-interface" data-interface={`bulk:${slot.id}`}>
           <strong>{slot.name || slot.id}</strong>
-          <small>{slot.id} · {slot.type || slot.element_type || '类型未声明'} · {accessText(slot)}
-            {' · '}shape：{JSON.stringify(slot.shape || [])}
-            {' · '}容量：{String(slot.count ?? slot.capacity ?? '未声明')}</small>
+          <small>{[
+            slot.id,
+            slot.type || slot.element_type || '类型未声明',
+            accessText(slot),
+            (slot.shape || []).length ? `shape ${JSON.stringify(slot.shape)}` : null,
+            (slot.count ?? slot.capacity) != null ? `容量 ${String(slot.count ?? slot.capacity)}` : null,
+          ].filter(Boolean).join(' · ')}</small>
           {exposure('exposedBulkSlots', slot.id)}
         </div>
       ))}
       </InterfaceSection>
-      <InterfaceSection title="数据端口签名（逐端口）" count={(node.data.ports || []).length}>
+      <InterfaceSection title="数据端口" count={(node.data.ports || []).length}
+        open={portIssues} titleText="仅展示 manifest 声明的接口，不枚举 C 私有状态">
       {node.data.portResolution?.status === 'error'
         && <p role="status">数据端口解析失败：{node.data.portResolution.message}</p>}
       {node.data.portResolution?.status === 'blocked'
@@ -148,7 +173,6 @@ export default function ParamPanel({
         </div>
       ))}
       </InterfaceSection>
-      <p className="muted">仅展示 manifest 声明的接口，不枚举 C 私有状态。显露不改变访问或控制权限。</p>
       {onRead && <div className="node-reading-actions">
         <button type="button" onClick={(event) => onRead(viewKey, node.id, 'notes', null, event.currentTarget.ownerDocument)}>阅读节点笔记</button>
         <button type="button" onClick={(event) => onRead(viewKey, node.id, 'todos', null, event.currentTarget.ownerDocument)}>阅读节点 TODO</button>
@@ -176,10 +200,13 @@ export default function ParamPanel({
   );
 }
 
-function InterfaceSection({ title, count, children }) {
+function InterfaceSection({ title, count, children, open = true, hint, titleText }) {
+  // open 只有明确为 true 才交给 React 管理；false 表示默认收起但把开关状态留给 DOM，
+  // 避免探针刷新等重渲染把用户手动展开的分组又关上。
   return (
-    <details className="interface-section" open>
+    <details className="interface-section" open={open === true ? true : undefined} title={titleText}>
       <summary>{title}（{count}）</summary>
+      {hint && <p className="interface-section-hint">{hint}</p>}
       <div className="interface-section-grid">{children}</div>
     </details>
   );

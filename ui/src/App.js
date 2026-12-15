@@ -2704,6 +2704,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             {!inspectedEdge && <ParamPanel
               node={selectedNode}
               viewKey={activeView}
+              heading={!activeSub}
               onParamChange={onParamChange}
               onTodosChange={onTodosChange}
               todosReadOnly={!!activeSub?.read_only}
