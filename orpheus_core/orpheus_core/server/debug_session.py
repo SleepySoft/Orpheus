@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException, Request, Response
+from orpheus_core.bridge.identity import build_identity
 
 from orpheus_core.compiler import CompileError, ExecutionPlan, GraphCompiler
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project, project_to_dict
@@ -36,6 +37,12 @@ _HOST_AUDIO = "orpheus.builtin.host_audio"
 _FIFO = "orpheus.builtin.audio_reblock_fifo"
 _SIGNAL_SOURCE = "orpheus.builtin.signal_gen"
 _PARAMETER_FIXTURE = "orpheus.builtin.parameter_fixture"
+_DEBUG_SLOT_DEFAULTS = {
+    "orpheus.builtin.gain": {"gain_db_slot": ("float", "gain_db", 0.0)},
+    "orpheus.builtin.linear_gain": {"gain_slot": ("float", "gain", 1.0)},
+    "orpheus.builtin.mute": {"mute_slot": ("bool", "mute", 0.0)},
+    "orpheus.builtin.slot_gain": {"gain": ("float", "", 1.0), "invert": ("bool", "", False)},
+}
 _DEVICE_COMPONENTS = {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
 _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS
                       | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
@@ -320,6 +327,23 @@ def _compile(root: Path, project: Project, registry, seconds: int,
         if all(path) and "\0" not in node and len(node.encode("utf-8")) < 256
         and node in plan.node_configs and plan.node_configs[node]["component"] == flat.graph.nodes[node].component
     }
+    if plan.flow_mode == "task_sequence":
+        configured = {(slot["node"], slot["port"]) for slot in plan.graph_parameter_slots}
+        connected = {edge["to"] for edge in plan.connections}
+        for node, cfg in plan.node_configs.items():
+            params = cfg["params"]
+            if cfg["component"] == "orpheus.builtin.gain" and params.get("gain_mode", 0) != 0:
+                continue
+            for port, (kind, setting, default) in _DEBUG_SLOT_DEFAULTS.get(cfg["component"], {}).items():
+                if port not in cfg["input_ports"] or (node, port) in configured or f"{node}:{port}" in connected:
+                    continue
+                initial = params.get(setting, default)
+                plan.graph_parameter_slots.append({
+                    "node": node, "port": port, "kind": kind, "dormant": True,
+                    "value": initial > 0.5 if kind == "bool" else initial,
+                })
+        if any(slot.get("dormant") for slot in plan.graph_parameter_slots):
+            plan.bridge_identity = build_identity(plan)
     return plan, layout, paths
 
 
@@ -573,7 +597,14 @@ def _config_snapshot(cfg: dict, registry) -> dict:
         labels["head"] = {"label": "FIFO 读游标", "unit": "帧"}
         labels["level"] = {"label": "FIFO 水位", "unit": "帧"}
         labels.setdefault("capacity_frames", {})["unit"] = "帧"
-    return {"config": config, "config_truncated": bool(omitted), "state_info": labels}
+    unavailable = [
+        {"name": p["id"], "label": p.get("name", p["id"])}
+        for p in info.manifest.get("parameters", []) if p["id"] in omitted
+        and p.get("kind", "setting") == "setting" and not p.get("private")
+        and p.get("access") != "write" and len(p["id"]) <= 95
+    ][:32] if info else []
+    return {"config": config, "config_truncated": bool(omitted),
+            "config_unavailable": unavailable, "state_info": labels}
 
 
 class _Session:
@@ -587,11 +618,21 @@ class _Session:
             sender, receiver = PortRef.parse(connection["from"]), PortRef.parse(connection["to"])
             audio_links.append({"source": sender.node_id, "outlet": sender.port_id,
                                 "target": receiver.node_id, "inlet": receiver.port_id})
+        planned_slots = {(slot["node"], slot["port"]) for slot in plan.graph_parameter_slots}
+        parameter_links = []
+        for connection in plan.connections:
+            receiver = PortRef.parse(connection["to"])
+            component = plan.node_configs[receiver.node_id]["component"]
+            if (receiver.port_id in _DEBUG_SLOT_DEFAULTS.get(component, {})
+                    and (receiver.node_id, receiver.port_id) not in planned_slots):
+                parameter_links.append({"node": receiver.node_id, "port": receiver.port_id,
+                                        "source": connection["from"], "untracked": True})
         self.identity = {
             "ok": True, "session_id": secrets.token_hex(16),
             "source": source, **({"capture_seconds": seconds} if source != "graph" else {}),
             **({"component_node": component_node} if component_node is not None else {}),
             "audio_links": audio_links,
+            "parameter_links": parameter_links,
             "capabilities": {"stepping": True, "history": source != "graph", "device": source == "device",
                              "replay": bool(layout), "return_live": source in ("device", "synthetic")},
             "nodes": [{"id": n, "component": c["component"], "inputs": c["input_ports"],

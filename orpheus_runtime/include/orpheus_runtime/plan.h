@@ -69,6 +69,7 @@ struct ConnectionConfig {
 struct GraphParameterConfig {
     std::string node, port, kind, source_node, source_port;
     double value = 0;
+    bool dormant = false;
 };
 
 struct ModuleConfig {

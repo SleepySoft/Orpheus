@@ -111,8 +111,8 @@ describe('波形工作台', () => {
 
   test('默认两路、展开全部；输入输出各用自己的交错样本，选点不锁单步', async () => {
     await render();
-    const [tab] = el.querySelectorAll('[role="tab"]');
-    expect(el.querySelectorAll('[role="tab"]')).toHaveLength(1);
+    const [tab, parameters] = el.querySelectorAll('[role="tab"]');
+    expect(parameters.textContent).toBe('参数');
     expect(tab.textContent).toBe('波形');
     expect(tab.getAttribute('aria-selected')).toBe('true');
     const panel = document.getElementById(tab.getAttribute('aria-controls'));
@@ -132,7 +132,7 @@ describe('波形工作台', () => {
     expect(wave('输入')).toHaveLength(4);
     expect(wave('输出')).toHaveLength(4);
     expect(firstY(wave('输入')[3])).toBeCloseTo(22.75, 3);
-    expect(el.querySelectorAll('[role="tabpanel"] section')).toHaveLength(2);
+    expect(el.querySelectorAll('[role="tabpanel"]:not([hidden]) section')).toHaveLength(2);
     expect(api.debugCommand).not.toHaveBeenCalled();
     expect(button('下一处音频结果').disabled).toBe(false);
     await click('下一处音频结果');
@@ -356,6 +356,8 @@ describe('波形工作台', () => {
     api.debugStatus.mockResolvedValue({ ...atSource, graph_parameters: [slot] });
     api.debugCommand.mockResolvedValue({ ...atSource, graph_parameters: [{ ...slot, value: true, version: 2 }] });
     await render();
+    expect(el.querySelector('[aria-selected="true"]').textContent).toBe('波形');
+    await click('参数');
     const editor = region('调试图参数槽');
     expect(stop()).toContain('src');
     expect(editor.textContent).toContain('节点：gain');
@@ -374,25 +376,33 @@ describe('波形工作台', () => {
       { node: 'gain', port: 'gain', kind: 'float', source: 'upstream:value', version: 0 },
     ] });
     await render();
+    await click('参数');
     const editor = region('调试图参数槽');
     expect(editor.textContent).toContain('upstream:value');
     expect(editor.textContent).toContain('上游尚未发布');
     expect(editor.querySelector('input, button')).toBeNull();
   });
 
-  test('暂停时未配置图参数槽，显示工程初值的设置路径', async () => {
+  test('参数标签展示工程配置，但不冒充运行读回值', async () => {
+    api.debugStatus.mockResolvedValue({ ...paused, nodes: [src, {
+      ...gain, config: [{ name: 'channels', label: '通道数', value: 2 }],
+    }] });
     await render();
+    await click('参数');
     const editor = region('调试图参数槽');
-    expect(editor.textContent).toContain('「图参数槽初值」添加本地值或开关');
+    expect(editor.textContent).toContain('此节点没有可查看的图参数槽');
     expect(editor.querySelector('input, button')).toBeNull();
+    expect(region('工程配置').textContent).toContain('通道数：2');
+    expect(region('工程配置').textContent).toContain('只读');
   });
 
   test('可独立选择要改值的节点，不切换波形停点', async () => {
     api.debugStatus.mockResolvedValue({ ...paused, graph_parameters: [
       { node: 'gain', port: 'gain_db_slot', kind: 'float', value: -6, version: 1 },
-      { node: 'src', port: 'value', kind: 'bool', value: false, version: 1 },
+      { node: 'src', port: 'value', kind: 'bool', initial: false, version: 0 },
     ] });
     await render();
+    await click('参数');
     const editor = region('调试图参数槽');
     const select = editor.querySelector('select');
     await act(async () => {
@@ -400,6 +410,7 @@ describe('波形工作台', () => {
       select.dispatchEvent(new Event('change', { bubbles: true }));
     });
     expect(stop()).toContain('gain');
+    expect(editor.textContent).toContain('未覆盖 · 参考初值');
     await act(async () => editor.querySelector('input[type="checkbox"]').click());
     await click('应用');
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({

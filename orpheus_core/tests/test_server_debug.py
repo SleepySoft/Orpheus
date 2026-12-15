@@ -737,6 +737,7 @@ def test_config_projection_excludes_private_values_and_limits_preview():
     cfg["params"]["pair"][0] = 25
     assert view == {
         "config": [{"name": "pair", "label": "设置", "value": [3.0, -1.5]}],
+        "config_unavailable": [{"name": key, "label": key} for key in ("wide", "path", "bad")],
         "config_truncated": True, "state_info": {"level": {"label": "电平", "unit": "dB"}},
     }
 

@@ -256,6 +256,8 @@ private:
     struct GraphParameter {
         std::string kind;
         bool linked = false;
+        bool dormant = false;
+        size_t input_index = 0;
         GraphParameterValue value;
         OrpheusBuffer buffer{};
         float float_sample = 0;

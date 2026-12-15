@@ -92,8 +92,12 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const [breakPhases, setBreakPhases] = useState(['PUBLISH']);
   const [breakPort, setBreakPort] = useState({ node: '', port: '' });
   const [parameterNode, setParameterNode] = useState('');
-  const waveformTab = useId();
-  const waveformPanel = `${waveformTab}-panel`;
+  const [tab, setTab] = useState('waveform');
+  const tabsId = useId();
+  const fixtureEdit = graph?.fixtureEdit;
+  useEffect(() => {
+    if (fixtureEdit) setTab('parameters');
+  }, [fixtureEdit]);
   const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
   const device = s.source === 'device';
   const replay = s.source === 'host_replay';
@@ -105,7 +109,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
   const { linked, focus, stop, pick, phase, fixtureFields } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;
-  const reader = useSnapshotReader(project, s, !compact && !stale && !unlinked);
+  const reader = useSnapshotReader(project, s, tab === 'waveform' && !compact && !stale && !unlinked);
   const node = s.nodes?.find((item) => item.id === focus?.id);
   const configurable = s.capabilities?.stop_phases === true;
   const breakpointNode = s.nodes?.find((item) => item.id === s.breakpoint?.node);
@@ -132,10 +136,12 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     const entry = s.nodes?.find((item) => item.id === field.node)?.config?.find(({ name }) => name === field.param);
     return entry ? [{ ...field, value: s.fixture_values?.[field.node]?.[field.param] ?? entry.value }] : [];
   });
-  const slots = s.graph_parameters || [];
-  const slotNodes = [...new Set(slots.map((item) => item.node))];
-  const slotNode = slotNodes.includes(parameterNode) ? parameterNode
-    : slotNodes.includes(node?.id) ? node.id : slotNodes[0];
+  const slots = [...(s.graph_parameters || []), ...(s.parameter_links || [])];
+  const parameterNodes = s.nodes?.filter((item) =>
+    item.config?.length || item.config_unavailable?.length || slots.some((slot) => slot.node === item.id)) || [];
+  const selected = parameterNodes.find((item) => item.id === parameterNode)
+    || parameterNodes.find((item) => item.id === node?.id) || parameterNodes[0];
+  const slotNode = selected?.id;
   const graphSlots = slots.filter((item) => item.node === slotNode);
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
@@ -160,7 +166,23 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
         onClick={() => applyBreakpoint(breakpointNode.id)}>应用到断点 · {breakpointNode.id}</button>
         : <p className="dbg-muted">点画布上的断点圆，将设置应用到该节点。</p>}
     </details>}
-    {availableFields.length > 0 && <section className="dbg-card" aria-label="参数测试夹具">
+    <div className="dbg-tabs" role="tablist" aria-label="调试观测">
+      {[['waveform', '波形'], ['parameters', '参数']].map(([id, label]) => (
+        <button key={id} type="button" role="tab" id={`${tabsId}-${id}`} aria-selected={tab === id}
+          aria-controls={`${tabsId}-${id}-panel`} tabIndex={tab === id ? 0 : -1}
+          onClick={() => setTab(id)} onKeyDown={(event) => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const target = event.key === 'Home' ? 'waveform' : event.key === 'End' ? 'parameters'
+              : id === 'waveform' ? 'parameters' : 'waveform';
+            setTab(target);
+            document.getElementById(`${tabsId}-${target}`)?.focus();
+          }}>{label}</button>
+      ))}
+    </div>
+    <div role="tabpanel" id={`${tabsId}-parameters-panel`} aria-labelledby={`${tabsId}-parameters`}
+      tabIndex={0} hidden={tab !== 'parameters'}>
+      {!unlinked && availableFields.length > 0 && <section className="dbg-card" aria-label="参数测试夹具">
       <div className="dbg-flex"><strong>参数测试夹具</strong><button onClick={onCloseFixture}>关闭</button></div>
       <p className="dbg-muted">{paused && !ended ? '只写夹具，目标下次取值时读取。' : '暂停后才能写入夹具。'}</p>
       {availableFields.map(({ id, node, param, label, value }) => <ScalarValueEditor key={`${node}:${s.run_id}:${id}`}
@@ -170,32 +192,44 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     </section>}
     {!unlinked && <section className="dbg-card" aria-label="调试图参数槽">
       <strong>调试图参数槽</strong>
-      {slotNodes.length > 1 && <div><label>参数节点{' '}
-        <select value={slotNodes.includes(parameterNode) ? parameterNode : ''} onChange={(event) => setParameterNode(event.target.value)}>
+      {parameterNodes.length > 1 && <div><label>参数节点{' '}
+        <select value={parameterNodes.some((item) => item.id === parameterNode) ? parameterNode : ''}
+          onChange={(event) => setParameterNode(event.target.value)}>
           <option value="">自动 · {slotNode}</option>
-          {slotNodes.map((id) => <option key={id} value={id}>{id}</option>)}
+          {parameterNodes.map(({ id }) => <option key={id} value={id}>{id}</option>)}
         </select>
       </label></div>}
-      {graphSlots.length > 0 && slotNodes.length === 1 && <p>节点：{slotNode}</p>}
+      {selected && parameterNodes.length === 1 && <p>节点：{slotNode}</p>}
       {graphSlots.length === 0 && <p className="dbg-muted">{paused
-        ? '本次会话没有已配置的图参数槽。退出调试，在主图选中支持图参数槽的节点，在属性栏「图参数槽初值」添加本地值或开关，保存后重新调试。'
-        : ended || stopped ? '会话已结束，不能再改值。' : '启动并暂停后，可在这里查看和修改已配置的本地图参数槽。'}</p>}
-      {graphSlots.map(({ port, kind, source, value, version, bound_value: bound, bound_version: boundVersion }) =>
+        ? '此节点没有可查看的图参数槽。下方的工程配置只读。'
+        : ended || stopped ? '会话已结束，不能再改值。' : '启动并暂停后，可在这里查看图参数槽并修改未接线的本地槽。'}</p>}
+      {graphSlots.map(({ port, kind, source, value, initial, version, untracked, bound_value: bound, bound_version: boundVersion }) =>
         source ? <div key={port}>
           <strong>{port} ← {source}</strong>
-          <p>{version ? `已提交 v${version}：${String(value)}` : '上游尚未发布'}</p>
-          <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>
+          {untracked ? <p>上游接线 · 此连接未记录槽快照</p> : <>
+            <p>{version ? `已提交 v${version}：${String(value)}` : '上游尚未发布'}</p>
+            <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>
+          </>}
         </div> : <ScalarValueEditor key={`${s.run_id}:${slotNode}:${port}:${version}`} param={port} label={port}
-          initial={value} kind={kind} valueLabel={`已提交 v${version}`} disabled={disabled || !paused || !!ended}
+          initial={version ? value : initial} kind={kind}
+          valueLabel={version ? `已提交 v${version}` : '未覆盖 · 参考初值'} disabled={disabled || !paused || !!ended}
           apply={(param, next) => send('set_graph_parameter', { node: slotNode, port: param, value: next })}>
           <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>
         </ScalarValueEditor>)}
       {graphSlots.length > 0 && <p className="dbg-muted">仅修改本次会话，不写回工程、不推进执行；已绑定的调用不会重取。</p>}
     </section>}
-    <div className="dbg-tabs" role="tablist" aria-label="调试观测">
-      <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>
+    {!unlinked && selected && <section className="dbg-card" aria-label="工程配置">
+      <strong>工程配置（只读）</strong>
+      <p className="dbg-muted">显示编译时的配置，不代表组件运行时读回值。</p>
+      {(selected.config || []).map(({ name, label, value, unit }) =>
+        <div key={name}>{label || name}：{Array.isArray(value) ? value.join('、') : String(value)} {unit}</div>)}
+      {(selected.config_unavailable || []).map(({ name, label }) => <div key={name}>{label}：未提供配置值</div>)}
+      {selected.config_truncated && <p className="dbg-muted">部分配置值未公开或超出展示范围。</p>}
+    </section>}
+    {unlinked && <p role="alert">无法核对原图，请刷新或重新打开调试。</p>}
     </div>
-    <div role="tabpanel" id={waveformPanel} aria-labelledby={waveformTab} tabIndex={0}>
+    <div role="tabpanel" id={`${tabsId}-waveform-panel`} aria-labelledby={`${tabsId}-waveform`}
+      tabIndex={0} hidden={tab !== 'waveform'}>
       {!unlinked && <div role="group" aria-label="波形显示方式" className="dbg-flex dbg-wave-mode">
         <button type="button" aria-pressed={!dbfs} onClick={() => setDbfs(false)}>线性波形</button>
         <button type="button" aria-pressed={dbfs} onClick={() => setDbfs(true)}>dBFS 电平</button>

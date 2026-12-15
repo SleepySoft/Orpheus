@@ -497,6 +497,9 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         auto& slot = inserted.first->second;
         slot.kind = setup.kind;
         slot.linked = linked;
+        slot.dormant = setup.dormant;
+        slot.input_index = input->second;
+        if (slot.dormant && linked) return ORPHEUS_ERR_INVALID_ARG;
         if (linked) {
             const auto publisher = plan_.node_configs.find(setup.source_node);
             if (publisher == plan_.node_configs.end()) return ORPHEUS_ERR_INVALID_ARG;
@@ -513,7 +516,8 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         slot.buffer.channels = slot.buffer.frame_capacity = slot.buffer.frame_count = 1;
         slot.buffer.interleaved = true;
         slot.buffer.data = setup.kind == "float" ? static_cast<void*>(&slot.float_sample) : &slot.int_sample;
-        inst.inputs[input->second] = &slot.buffer;
+        if (slot.dormant) slot.value.version = 0;
+        else inst.inputs[input->second] = &slot.buffer;
     }
 
     // 为悬空输出端口分配丢弃缓冲区，使组件 process 永远看不到 NULL 输出。
@@ -1786,13 +1790,21 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
     const auto parameters = runtime.graph_parameters_.find(node_id);
     if (parameters != runtime.graph_parameters_.end()) {
         for (const auto& pair : parameters->second)
-            if (!pair.second.value.version) return ORPHEUS_ERR_PROCESSING;
+            if (pair.second.linked && !pair.second.value.version) return ORPHEUS_ERR_PROCESSING;
         for (auto& pair : parameters->second) {
             auto& slot = pair.second;
+            if (!slot.value.version) continue;
             slot.value.bound = slot.value.committed;
             slot.value.bound_version = slot.value.version;
             if (slot.kind == "float") slot.float_sample = static_cast<float>(slot.value.bound);
             else slot.int_sample = static_cast<int32_t>(slot.value.bound);
+            if (slot.dormant) {
+                if (ctx.inputs != binding.delivery_inputs.data()) {
+                    std::copy(inst.inputs.begin(), inst.inputs.end(), binding.delivery_inputs.begin());
+                    ctx.inputs = binding.delivery_inputs.data();
+                }
+                binding.delivery_inputs[slot.input_index] = &slot.buffer;
+            }
         }
     }
     node->fault_frame=ctx.frame_index; node->fault_epoch=ctx.epoch;

@@ -120,6 +120,12 @@ def test_basic_components_read_graph_slots_without_an_injection_node(tmp_path, m
         previous = stop("", "TICK_BEGIN")
         measured = []
         for node in ("sine", "gain", "linear"):
+            if node == "linear" and not with_slots:
+                send("next_audio", previous, phases=["ENTER"])
+                entered = stop(node, "ENTER")
+                slot = next(slot for slot in entered["graph_parameters"] if slot["node"] == node)
+                assert slot["initial"] == 0.75 and not slot["version"] and "bound_value" not in slot
+                previous = send("set_graph_parameter", entered, node=node, port="gain_slot", value=0.5)
             send("next_audio", previous, phases=["PUBLISH"])
             previous = stop(node, "PUBLISH")
             measured.append(previous["current"]["samples"][16])
@@ -135,6 +141,12 @@ def test_basic_components_read_graph_slots_without_an_injection_node(tmp_path, m
         send("next_audio", previous, phases=["PUBLISH"])
         silent = stop("mute", "PUBLISH")
         assert silent["current"]["samples"] == [0] * 32
+        if not with_slots:
+            send("breakpoint", node="linear", phases=["PUBLISH"])
+            send("continue", silent)
+            output = _until(client, url + "/status", lambda s: s["paused"]
+                            and s["current"]["node"] == "linear" and s["current"]["tick"] == 1)
+            assert output["current"]["samples"][16] == pytest.approx(-0.0625)
         _body(client.post(url + "/close", json={"session_id": ready["session_id"]}))
 
 

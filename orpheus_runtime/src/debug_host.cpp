@@ -547,6 +547,7 @@ public:
                 auto item = json{{"node", slot.node}, {"port", slot.port}, {"kind", slot.kind},
                                  {"version", state->version}};
                 if (state->version) item["value"] = typed(state->committed);
+                else if (slot.dormant) item["initial"] = typed(slot.value);
                 if (!slot.source_node.empty()) item["source"] = slot.source_node + ":" + slot.source_port;
                 if (state->bound_version) {
                     item["bound_value"] = typed(state->bound);
