@@ -381,6 +381,21 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
     if op == "status":
         args.update(since=_integer(body.get("since", 0), "since"),
                     limit=_integer(body.get("limit", 64), "limit", 1, 128))
+    elif op in ("record_add", "record_finish", "record_clear", "record_read"):
+        args["run_id"] = _integer(body.get("run_id"), "run_id", 1)
+        if op == "record_add":
+            node, port = body.get("node"), body.get("port")
+            cfg = plan.node_configs.get(node) if isinstance(node, str) else None
+            sig = cfg["port_signatures"].get(port, {}) if cfg and isinstance(port, str) else {}
+            if (not cfg or port not in cfg.get("output_drive_ports", {}) or sig.get("type") != "audio"
+                    or sig.get("sample_format") != "f32"
+                    or not 1 <= sig["channels"] * sig["frames"] <= _MAX_SNAPSHOT_SAMPLES):
+                raise HTTPException(400, "请选择支持录制的交错 f32 音频发布端口")
+            args.update(node=node, port=port)
+        elif op == "record_read":
+            _keys(body, {"op", "session_id", "run_id", "recording_id", "offset"})
+            args.update(recording_id=_integer(body.get("recording_id"), "recording_id", 1),
+                        offset=_integer(body.get("offset"), "offset", 0, 32768))
     elif op == "history":
         args.update(start_frame=_integer(body.get("start_frame"), "start_frame"),
                     count=_integer(body.get("count"), "count", 1, 1024))
@@ -671,7 +686,7 @@ class _Session:
             next_call=limits.get("next_call") is True, next_audio=limits.get("next_audio") is True,
             next_audio_across_ticks=limits.get("next_audio_across_ticks") is True,
             stop_phases=limits.get("stop_phases") is True,
-            snapshot=bool(self.snapshot_limit))
+            snapshot=bool(self.snapshot_limit), recording=limits.get("recording") is True)
         if self.identity["source"] == "graph" and (reply.get("feed") != "graph" or "capture" in reply):
             raise HTTPException(503, "调试宿主未直接使用原图的正弦源")
         if self.replay_inputs:
@@ -736,6 +751,8 @@ class _Session:
             raise HTTPException(400, "当前输入没有现场设备，不能重返现场")
         if op == "history" and not self.identity["capabilities"]["history"]:
             raise HTTPException(400, "原图正弦调试不接收外部录波")
+        if op.startswith("record_") and not self.identity["capabilities"].get("recording"):
+            raise HTTPException(409, "当前调试宿主不支持输出录制，请更新后重开调试")
         command = body.get("command_id")
         if command is not None:
             command = _integer(command, "command_id", 1)
@@ -790,6 +807,14 @@ class _Session:
             raise HTTPException(409, str(reply.get("error") or "调试宿主拒绝命令")[:512])
         if op == "snapshot":
             return self._snapshot(body, reply)
+        if op == "record_read":
+            page = reply.get("recording_page")
+            if (reply["run_id"] != args["run_id"] or not isinstance(page, dict)
+                    or page.get("id") != args["recording_id"] or page.get("offset") != args["offset"]
+                    or not isinstance(page.get("blocks"), list) or len(page["blocks"]) > 128):
+                raise HTTPException(502, "调试宿主返回的录制页无效")
+            return {"ok": True, "session_id": self.identity["session_id"], "run_id": reply["run_id"],
+                    "recording_page": page}
         reply.pop("snapshot", None)
         if op == "history" and "capture_run_id" in args:
             # 旧宿主可能无声忽略额外参数；不能把当前段波形错标为上一段。

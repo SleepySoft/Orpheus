@@ -85,6 +85,50 @@ def _input_at(frame):
     return ((frame % 1024) - 512) / 1024
 
 
+def test_output_recording_keeps_aligned_tracks_across_continuous_run(tmp_path, monkeypatch):
+    root, project = _fixture(tmp_path, ("signal_gen", "delay_line", "null_sink"))
+    graph = json.loads(project.read_text(encoding="utf-8"))
+    source, _, sink = graph["graph"]["nodes"]
+    source.update(component="orpheus.builtin.signal_gen",
+                  params={"channels": 1, "frequency": 750, "duration_s": 0.05})
+    sink.update(component="orpheus.builtin.null_sink", params={"channels": 1})
+    project.write_text(json.dumps(graph), encoding="utf-8")
+    app_module = importlib.import_module("orpheus_core.server.app")
+    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
+    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    url = "/api/projects/debug_fixture/debug"
+    with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
+        ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
+        assert ready["capabilities"]["recording"]
+
+        def send(op, **fields):
+            return _body(client.post(url + "/command", json={
+                "op": op, "session_id": ready["session_id"], "run_id": ready["run_id"], **fields,
+            }))
+
+        send("record_add", node="source", port="out")
+        send("record_add", node="delay", port="out")
+        send("start")
+        first = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["kind"] == "TICK_BEGIN")
+        send("continue", pause_id=first["pause_id"])
+        last = _until(client, url + "/status", lambda s: s.get("terminal"))
+        data = last["recording"]
+        assert data["count"] == 150
+        page1 = send("record_read", recording_id=data["id"], offset=0)["recording_page"]["blocks"]
+        assert len(page1) == 128
+        page2 = send("record_read", recording_id=data["id"], offset=len(page1))["recording_page"]["blocks"]
+        tracks = [[b for b in page1 + page2 if b["track"] == track] for track in (0, 1)]
+        for blocks in tracks:
+            assert [b["frame"] for b in blocks] == list(range(0, 2400, 32))
+            assert {(b["channels"], b["frames"], b["rate"]) for b in blocks} == {(1, 32, 48000)}
+        pcm_in, pcm_out = [[sample for b in blocks for sample in b["samples"]] for blocks in tracks]
+        assert pcm_out == [0] * 17 + pcm_in[:-17]
+        assert send("record_finish")["recording"]["count"] == 150
+        cleared = send("record_clear")["recording"]
+        assert cleared["id"] != data["id"] and not cleared["tracks"] and not cleared["count"]
+        _body(client.post(url + "/close", json={"session_id": ready["session_id"]}))
+
+
 @pytest.mark.parametrize("with_slots", [True, False])
 def test_basic_components_read_graph_slots_without_an_injection_node(tmp_path, monkeypatch, with_slots):
     from yaml import safe_load

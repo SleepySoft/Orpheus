@@ -1,8 +1,10 @@
 import React, { useEffect, useId, useImperativeHandle, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useDebugTrace } from './DebugGraph';
 import { useSnapshotReader } from './DebugBlock';
 import DebugToolbar from './DebugToolbar';
 import DebugWaveforms from './DebugWaveforms';
+import DebugRecording from './DebugRecording';
 import { boundaries, stateNames, stopPhaseChoices } from './audioDebugModel';
 import useDebugSession from './useDebugSession';
 import './DebugWorkspace.css';
@@ -85,7 +87,7 @@ function PhaseChoices({ label, value, onChange, disabled }) {
   </fieldset>;
 }
 
-function Execution({ project, compact, s, busy, disabled, send, stale, graph }) {
+function Execution({ project, compact, s, busy, disabled, send, stale, graph, recordingDock }) {
   const [advanced, setAdvanced] = useState(false);
   const [dbfs, setDbfs] = useState(false);
   const [stepPhases, setStepPhases] = useState(['PUBLISH']);
@@ -93,6 +95,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   const [breakPort, setBreakPort] = useState({ node: '', port: '' });
   const [parameterNode, setParameterNode] = useState('');
   const [tab, setTab] = useState('waveform');
+  const [recordingOpen, setRecordingOpen] = useState(false);
   const tabsId = useId();
   const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
   const device = s.source === 'device';
@@ -143,6 +146,11 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
       {Number.isSafeInteger(tick) && tick >= 0 && <span aria-label="当前音频块">第 {tick + 1} 块</span>}
     </div>}
     {!unlinked && warning && <p className="dbg-warning" role="status">{warning}</p>}
+    {!unlinked && recordingDock && s.capabilities?.recording && !recordingOpen && s.state !== 'STOPPED'
+      && <button type="button" disabled={disabled} onClick={() => setRecordingOpen(true)}>波形录制</button>}
+    {!unlinked && recordingDock && s.capabilities?.recording && recordingOpen && createPortal(
+      <DebugRecording key={`${s.run_id}:${s.recording?.id}`} {...{ project, s, send, disabled }}
+        close={() => setRecordingOpen(false)} />, recordingDock)}
     {configurable && !unlinked && <details className="dbg-card">
       <summary>停点设置</summary>
       <PhaseChoices label="单步停点" value={stepPhases} onChange={setStepPhases} disabled={disabled} />
@@ -226,7 +234,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   </>;
 }
 
-export default function DebugWorkspace({ project, canEdit, onClose, graph }) {
+export default function DebugWorkspace({ project, canEdit, onClose, graph, recordingDock }) {
   const [compact, setCompact] = useState(false);
   const { s, active, busy, failure, stale, refresh, send } = useDebugSession(project, canEdit, onClose);
   const pick = graph?.pick;
@@ -259,7 +267,7 @@ export default function DebugWorkspace({ project, canEdit, onClose, graph }) {
         {busy && <div role="status">正在等待调试宿主确认</div>}
         {(failure || stale) && <div role="alert">{failure} {stale}</div>}
         {!s ? !stale && <p role="status">正在确认会话…</p> : s.session_id ?
-          <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph }} /> :
+          <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph, recordingDock }} /> :
           <Setup disabled={disabled || graph?.changed} options={s.input_options}
             component={graph?.component} revision={graph?.revision} {...{ busy, send }} />}
       </>}

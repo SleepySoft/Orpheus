@@ -428,6 +428,25 @@ public:
             }
         } else if (op == "pause") {
             require(r.started && r.debug.command("Pause"), "not running");
+        } else if (op == "record_add") {
+            const auto node = q.at("node").get<std::string>();
+            const auto port = q.at("port").get<std::string>();
+            const auto cfg = plan_.node_configs.find(node);
+            require(cfg != plan_.node_configs.end()
+                && cfg->second.output_drive_ports.count(port)
+                && std::find(cfg->second.audio_output_ports.begin(), cfg->second.audio_output_ports.end(), port)
+                    != cfg->second.audio_output_ports.end(), "只能录制显式发布的音频输出");
+            require(!r.started || (r.debug.status(0, 0).paused && !r.terminal.load()), "请在启动前或有效暂停时添加轨道");
+            require(r.debug.add_recording_track(node, port), "轨道重复、超过数量上限或录制已结束");
+        } else if (op == "record_clear") {
+            r.debug.clear_recording();
+        } else if (op == "record_finish") {
+            r.debug.finish_recording();
+        } else if (op == "record_read") {
+            auto page = json::parse(r.debug.recording_page_json(number(q, "recording_id"), number(q, "offset")));
+            auto reply = snapshot(0, 0);
+            reply["recording_page"] = std::move(page);
+            return reply;
         } else if (op == "snapshot") {
             const uint64_t id = number(q, "snapshot_id");
             require(number(q, "run_id") == generation_ && id, "快照不属于本次调试");
@@ -503,6 +522,8 @@ public:
         const auto& r = *run_;
         const Format& f = config_.format;
         json j = json::parse(r.debug.status_json(since, limit));
+        j["inspection_limits"]["recording"] = true;
+        j["recording"] = json::parse(r.debug.recording_status_json());
         j["ok"] = true;
         j["state"] = stopped ? "STOPPED" : !r.started ? "READY_PAUSED" :
             r.faulted.load() ? "STOPPING" : j.at("paused").get<bool>() ? "PAUSED" : "RUNNING";

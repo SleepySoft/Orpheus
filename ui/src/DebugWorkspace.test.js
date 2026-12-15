@@ -417,6 +417,40 @@ describe('波形工作台', () => {
     }));
   });
 
+  test('底部录制区对齐显示不同输出和多声道，收起保留数据，关闭清除', async () => {
+      const dock = document.createElement('div');
+      const tracks = [{ node: 'src', port: 'out' }, { node: 'gain', port: 'out' }];
+      const capture = { ...paused, sample_rate: 48000,
+        capabilities: { ...paused.capabilities, recording: true },
+        recording: { id: 1, tracks, count: 3 } };
+      api.debugStatus.mockResolvedValue(capture);
+      api.debugCommand.mockImplementation(async (_project, args) => args.op === 'record_read' ? {
+        ok: true, session_id: capture.session_id, run_id: capture.run_id,
+        recording_page: { id: 1, offset: 0, blocks: [[0, 0], [1, 0], [0, 4]].map(([track, frame], i) => ({
+          track, frame, epoch: 0, seq: i + 1, frames: 2, channels: 2, rate: 48000,
+          samples: [0.5, 0.25, -0.5, -0.25],
+        })) },
+      } : { ...capture, recording: { id: 2, tracks: [], count: 0 } });
+      await render({ recordingDock: dock });
+      el.appendChild(dock);
+      await click('波形录制');
+      const recording = region('波形录制');
+      expect(dock.contains(recording)).toBe(true);
+      expect(recording.querySelectorAll('[aria-label="共用时间轴"]')).toHaveLength(1);
+      expect(recording.querySelectorAll('svg')).toHaveLength(2);
+      const first = region('src:out 录制轨');
+      expect(first.textContent).toContain('缺口 1');
+      await act(async () => first.querySelectorAll('input')[1].click());
+      expect(recording.querySelectorAll('svg')).toHaveLength(3);
+      await click('收起录制');
+      expect(recording.querySelector('.dbg-record-body').hidden).toBe(true);
+      await click('展开录制');
+      expect(recording.querySelectorAll('svg')).toHaveLength(3);
+      await click('关闭并清除录制');
+      expect(region('波形录制')).toBeNull();
+      expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'record_clear' }));
+  });
+
   test('拒收错口、截断或过期的整块快照', async () => {
     const key = JSON.stringify([44, 1, 'src', 'out', 'output', 4, 2, 'f32']);
     const reply = (patch) => ({ ok: true, session_id: paused.session_id, run_id: 8, snapshot: {

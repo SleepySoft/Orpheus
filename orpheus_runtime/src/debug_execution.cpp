@@ -16,6 +16,7 @@ using Lock = std::unique_lock<std::mutex>;
 constexpr size_t kHistory = 256, kSamples = 128, kValues = 16, kDepth = 256, kPorts = 8;
 constexpr size_t kTickSamples = 4096, kTickValues = 512;
 constexpr size_t kViews = 64, kViewSamples = 32768, kSegmentSamples = 8 * kViewSamples;
+constexpr size_t kRecordingTracks = 32, kRecordingSamples = 2 * 1024 * 1024, kRecordingBlocks = 32768;
 
 // 调试线程只写预留空间；字符串和 JSON 在控制线程物化，绝不持有现场地址。
 template<size_t N> bool copy_name(char (&dst)[N], const std::string& src) {
@@ -123,6 +124,46 @@ struct Archive {
             clip.snapshot_status = "saved";
             return;
         }
+    }
+};
+
+struct RecordingBlock {
+    uint64_t frame, epoch, seq, tick;
+    uint32_t channels, frames, flags;
+    double rate;
+    size_t track, offset;
+};
+
+struct Recording {
+    uint64_t id = 1;
+    std::vector<Selector> tracks;
+    std::vector<RecordingBlock> blocks;
+    std::vector<float> samples;
+    const char* ended = "";
+
+    void capture(const Selector& point, const Position& pos, uint64_t seq, uint64_t tick,
+                 const OrpheusBuffer& audio) {
+        if (*ended || !audio.frame_count) return;
+        const auto track = std::find_if(tracks.begin(), tracks.end(), [&](const Selector& target) {
+            return target.matches(point.node, point.port);
+        });
+        if (track == tracks.end()) return;
+        const uint64_t count = uint64_t(audio.channels) * audio.frame_count;
+        if (audio.format != ORPHEUS_FORMAT_F32 || !audio.interleaved || !audio.data || !audio.channels
+            || audio.frame_count > audio.frame_capacity || count > kViewSamples
+            || !std::isfinite(pos.rate) || pos.rate <= 0) {
+            ended = "发布块格式或时间无效，录制已结束";
+            return;
+        }
+        if (count > kRecordingSamples - samples.size() || blocks.size() == kRecordingBlocks) {
+            ended = "达到录制容量，已保留此前的完整块";
+            return;
+        }
+        const size_t offset = samples.size();
+        samples.resize(offset + size_t(count));
+        std::memcpy(samples.data() + offset, audio.data, size_t(count) * sizeof(float));
+        blocks.push_back({pos.index, pos.epoch, seq, tick, audio.channels, audio.frame_count, pos.flags, pos.rate,
+                          size_t(track - tracks.begin()), offset});
     }
 };
 
@@ -411,6 +452,7 @@ struct DebugExecution::Impl {
     bool overflow = false;
     Budget budget;
     Archive archive;
+    Recording recording;
     bool holding = false;
 
     Record& last() { return current; }
@@ -506,6 +548,8 @@ struct DebugExecution::Impl {
         if (inst) {
             if (!copy_name(r.point.node, inst->node_id)) r.truncated = true;
             if (port && !copy_name(r.point.port, *port)) r.truncated = true;
+            if (!recording.tracks.empty() && audio_publication(config, port, buffer) && *r.point.node && *r.point.port)
+                recording.capture(r.point, pos, r.seq, r.tick, *buffer);
             if (inst->fault) r.fault_generation = orpheus_fault_load(&inst->fault->words[5]);
             r.watched = watch.matches(r.point.node, r.point.port);
             // 默认连续运行不复制全图。单步、已布断点或显式指定节点时才留短历史。
@@ -716,6 +760,81 @@ std::string DebugExecution::snapshot_json(uint64_t id) const {
                  {"port",p.port},{"format",copy->floating ? "f32" : "i32"},
                  {"channels",copy->channels},{"stride",copy->channels},{"valid_frames",copy->frames},
                  {"non_finite",non_finite},{"samples",std::move(samples)}}).dump();
+}
+
+bool DebugExecution::add_recording_track(const std::string& node, const std::string& port) {
+    auto& d = *impl_;
+    Lock lock(d.mutex);
+    auto& rec = d.recording;
+    Selector track;
+    if (*rec.ended || rec.tracks.size() == kRecordingTracks || node.empty() || port.empty()
+        || !copy_name(track.node, node) || !copy_name(track.port, port)
+        || std::any_of(rec.tracks.begin(), rec.tracks.end(), [&](const Selector& s) {
+            return s.matches(track.node, track.port);
+        })) return false;
+    if (rec.tracks.empty()) {
+        rec.blocks.reserve(kRecordingBlocks);
+        rec.samples.reserve(kRecordingSamples);
+    }
+    rec.tracks.push_back(track);
+    return true;
+}
+
+void DebugExecution::finish_recording() {
+    auto& d = *impl_;
+    Lock lock(d.mutex);
+    if (!*d.recording.ended) d.recording.ended = "录制已结束";
+}
+
+void DebugExecution::clear_recording() {
+    auto& d = *impl_;
+    Lock lock(d.mutex);
+    const auto id = d.recording.id + 1;
+    d.recording = Recording{};
+    d.recording.id = id;
+}
+
+std::string DebugExecution::recording_status_json() const {
+    using json = nlohmann::json;
+    auto& d = *impl_;
+    Lock lock(d.mutex);
+    const auto& rec = d.recording;
+    json tracks = json::array();
+    for (const auto& track : rec.tracks) tracks.push_back({{"node",track.node},{"port",track.port}});
+    return json({{"id",rec.id},{"tracks",std::move(tracks)},{"count",rec.blocks.size()},{"ended",rec.ended}}).dump();
+}
+
+std::string DebugExecution::recording_page_json(uint64_t id, size_t offset) const {
+    using json = nlohmann::json;
+    std::vector<RecordingBlock> blocks;
+    std::vector<float> samples;
+    {
+        auto& d = *impl_;
+        Lock lock(d.mutex);
+        const auto& rec = d.recording;
+        if (id != rec.id || offset > rec.blocks.size()) throw std::invalid_argument("录制代次或页位置已变");
+        for (size_t i = offset; i < rec.blocks.size() && blocks.size() < 128; ++i) {
+            auto b = rec.blocks[i];
+            const size_t size = size_t(b.channels) * b.frames;
+            if (samples.size() + size > kViewSamples) break;
+            const auto first = rec.samples.begin() + b.offset;
+            b.offset = samples.size();
+            samples.insert(samples.end(), first, first + size);
+            blocks.push_back(b);
+        }
+    }
+    json page = json::array();
+    for (const auto& b : blocks) {
+        json values = json::array();
+        const auto end = b.offset + size_t(b.channels) * b.frames;
+        for (size_t i = b.offset; i < end; ++i) {
+            if (std::isfinite(samples[i])) values.push_back(samples[i]);
+            else values.push_back(nullptr);
+        }
+        page.push_back({{"track",b.track},{"frame",b.frame},{"epoch",b.epoch},{"seq",b.seq},{"tick",b.tick},
+            {"channels",b.channels},{"frames",b.frames},{"flags",b.flags},{"rate",b.rate},{"samples",std::move(values)}});
+    }
+    return json({{"id",id},{"offset",offset},{"blocks",std::move(page)}}).dump();
 }
 
 void DebugExecution::tick_begin(uint64_t tick, uint64_t index, uint64_t epoch,

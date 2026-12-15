@@ -198,6 +198,7 @@ function Editor() {
   const pasteCountRef = useRef(0);
   const [showParams, setShowParams] = useState(false);
   const [debug, setDebug] = useState(null);
+  const [recordingDock, setRecordingDock] = useState(null);
   // 仅冻结工程编辑。保留调试所需的编辑租约，绝不把只读画布当作失去租约。
   const canEdit = editLease.canEdit && !debug;
   const debugging = !!debug;
@@ -2665,7 +2666,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </CanvasStyleContext.Provider>
         </div>
         {debug ? <DebugWorkspace project={debug.project} canEdit={editLease.canEdit}
-          graph={debugCanvas.graph} onClose={() => setDebug(null)} /> : <>
+          graph={debugCanvas.graph} recordingDock={recordingDock} onClose={() => setDebug(null)} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
           contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
           module={activeSub} node={selectedNode} edge={inspectedEdge}
@@ -2750,6 +2751,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         </button>
         </>}
       </div>
+      {debug && <div ref={setRecordingDock} />}
       {showSettings && doc && (
         <ProjectSettings
           doc={doc}

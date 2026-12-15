@@ -74,6 +74,11 @@ public:
 
     // 进程内短历史：只在暂停时读整份不可变拷贝；不用图内指针，也不推进图。
     std::string snapshot_json(uint64_t id) const;
+    bool add_recording_track(const std::string& node, const std::string& port);
+    void finish_recording();
+    void clear_recording();
+    std::string recording_status_json() const;
+    std::string recording_page_json(uint64_t id, size_t offset) const;
 
     // 仅图线程在拍间调用，不消费输入；返回 false 表示已请求退出。
     bool hold_input(const std::string& reason);
