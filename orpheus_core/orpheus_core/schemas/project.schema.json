@@ -174,6 +174,11 @@
       }
     },
     "graph": { "$ref": "#/definitions/graph" },
+    "graph_parameter_slots": {
+      "type": "object",
+      "additionalProperties": { "type": ["number", "boolean"] },
+      "description": "图持有的本地标量初值，以节点:端口寻址；不创建执行节点"
+    },
     "control_connections": {
       "type": "array",
       "description": "控制连接：源节点可读参数 → 目标节点 bindable 参数（from/to 均为 node:param）",

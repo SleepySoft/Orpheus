@@ -26,6 +26,33 @@ struct DebugChainHooks {
 
 namespace orpheus {
 
+namespace {
+bool valid_graph_parameter(const std::string& kind, double value) {
+    if (kind == "float")
+        return std::isfinite(value) && std::abs(value) <= std::numeric_limits<float>::max();
+    if (kind == "int")
+        return value >= INT32_MIN && value <= INT32_MAX && std::trunc(value) == value;
+    return kind == "bool" && (value == 0 || value == 1);
+}
+}
+
+bool Runtime::set_graph_parameter(const std::string& node, const std::string& port, double value) {
+    auto params = graph_parameters_.find(node);
+    if (params == graph_parameters_.end()) return false;
+    auto slot = params->second.find(port);
+    if (slot == params->second.end() || !valid_graph_parameter(slot->second.kind, value)) return false;
+    auto& state = slot->second.value;
+    state.committed = slot->second.kind == "float" ? static_cast<float>(value) : value;
+    ++state.version;
+    return true;
+}
+
+const Runtime::GraphParameterValue* Runtime::graph_parameter(const std::string& node, const std::string& port) const {
+    auto params = graph_parameters_.find(node);
+    if (params == graph_parameters_.end()) return nullptr;
+    auto slot = params->second.find(port);
+    return slot == params->second.end() ? nullptr : &slot->second.value;
+}
 static std::string to_absolute_path(const std::string& path) {
 #ifdef _WIN32
     char buffer[MAX_PATH];
@@ -452,6 +479,25 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
             task_bridge_writes_[from_ref.node_id].push_back(ptr);
             task_bridge_reads_[to_ref.node_id].push_back(ptr);
         }
+    }
+
+    graph_parameters_.clear();
+    for (const auto& setup : plan_.graph_parameter_slots) {
+        const auto instance = instances_.find(setup.node);
+        if (instance == instances_.end() || !valid_graph_parameter(setup.kind, setup.value))
+            return ORPHEUS_ERR_INVALID_ARG;
+        auto& inst = *instance->second;
+        const auto input = inst.input_index.find(setup.port);
+        if (input == inst.input_index.end() || inst.inputs[input->second])
+            return ORPHEUS_ERR_INVALID_ARG;
+        auto& slot = graph_parameters_[setup.node][setup.port];
+        slot.kind = setup.kind;
+        slot.value.committed = setup.kind == "float" ? static_cast<float>(setup.value) : setup.value;
+        slot.buffer.format = setup.kind == "float" ? ORPHEUS_FORMAT_F32 : ORPHEUS_FORMAT_I32;
+        slot.buffer.channels = slot.buffer.frame_capacity = slot.buffer.frame_count = 1;
+        slot.buffer.interleaved = true;
+        slot.buffer.data = setup.kind == "float" ? static_cast<void*>(&slot.float_sample) : &slot.int_sample;
+        inst.inputs[input->second] = &slot.buffer;
     }
 
     // 为悬空输出端口分配丢弃缓冲区，使组件 process 永远看不到 NULL 输出。
@@ -1719,6 +1765,16 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
     if (runtime.plan_.flow_mode == "task_sequence") {
         const int result = runtime.control_tick_for_task(nullptr, &node_id);
         if (result != ORPHEUS_OK) return result;
+    }
+    const auto parameters = runtime.graph_parameters_.find(node_id);
+    if (parameters != runtime.graph_parameters_.end()) {
+        for (auto& pair : parameters->second) {
+            auto& slot = pair.second;
+            slot.value.bound = slot.value.committed;
+            slot.value.bound_version = slot.value.version;
+            if (slot.kind == "float") slot.float_sample = static_cast<float>(slot.value.bound);
+            else slot.int_sample = static_cast<int32_t>(slot.value.bound);
+        }
     }
     node->fault_frame=ctx.frame_index; node->fault_epoch=ctx.epoch;
     if (debug) debug->enter(inst, cfg, ctx);

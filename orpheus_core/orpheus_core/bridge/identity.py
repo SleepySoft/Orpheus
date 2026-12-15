@@ -55,6 +55,9 @@ def build_identity(plan) -> dict[str, int]:
     }
     if getattr(plan, "flow_mode", "dataflow") != "dataflow":
         graph_payload.update(flow_mode=plan.flow_mode, execution_order=plan.execution_order)
+    if getattr(plan, "graph_parameter_slots", None):
+        graph_payload["graph_parameter_slots"] = sorted(plan.graph_parameter_slots,
+                                                       key=lambda slot: (slot["node"], slot["port"]))
     plan_payload = {
         **graph_payload,
         "tasks": plan.tasks,

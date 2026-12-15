@@ -11,7 +11,7 @@
 同一 Task 内重复调用也分别应用；不能把历史的一块延迟强加到这条路径。
 旧隐式图路径暂保留块末两相快照，属于待移除的迁移脚手架。
 将运行期参数改为图持有的值 slot、在调用入口绑定已提交快照的方案，
-见 [ADR-0008（提议，未实现）](../../ADR/0008-graph-owned-parameter-slots.md)及[兼容实施指南](graph-parameter-slots-implementation.md)。下文描述现有行为。
+见 [ADR-0008](../../ADR/0008-graph-owned-parameter-slots.md)及[本地标量试点与兼容实施指南](graph-parameter-slots-implementation.md)。下文描述既有控制链行为。
 当前链式契约见[Task 驱动设计](task-driven-execution-design.md)。
 非音频`control/bulk/debug`端口传递算法中间数据，
 可以同轮消费或显式读取最新值，不经过参数槽投递。后者的尺寸/调度契约及双路径

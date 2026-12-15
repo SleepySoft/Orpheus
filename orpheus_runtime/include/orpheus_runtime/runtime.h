@@ -77,6 +77,13 @@ public:
 
     // Load execution plan and component libraries from component_dir.
     int load_plan(const Plan& plan, const std::string& component_dir);
+    // 仅由已暂停图的宿主控制线程访问。
+    struct GraphParameterValue {
+        double committed = 0, bound = 0;
+        uint64_t version = 1, bound_version = 0;
+    };
+    bool set_graph_parameter(const std::string& node, const std::string& port, double value);
+    const GraphParameterValue* graph_parameter(const std::string& node, const std::string& port) const;
 
     // Set a parameter on a node.
     int set_parameter(const std::string& node_id, const std::string& param_id, const OrpheusValue& value);
@@ -246,6 +253,14 @@ private:
     int initialize_instance(Instance& inst, const NodeConfig& cfg, void* state_block);
     void commit_bulk(const std::string* task_id = nullptr);
     int control_tick_for_task(const std::string* task_id, const std::string* before_node = nullptr);
+    struct GraphParameter {
+        std::string kind;
+        GraphParameterValue value;
+        OrpheusBuffer buffer{};
+        float float_sample = 0;
+        int32_t int_sample = 0;
+    };
+    std::map<std::string, std::map<std::string, GraphParameter>> graph_parameters_;
     struct ChainBinding {
         OrpheusChainNode node{};
         Runtime* runtime = nullptr;

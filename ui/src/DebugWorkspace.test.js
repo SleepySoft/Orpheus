@@ -328,6 +328,24 @@ describe('波形工作台', () => {
     expect(editor.querySelector('output').textContent).toContain('当前夹具值：开');
   });
 
+  test('图参数提交后显示新版本，同时保留本次已绑定的旧值', async () => {
+    const slot = { node: 'gain', port: 'invert', kind: 'bool', value: false, version: 1,
+      bound_value: false, bound_version: 1 };
+    api.debugStatus.mockResolvedValue({ ...paused, graph_parameters: [slot] });
+    api.debugCommand.mockResolvedValue({ ...paused, graph_parameters: [{ ...slot, value: true, version: 2 }] });
+    await render();
+    const editor = [...el.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent === '图参数槽');
+    editor.open = true;
+    await act(async () => editor.querySelector('input').click());
+    await click('应用');
+    expect(api.debugCommand).toHaveBeenCalledTimes(1);
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
+      op: 'set_graph_parameter', node: 'gain', port: 'invert', value: true, pause_id: 2,
+    }));
+    expect(editor.textContent).toContain('已提交 v2：开');
+    expect(editor.textContent).toContain('最近绑定 v1：false');
+  });
+
   test('复合面板的两个同类型公开出口分别写入各自的夹具实例', async () => {
     const component = 'orpheus.builtin.parameter_fixture';
     const names = ['left', 'right'];

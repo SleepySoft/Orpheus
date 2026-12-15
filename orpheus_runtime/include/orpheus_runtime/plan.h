@@ -66,6 +66,11 @@ struct ConnectionConfig {
     std::string buffer;
 };
 
+struct GraphParameterConfig {
+    std::string node, port, kind;
+    double value = 0;
+};
+
 struct ModuleConfig {
     std::string path;
     uint32_t id = 0;
@@ -139,6 +144,7 @@ struct Plan {
     std::map<std::string, NodeConfig> node_configs;
     std::map<std::string, BufferConfig> buffers;
     std::vector<ConnectionConfig> connections;
+    std::vector<GraphParameterConfig> graph_parameter_slots;
     std::vector<ModuleConfig> modules;
     std::vector<IdMapEntry> id_map;
     std::vector<ControlLinkConfig> control_links;

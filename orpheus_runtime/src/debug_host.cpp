@@ -59,7 +59,7 @@ struct Config {
             "device_in", "device_out", "null_sink", "gain", "mute", "delay", "delay_line",
             "square", "biquad", "biquad_bank", "iir", "iir_bank", "fir", "fir_bank",
             "probe_peak", "probe_rms", "probe_waveform", "limiter", "channel_router",
-            "channel_selector", "linear_gain", "soft_clipper"
+            "channel_selector", "linear_gain", "soft_clipper", "slot_gain"
         };
         auto& f = format;
         f.rate = plan.sample_rate;
@@ -179,6 +179,14 @@ public:
     }
 
     ~Run() { stop(); }
+
+    bool set_graph_parameter(const GraphParameterConfig& slot, double value) {
+        return graph_.set_graph_parameter(slot.node, slot.port, value);
+    }
+
+    const Runtime::GraphParameterValue* graph_parameter(const GraphParameterConfig& slot) const {
+        return graph_.graph_parameter(slot.node, slot.port);
+    }
 
     void set_fixture_value(const std::string& node, const std::string& param, const json& data) {
         OrpheusValue value{};
@@ -468,7 +476,18 @@ public:
             require(number(q, "run_id") == generation_ && pause && status.paused && pause == status.pause_id,
                     "stale run or pause");
             require(!r.terminal.load(), "输入段已结束，请停止后重新打开");
-            if (op == "set_fixture_value") {
+            if (op == "set_graph_parameter") {
+                const auto node = q.at("node").get<std::string>();
+                const auto port = q.at("port").get<std::string>();
+                const auto it = std::find_if(plan_.graph_parameter_slots.begin(), plan_.graph_parameter_slots.end(),
+                    [&](const GraphParameterConfig& slot) { return slot.node == node && slot.port == port; });
+                require(it != plan_.graph_parameter_slots.end(), "无可写的图参数槽");
+                const auto& data = q.at("value");
+                require(it->kind == "bool" ? data.is_boolean() :
+                    it->kind == "int" ? data.is_number_integer() : data.is_number(), "图参数值类型不匹配");
+                const double value = it->kind == "bool" ? double(data.get<bool>()) : data.get<double>();
+                require(r.set_graph_parameter(*it, value), "图参数值越界");
+            } else if (op == "set_fixture_value") {
                 const auto node = q.at("node").get<std::string>();
                 const auto it = plan_.node_configs.find(node);
                 require(it != plan_.node_configs.end() && it->second.component == "orpheus.builtin.parameter_fixture",
@@ -516,6 +535,21 @@ public:
         j["sample_rate"] = f.rate;
         j["block_size"] = f.quantum;
         j["source"] = source_;
+        if (j.at("paused").get<bool>() && !plan_.graph_parameter_slots.empty()) {
+            j["graph_parameters"] = json::array();
+            for (const auto& slot : plan_.graph_parameter_slots) {
+                const auto* state = r.graph_parameter(slot);
+                if (!state) continue;
+                const auto typed = [&](double value) { return slot.kind == "bool" ? json(value != 0) : json(value); };
+                auto item = json{{"node", slot.node}, {"port", slot.port}, {"kind", slot.kind},
+                                 {"value", typed(state->committed)}, {"version", state->version}};
+                if (state->bound_version) {
+                    item["bound_value"] = typed(state->bound);
+                    item["bound_version"] = state->bound_version;
+                }
+                j["graph_parameters"].push_back(std::move(item));
+            }
+        }
         if (!r.handoff) {
             j["feed"] = "graph";
             j["terminal"] = r.terminal.load() && (stopped || j.at("paused").get<bool>());

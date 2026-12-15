@@ -1,6 +1,6 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
-import DebugWorkspace from './DebugWorkspace';
+import DebugWorkspace, { ScalarValueEditor } from './DebugWorkspace';
 import { fixtureFieldsAt, sourcePick } from './audioDebugModel';
 import { DebugMarker, useDebugCanvas } from './DebugGraph';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -93,6 +93,13 @@ const nodeTypes = { orpheus: OrpheusNode };
 const edgeTypes = { audio: AudioEdge, control: ControlEdge, drive: DriveEdge };
 const AUTOSAVE_DELAY_MS = 1500;
 const EMPTY_VIEW = { nodes: [], edges: [] };
+
+function withoutLocalSlots(document, removed) {
+  if (!document?.graph_parameter_slots) return document;
+  const slots = Object.fromEntries(Object.entries(document.graph_parameter_slots)
+    .filter(([address]) => !removed.has(address.split(':')[0])));
+  return { ...document, graph_parameter_slots: slots };
+}
 
 /** 控制目标允许的更新策略（restart_required 参数禁止作为控制目标）。 */
 const CONTROL_TARGET_POLICIES = ['immediate', 'smoothed', 'block_boundary'];
@@ -791,6 +798,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         };
       });
       if (removed.length) {
+        if (activeView === 'main') setDoc((previous) => withoutLocalSlots(previous, new Set(removed)));
         setSelectedIds((ids) => ids.filter((id) => !removed.includes(id)));
         if (removed.includes(selectedId)) setSelectedId(null);
         setDirty(true);
@@ -1001,6 +1009,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         const id = `ec-${params.source}:${ctlParamId(params.sourceHandle)}-${params.target}:${ctlParamId(params.targetHandle)}`;
         replaceOrAdd({ ...params, id, type: 'control' });
       } else {
+        if (activeView === 'main' && Object.prototype.hasOwnProperty.call(
+          doc?.graph_parameter_slots || {}, `${params.target}:${params.targetHandle}`)) {
+          setStatus('请先移除目标端口的本地图参数槽，再接入上游');
+          return;
+        }
         const error = validateTriggerConnection(view.nodes, params);
         if (error) {
           setStatus(`接口连接被拒绝：${error}`);
@@ -1010,7 +1023,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       }
       setDirty(true);
     },
-    [activeView, activeSub?.read_only, getNode, updateView, view.edges, view.nodes, flowMode, canEditRef]
+    [activeView, activeSub?.read_only, getNode, updateView, view.edges, view.nodes, flowMode, canEditRef, doc?.graph_parameter_slots]
   );
 
   const onConnectStart = useCallback((_event, connection) => {
@@ -1445,6 +1458,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const onDeleteNode = useCallback(
     (nodeId) => {
       const gone = new Set([nodeId]);
+      if (activeView === 'main') setDoc((previous) => withoutLocalSlots(previous, gone));
       updateView(activeView, (v) => ({
         nodes: stripAlters(
           v.nodes.filter((nd) => nd.id !== nodeId),
@@ -1510,6 +1524,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     const S = new Set(selectedIds.filter((id) => view.nodes.some((n) => n.id === id)));
     if (S.size === 0) {
       setStatus('请先在当前视图中选择要包装的节点');
+      return;
+    }
+    if (activeView === 'main' && Object.keys(doc?.graph_parameter_slots || {}).some((address) => S.has(address.split(':')[0]))) {
+      setStatus('请先移除本地图参数槽，再包装为子组件');
       return;
     }
     if (view.edges.some((edge) => isDriveEdge(edge) && (S.has(edge.source) || S.has(edge.target)))) {
@@ -1603,7 +1621,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     activateView(subViewKey(subId), [...viewPath, { viewKey: subViewKey(subId), nodeId: instanceId }]);
     setDirty(true);
     setStatus(`已包装为子组件 ${subId}（${ports.length} 个端口）`);
-  }, [selectedIds, view, activeView, promptSubId, activateView, viewPath]);
+  }, [selectedIds, view, activeView, doc?.graph_parameter_slots, promptSubId, activateView, viewPath]);
 
   const deleteSub = useCallback(
     (subComponentId) => {
@@ -2321,6 +2339,24 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const debugNodes = debug ? previewNodes.map((node) => debugCanvas.decorate(node, onNodeDoubleClick)) : null;
 
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
+  const localSlots = selectedNode && activeView === 'main'
+    ? Object.entries(doc?.graph_parameter_slots || {}).filter(([endpoint]) => endpoint.startsWith(`${selectedNode.id}:`)) : [];
+  const isSlotConnected = (port) => view.edges.some((edge) => edge.type !== 'control'
+    && edge.target === selectedNode?.id && edge.targetHandle === port);
+  const addableSlots = selectedNode && activeView === 'main' && flowMode === 'task_sequence'
+    ? (selectedNode.data.ports || []).filter((p) => p.direction === 'input' && p.type === 'bulk' && p.timing === 'latest'
+      && p.optional && !p.process && p.channels === 1 && p.block_size === 1 && ['f32', 'i32'].includes(p.sample_format)
+      && !isSlotConnected(p.id) && !localSlots.some(([address]) => address === `${selectedNode.id}:${p.id}`)) : [];
+  const writeLocalSlot = (address, value) => {
+    if (!canEditRef.current || externalChange) return;
+    setDoc((previous) => {
+      const slots = { ...previous.graph_parameter_slots };
+      if (value === undefined) delete slots[address];
+      else slots[address] = value;
+      return { ...previous, graph_parameter_slots: slots };
+    });
+    setDirty(true);
+  };
   const readingNode = nodeReading && nodeReading.project === current
     ? views[nodeReading.viewKey]?.nodes.find((node) => node.id === nodeReading.nodeId) : null;
   const inspectedEdge = activeEdgeInspection
@@ -2695,6 +2731,28 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               ctx={paramCtx}
               onInterfaceChange={onInterfaceChange}
             />}
+            {!inspectedEdge && (localSlots.length > 0 || addableSlots.length > 0) && <section aria-label="图参数槽">
+              <h4>图参数槽初值</h4>
+              {addableSlots.map((p) => <div key={p.id}>
+                <button disabled={!canEdit || externalChange}
+                  onClick={() => writeLocalSlot(`${selectedNode.id}:${p.id}`, 0)}>添加本地值 · {p.id}</button>
+                {p.sample_format === 'i32' && <button disabled={!canEdit || externalChange}
+                  onClick={() => writeLocalSlot(`${selectedNode.id}:${p.id}`, false)}>添加开关 · {p.id}</button>}
+              </div>)}
+              {localSlots.map(([endpoint, value]) => {
+                const port = endpoint.slice(selectedNode.id.length + 1);
+                const connected = isSlotConnected(port);
+                return <ScalarValueEditor key={`${current}:${endpoint}:${value}`} param={endpoint} label={port}
+                  initial={value} valueLabel="工程初值" disabled={!canEdit || externalChange || connected}
+                  kind={selectedNode.data.ports?.find((p) => p.id === port)?.sample_format === 'i32' ? 'int' : 'float'}
+                  apply={(address, next) => {
+                    if (!connected) writeLocalSlot(address, next);
+                  }}>
+                  <button type="button" disabled={!canEdit || externalChange}
+                    onClick={() => writeLocalSlot(endpoint, undefined)}>移除本地值</button>
+                </ScalarValueEditor>;
+              })}
+            </section>}
           </>}
         />
         <button

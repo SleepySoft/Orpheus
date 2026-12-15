@@ -1,0 +1,19 @@
+version: 0.1.0
+metadata:
+  name: 图参数槽试点
+  description: 正弦源驱动波形增益，两个图参数槽不需要注入组件。通过调试原输入查看并修改。
+target: win
+flow_mode: task_sequence
+sample_rate: 48000
+block_size: 32
+graph_parameter_slots:
+  gain:gain: 0.5
+  gain:invert: false
+graph:
+  nodes:
+    - {id: sine, component: orpheus.builtin.signal_gen, params: {channels: 1, frequency: 750}, position: {x: 40, y: 120}}
+    - {id: gain, component: orpheus.builtin.slot_gain, position: {x: 370, y: 120}}
+    - {id: sink, component: orpheus.builtin.null_sink, params: {channels: 1}, position: {x: 700, y: 120}}
+  connections:
+    - {from: "sine:out", to: "gain:in"}
+    - {from: "gain:out", to: "sink:in"}

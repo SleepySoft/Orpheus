@@ -583,6 +583,26 @@ def test_composite_parameter_panel_keeps_independent_outputs(compiler, registry)
     ]
     assert [plan.node_configs[node]["params"]["float_value"] for node in ("panel__first", "panel__second")] == [-6, -12]
 
+
+def test_local_graph_slots_are_not_nodes_and_invalid_writes_fail_compile(registry):
+    root = ROOT / "examples"
+    project = ProjectLoader(registry).load(root / "graph_parameter_slots.yaml")
+    compiler = GraphCompiler(registry)
+    plan = compiler.compile(flatten_project(project, registry), backend="dynamic")
+    assert plan.entry_nodes == ["sine"]
+    assert set(plan.nodes) == {"sine", "gain", "sink"}
+    assert {(p["port"], p["kind"], p["value"]) for p in plan.graph_parameter_slots} == {
+        ("gain", "float", 0.5), ("invert", "bool", False),
+    }
+    with pytest.raises(CompileError, match="仅支持显式 Task 的动态 Runtime"):
+        compiler.compile(flatten_project(project, registry), backend="generated")
+    project.extra["graph_parameter_slots"]["gain:gain"] = 0.25
+    modified = compiler.compile(flatten_project(project, registry), backend="dynamic")
+    assert modified.bridge_identity["plan_hash"] != plan.bridge_identity["plan_hash"]
+    project.extra["graph_parameter_slots"]["gain:gain"] = True
+    with pytest.raises(CompileError, match="gain:gain.*f32"):
+        compiler.compile(flatten_project(project, registry), backend="dynamic")
+
 def test_public_parameter_direction_is_enforced():
     sub = Subcomponent(
         id="chain",

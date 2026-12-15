@@ -120,6 +120,7 @@ class ExecutionPlan:
     implementations: dict[str, dict[str, Any]] = field(default_factory=dict)
     buffers: dict[str, dict[str, Any]] = field(default_factory=dict)
     connections: list[dict[str, str]] = field(default_factory=list)
+    graph_parameter_slots: list[dict[str, Any]] = field(default_factory=list)
     duration_frames: int = 0   # 离线宿主运行时长提示（纯时钟图按扫频 duration_s 推导；0=宿主默认）
     declarations: list[dict[str, Any]] = field(default_factory=list)  # 声明式平台节点（execution.none）
     bridges: list[dict[str, Any]] = field(default_factory=list)  # 外部访问桥（不参与音频执行）
@@ -1032,6 +1033,11 @@ class GraphCompiler:
 
     def compile(self, project: Project, target: str | None = None, *,
                 backend: Backend | None = None, allow_test_fixtures: bool = False) -> ExecutionPlan:
+        local_slots = project.extra.get("graph_parameter_slots", {})
+        if not isinstance(local_slots, dict):
+            raise CompileError("graph_parameter_slots 必须是端口到字面量的映射")
+        if local_slots and (backend != "dynamic" or project.flow_mode != "task_sequence"):
+            raise CompileError("图参数槽首版仅支持显式 Task 的动态 Runtime")
         if project.flow_mode not in ("dataflow", "task_sequence"):
             raise CompileError(f"未知流程模式：{project.flow_mode}")
         for node in project.graph.nodes.values():
@@ -1330,6 +1336,29 @@ class GraphCompiler:
         )
         self._validate_interface_bindings(project, resolved_ports, expanded_ports, node_task)
         self._validate_parameter_bindings(project, node_task)
+        if local_slots and len(resolved_tasks) != 1:
+            raise CompileError("图参数槽首版仅支持单 Task")
+        for endpoint, value in local_slots.items():
+            if not isinstance(endpoint, str) or endpoint.count(":") != 1:
+                raise CompileError("图参数槽地址必须为 节点:端口")
+            ref = PortRef.parse(endpoint)
+            port = resolved_ports.get(endpoint)
+            declaration = next((p for p in expanded_ports.get(ref.node_id, ()) if p["id"] == ref.port_id), None)
+            if (not port or not declaration or port.direction != "input" or port.type != "bulk"
+                    or port.timing != "latest" or declaration.get("process") is True
+                    or not declaration.get("optional") or port.channels != 1
+                    or port.block_size != 1
+                    or endpoint in connected_inputs):
+                raise CompileError(f"图参数槽 {endpoint} 需要未连接、非驱动、可选的单元素 latest BULK 输入")
+            fmt = port.sample_format
+            kind = "bool" if type(value) is bool else "float" if fmt == "f32" else "int"
+            if not (
+                fmt == "f32" and type(value) in (float, int) and -3.4028234663852886e38 <= value <= 3.4028234663852886e38
+                or fmt == "i32" and (type(value) is bool or type(value) is int and -(1 << 31) <= value < (1 << 31))
+            ):
+                raise CompileError(f"图参数槽 {endpoint} 的字面量与 {fmt} 不匹配或越界")
+            plan.graph_parameter_slots.append({"node": ref.node_id, "port": ref.port_id,
+                                               "kind": kind, "value": value})
 
         for connection in self._connection_diagnostics(
             graph, expanded_ports, resolved_ports, node_task, in_frames,

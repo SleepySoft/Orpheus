@@ -85,6 +85,51 @@ def _input_at(frame):
     return ((frame % 1024) - 512) / 1024
 
 
+def test_graph_parameter_is_bound_before_enter_and_not_rebound_on_continue(tmp_path, monkeypatch):
+    root, project = _fixture(tmp_path, ("signal_gen", "slot_gain", "null_sink"))
+    shutil.copyfile(ROOT / "examples" / "graph_parameter_slots.yaml", project)
+    original = project.read_bytes()
+    app_module = importlib.import_module("orpheus_core.server.app")
+    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
+    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    url = "/api/projects/debug_fixture/debug"
+    with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
+        ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
+
+        def send(op, at=None, **extra):
+            return client.post(url + "/command", json={
+                "op": op, "session_id": ready["session_id"],
+                **({"run_id": at["run_id"], "pause_id": at["pause_id"]} if at else {}),
+                **extra,
+            })
+
+        def at(kind, node, tick):
+            return _until(client, url + "/status", lambda s: s["paused"]
+                          and (s["current"]["kind"], s["current"]["node"], s["current"]["tick"]) == (kind, node, tick))
+
+        _body(send("breakpoint", node="gain", kind="ENTER"))
+        _body(send("start"))
+        first = at("ENTER", "gain", 0)
+        assert [(p["value"], p["bound_value"]) for p in first["graph_parameters"]] == [(0.5, 0.5), (False, False)]
+        assert send("set_graph_parameter", first, node="gain", port="invert", value=1).status_code == 400
+        edited = _body(send("set_graph_parameter", first, node="gain", port="gain", value=0.25))
+        edited = _body(send("set_graph_parameter", edited, node="gain", port="invert", value=True))
+        assert edited["pause_id"] == first["pause_id"] and edited["current"]["seq"] == first["current"]["seq"]
+        assert [(p["version"], p["bound_version"]) for p in edited["graph_parameters"]] == [(2, 1), (2, 1)]
+        _body(send("next_audio", edited))
+        output = at("PUBLISH", "gain", 0)
+        assert output["current"]["samples"][16] == pytest.approx(0.25, abs=1e-5)
+        _body(send("continue", output))
+        second = at("ENTER", "gain", 1)
+        assert [(p["value"], p["bound_value"]) for p in second["graph_parameters"]] == [(0.25, 0.25), (True, True)]
+        assert send("set_graph_parameter", first, node="gain", port="gain", value=1).status_code == 409
+        _body(send("next_audio", second))
+        output = at("PUBLISH", "gain", 1)
+        assert output["current"]["samples"][16] == pytest.approx(0.125, abs=1e-5)
+        _body(client.post(url + "/close", json={"session_id": ready["session_id"]}))
+    assert project.read_bytes() == original
+
+
 def test_paused_fixture_write_reaches_the_next_control_read(tmp_path, monkeypatch):
     root, project = _fixture(tmp_path, ("signal_gen", "parameter_fixture", "gain", "null_sink"))
     graph = json.loads(project.read_text(encoding="utf-8"))

@@ -45,6 +45,15 @@ static Plan load_plan(const std::string& path, bool replay) {
     p.task_id = j.value("task_id", "default");
     p.flow_mode = j.value("flow_mode", "dataflow");
     p.entry_nodes = j.value("entry_nodes", std::vector<std::string>{});
+    for (const auto& item : j.value("graph_parameter_slots", json::array())) {
+        GraphParameterConfig slot;
+        slot.node = item.at("node").get<std::string>();
+        slot.port = item.at("port").get<std::string>();
+        slot.kind = item.at("kind").get<std::string>();
+        const auto& value = item.at("value");
+        slot.value = slot.kind == "bool" ? double(value.get<bool>()) : value.get<double>();
+        p.graph_parameter_slots.push_back(std::move(slot));
+    }
     for (auto it = j.at("call_graph").begin(); it != j.at("call_graph").end(); ++it) {
         auto& edges = p.call_graph[it.key()];
         for (const auto& edge : it.value()) {

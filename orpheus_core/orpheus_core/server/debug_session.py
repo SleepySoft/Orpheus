@@ -40,7 +40,7 @@ _DEVICE_COMPONENTS = {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
 _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS
                       | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
 _GRAPH_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS) | {
-    _SIGNAL_SOURCE, _PARAMETER_FIXTURE, "orpheus.builtin.parameter_source",
+    _SIGNAL_SOURCE, _PARAMETER_FIXTURE, "orpheus.builtin.parameter_source", "orpheus.builtin.slot_gain",
 }
 _NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay", "graph": "graph"}
 _DEVICE_PLATFORM_REASON = "设备调试仅支持本机 Windows"
@@ -340,6 +340,19 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
                     count=_integer(body.get("count"), "count", 1, 1024))
         if "capture_run_id" in body:
             args["capture_run_id"] = _integer(body["capture_run_id"], "capture_run_id", 1)
+    elif op == "set_graph_parameter":
+        node, port, value = body.get("node"), body.get("port"), body.get("value")
+        slot = next((s for s in plan.graph_parameter_slots if s["node"] == node and s["port"] == port), None)
+        if slot is None:
+            raise HTTPException(400, "无可写的图参数槽")
+        kind = slot["kind"]
+        if not (kind == "bool" and type(value) is bool
+                or kind == "int" and type(value) is int and -(1 << 31) <= value < (1 << 31)
+                or kind == "float" and type(value) in (float, int) and -_F32_MAX <= value <= _F32_MAX):
+            raise HTTPException(400, "图参数值类型不匹配或越界")
+        args.update(node=node, port=port, value=value,
+                    run_id=_integer(body.get("run_id"), "run_id", 1),
+                    pause_id=_integer(body.get("pause_id"), "pause_id", 1))
     elif op == "set_fixture_value":
         node, param, value = body.get("node"), body.get("param"), body.get("value")
         cfg = plan.node_configs.get(node) if isinstance(node, str) else None
@@ -686,9 +699,9 @@ class _Session:
             raise HTTPException(409, "正弦源已结束；如需重跑请关闭后重新打开")
         if op in _MOVES and args["pause_id"] != self.last.get("pause_id"):
             raise HTTPException(409, "暂停点已变化，请刷新状态")
-        if op == "set_fixture_value" and (self.last.get("state") != "PAUSED"
+        if op in ("set_fixture_value", "set_graph_parameter") and (self.last.get("state") != "PAUSED"
                 or args["pause_id"] != self.last.get("pause_id") or self.last.get("terminal")):
-            raise HTTPException(409, "只允许在当前有效暂停点修改夹具")
+            raise HTTPException(409, "只允许在当前有效暂停点写入调试值")
         if self.host is None:
             if op in ("status", "stop"):
                 return {**self.last, **self.identity, "state_revision": self.revision}

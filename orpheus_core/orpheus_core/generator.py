@@ -183,6 +183,8 @@ class CodeGenerator:
         return f"{mod_camel}{param_camel}"
 
     def generate(self, plan: ExecutionPlan, output_dir: Path) -> None:
+        if plan.graph_parameter_slots:
+            raise CompileError("代码生成尚不支持图参数槽")
         from orpheus_core.component_codegen import check_generated
         from orpheus_core.resolve import resolve_implementations
 

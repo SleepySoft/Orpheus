@@ -51,11 +51,11 @@ function Setup({ busy, disabled, send, options, component, revision }) {
   </section>;
 }
 
-function FixtureValue({ param, label, initial, disabled, apply }) {
+export function ScalarValueEditor({ param, label, initial, disabled, apply, kind, valueLabel = '当前夹具值', children }) {
   const [value, setValue] = useState(initial);
   const checkbox = typeof initial === 'boolean';
-  const integer = param === 'int_value';
-  const valid = checkbox || (value !== '' && Number.isFinite(Number(value))
+  const integer = kind === 'int' || param === 'int_value';
+  const valid = checkbox || (value !== '' && Math.abs(Number(value)) <= 3.4028234663852886e38
     && (!integer || (Number.isInteger(Number(value)) && Number(value) >= -2147483648 && Number(value) <= 2147483647)));
   return <form className="dbg-flex" onSubmit={(event) => {
     event.preventDefault();
@@ -66,7 +66,8 @@ function FixtureValue({ param, label, initial, disabled, apply }) {
         : <input type="number" step={integer ? 1 : 'any'} value={value} onChange={(event) => setValue(event.target.value)} />}
     </label>
     <button disabled={disabled || !valid}>应用</button>
-    <output>当前夹具值：{checkbox ? (initial ? '开' : '关') : initial}</output>
+    <output>{valueLabel}：{checkbox ? (initial ? '开' : '关') : initial}</output>
+    {children}
   </form>;
 }
 
@@ -108,6 +109,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     const entry = s.nodes?.find((item) => item.id === field.node)?.config?.find(({ name }) => name === field.param);
     return entry ? [{ ...field, value: s.fixture_values?.[field.node]?.[field.param] ?? entry.value }] : [];
   });
+  const graphSlots = s.graph_parameters?.filter((item) => item.node === node?.id) || [];
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
       blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} />
@@ -119,11 +121,21 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     {availableFields.length > 0 && <section className="dbg-card" aria-label="参数测试夹具">
       <div className="dbg-flex"><strong>参数测试夹具</strong><button onClick={onCloseFixture}>关闭</button></div>
       <p className="dbg-muted">{paused && !ended ? '只写夹具，目标下次取值时读取。' : '暂停后才能写入夹具。'}</p>
-      {availableFields.map(({ id, node, param, label, value }) => <FixtureValue key={`${node}:${s.run_id}:${id}`}
+      {availableFields.map(({ id, node, param, label, value }) => <ScalarValueEditor key={`${node}:${s.run_id}:${id}`}
         param={param} label={label} initial={value}
         disabled={disabled || !paused || !!ended}
         apply={(param, value) => send('set_fixture_value', { node, param, value })} />)}
     </section>}
+    {graphSlots.length > 0 && <details className="dbg-card">
+      <summary>图参数槽</summary>
+      {graphSlots.map(({ port, kind, value, version, bound_value: bound, bound_version: boundVersion }) =>
+        <ScalarValueEditor key={`${s.run_id}:${node.id}:${port}:${version}`} param={port} label={port}
+          initial={value} kind={kind} valueLabel={`已提交 v${version}`} disabled={disabled || !paused || !!ended}
+          apply={(param, next) => send('set_graph_parameter', { node: node.id, port: param, value: next })}>
+          <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>
+        </ScalarValueEditor>)}
+      <p className="dbg-muted">提交不推进执行；已绑定的调用不会重取。</p>
+    </details>}
     <div className="dbg-tabs" role="tablist" aria-label="调试观测">
       <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>
     </div>
