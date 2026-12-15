@@ -259,6 +259,17 @@ const BodyWidget = NODE_WIDGETS[data.component];
     );
   };
 
+  const resourceButton = !data.missing && showResources && (
+    <button type="button" className="node-info-btn nodrag nopan"
+      title="浏览组件资源（源码 / YAML / 说明）" aria-label="浏览组件资源"
+      onClick={(event) => {
+        event.stopPropagation();
+        showResources(data.component, { id, label: data.label, component: data.component, params: data.params || {} });
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}>
+      ‹/›
+    </button>
+  );
   if (data.component === 'orpheus.builtin.task_source') {
     const connectionHint = data.flowMode !== 'task_sequence'
       ? '请在工程设置中启用显式驱动'
@@ -277,6 +288,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           <div className="drive-source-caption">纯触发 · {data.params?.frequency_hz ?? 100} Hz</div>
           <div className="drive-source-caption">{connectionHint}</div>
         </div>
+        {resourceButton}
         {(data.ports || []).filter((port) => port.direction === 'output')
           .map((port) => renderRow(port, false))}
       </div>
@@ -363,18 +375,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           </div>
         ) : null}
         <div className="node-actions">
-          {!data.missing && (
-            <button
-              className="node-info-btn"
-              title="浏览组件资源（源码 / YAML / 说明）"
-              onClick={(e) => {
-                e.stopPropagation();
-                showResources(data.component, { id, label: data.label, component: data.component, params: data.params || {} });
-              }}
-            >
-              ‹/›
-            </button>
-          )}
+          {resourceButton}
           {BodyWidget && (
             <button
               className="monitor-enlarge"

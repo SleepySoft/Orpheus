@@ -2596,7 +2596,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           {!debug && <CanvasStylePicker value={canvasStyle.id} onChange={changeCanvasStyle} />}
           <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} driveDisplay={driveDisplay} />
           <CanvasStyleContext.Provider value={canvasStyle}>
-          <NodeActionsContext.Provider value={{ showResources: debug ? () => {} : handleShowResources,
+          <NodeActionsContext.Provider value={{ showResources: handleShowResources,
             showControlLinks, revealSubExport: debug ? () => {} : revealSubExport,
             showNodeReading: (nodeId, tab, ownerDocument) => openNodeReading(activeView, nodeId, tab, null, ownerDocument),
             driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
@@ -2802,7 +2802,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           onClose={() => setShowParams(false)}
         />
       )}
-      {resourceRequest && <ComponentResources {...resourceRequest} readOnly={!canEdit} onComponentGenerated={onComponentGenerated} onClose={() => setResourceRequest(null)} />}
+      {resourceRequest && <ComponentResources {...resourceRequest} readOnly={!!debug || !canEdit} onComponentGenerated={onComponentGenerated} onClose={() => setResourceRequest(null)} />}
       {nodeReading && readingNode && <NodeReader
         key={JSON.stringify([nodeReading.project, nodeReading.viewKey, nodeReading.nodeId, nodeReading.tab, nodeReading.todoId])}
         node={{ ...readingNode, data: { ...readingNode.data, componentName: catalogById[readingNode.data.component]?.name } }}

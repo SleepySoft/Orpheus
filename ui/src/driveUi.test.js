@@ -110,8 +110,9 @@ test('执行图例仅在任务驱动模式显示，不依赖参数控制开关',
 });
 
 test('纯驱动源是无PCM端口的触发标记，不渲染普通算法节点', () => {
+  const showResources = jest.fn();
   act(() => root.render(
-    <NodeActionsContext.Provider value={{ showControlLinks: false }}>
+    <NodeActionsContext.Provider value={{ showControlLinks: false, showResources }}>
       <OrpheusNode id="trigger" data={{ label: '100Hz触发', component: 'orpheus.builtin.task_source',
         declaredInterfaces: true, flowMode: 'task_sequence', clockSource: true,
         params: { frequency_hz: 100 }, ports: [
@@ -127,6 +128,10 @@ test('纯驱动源是无PCM端口的触发标记，不渲染普通算法节点',
   expect(container.textContent).toContain('驱动 1');
   expect(container.textContent).toContain('从 out 触发口连接目标驱动入口');
   expect(container.querySelector('.drive-source-marker').title).not.toContain('锚点');
+  act(() => container.querySelector('[aria-label="浏览组件资源"]').click());
+  expect(showResources).toHaveBeenCalledWith('orpheus.builtin.task_source', expect.objectContaining({
+    id: 'trigger', params: { frequency_hz: 100 },
+  }));
 });
 
 test('纯驱动源按模式显示接口连线或设置入口，不依赖旧驱动开关', () => {
