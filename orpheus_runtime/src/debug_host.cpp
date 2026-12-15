@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <iostream>
@@ -73,8 +74,10 @@ struct Config {
             const bool clock = host_replay && n.component == prefix + "task_source";
             const bool fifo = host_replay && n.component == prefix + "audio_reblock_fifo";
             const bool sine = graph_source && n.component == prefix + "signal_gen" && kv.first == plan.entry_nodes.front();
+            const bool values = graph_source && (n.component == prefix + "parameter_fixture" ||
+                                                  n.component == prefix + "parameter_source");
             require(n.component.compare(0, prefix.size(), prefix) == 0 && n.library_path.empty() &&
-                    (host_audio || (n.host_ports.empty() && (clock || fifo || sine || allowed.count(n.component.substr(prefix.size()))))),
+                    (host_audio || (n.host_ports.empty() && (clock || fifo || sine || values || allowed.count(n.component.substr(prefix.size()))))),
                     "unsupported debug component or external binding");
             if (host_replay) {
                 require(n.component != prefix + "device_in" && n.component != prefix + "device_out",
@@ -176,6 +179,26 @@ public:
     }
 
     ~Run() { stop(); }
+
+    void set_fixture_value(const std::string& node, const std::string& param, const json& data) {
+        OrpheusValue value{};
+        if (param == "float_value") {
+            require(data.is_number(), "夹具值必须是数值");
+            value.type = ORPHEUS_VALUE_FLOAT;
+            value.value.f32 = data.get<float>();
+            require(std::isfinite(value.value.f32), "夹具值必须是有限的 f32 数值");
+        } else if (param == "int_value") {
+            require(data.is_number_integer() && data >= json(INT32_MIN) && data <= json(INT32_MAX),
+                    "夹具值必须是 int32");
+            value.type = ORPHEUS_VALUE_INT;
+            value.value.i32 = data.get<int32_t>();
+        } else {
+            require(param == "bool_value" && data.is_boolean(), "无效的布尔夹具值");
+            value.type = ORPHEUS_VALUE_BOOL;
+            value.value.b = data.get<bool>();
+        }
+        require(graph_.set_parameter(node, param, value) == ORPHEUS_OK, "调试宿主拒绝写入夹具值");
+    }
 
     void start(bool synthetic, bool break_on_entry = false) {
         require(!started, "already started");
@@ -445,7 +468,13 @@ public:
             require(number(q, "run_id") == generation_ && pause && status.paused && pause == status.pause_id,
                     "stale run or pause");
             require(!r.terminal.load(), "输入段已结束，请停止后重新打开");
-            if (op == "return_live") {
+            if (op == "set_fixture_value") {
+                const auto node = q.at("node").get<std::string>();
+                const auto it = plan_.node_configs.find(node);
+                require(it != plan_.node_configs.end() && it->second.component == "orpheus.builtin.parameter_fixture",
+                        "调试只能写参数测试夹具");
+                r.set_fixture_value(node, q.at("param").get<std::string>(), q.at("value"));
+            } else if (op == "return_live") {
                 require(r.handoff && source_ != "host-replay", "此模式没有现场设备");
                 // 先停止旧设备、封存旧段、退栈，之后才可开新代。绝不复用旧队列或控制状态。
                 r.stop();

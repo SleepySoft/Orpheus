@@ -1,0 +1,23 @@
+version: 0.1.0
+metadata:
+  name: 参数测试夹具调试
+  description: 正弦源逐拍驱动参数夹具和增益。暂停后可修改夹具的浮点值，下一次增益调用前读取。
+target: win
+flow_mode: task_sequence
+sample_rate: 48000
+block_size: 128
+drive_connections:
+  - {from: "sine:out", to: "values:audio_tick"}
+  - {from: "sine:out", to: "gain:in"}
+control_connections:
+  - {from: "values:float_value", to: "gain:gain_db"}
+graph:
+  nodes:
+    - {id: sine, component: orpheus.builtin.signal_gen, params: {channels: 1}, position: {x: 40, y: 170}}
+    - {id: values, component: orpheus.builtin.parameter_fixture, params: {channels: 1}, position: {x: 360, y: 20}}
+    - {id: gain, component: orpheus.builtin.gain, params: {channels: 1, smoothing_ms: 0}, position: {x: 690, y: 170}}
+    - {id: sink, component: orpheus.builtin.null_sink, params: {channels: 1}, position: {x: 1000, y: 170}}
+  connections:
+    - {from: "sine:out", to: "values:audio_tick"}
+    - {from: "sine:out", to: "gain:in"}
+    - {from: "gain:out", to: "sink:in"}

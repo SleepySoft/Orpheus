@@ -20,6 +20,8 @@ from orpheus_core import schemas
 from orpheus_core.compiler import CompileError, GraphCompiler
 from orpheus_core.project import (
     ControlConnection,
+    Connection,
+    DriveConnection,
     Graph,
     Node,
     PortRef,
@@ -545,6 +547,30 @@ def test_nested_test_fixture_requires_explicit_debug_compile(registry, tmp_path)
         CodeGenerator(local, ROOT).generate(plan, output)
     assert not output.exists()
 
+
+@pytest.mark.parametrize("kind", ["parameter_fixture", "parameter_source"])
+def test_parameter_values_use_explicit_drive_and_existing_before_call_link(compiler, kind):
+    project = make_project({
+        "sine": Node(id="sine", component="orpheus.builtin.signal_gen"),
+        "values": Node(id="values", component=f"orpheus.builtin.{kind}", params={"float_value": -6.0}),
+        "gain": Node(id="gain", component="orpheus.builtin.gain"),
+        "sink": Node(id="sink", component="orpheus.builtin.null_sink"),
+    }, [ctl("values:float_value", "gain:gain_db")])
+    project.flow_mode = "task_sequence"
+    sine = PortRef.parse("sine:out")
+    gain = PortRef.parse("gain:in")
+    values = PortRef.parse("values:audio_tick")
+    project.graph.connections = [Connection(sine, values), Connection(sine, gain),
+                                 Connection(PortRef.parse("gain:out"), PortRef.parse("sink:in"))]
+    project.drive_connections = [DriveConnection(sine, values), DriveConnection(sine, gain)]
+    if kind == "parameter_source":
+        generated = compiler.compile(project, target="win", backend="generated")
+        assert generated.control_links[0]["src_node"] == "values"
+    plan = compiler.compile(project, target="win", backend="dynamic", allow_test_fixtures=kind == "parameter_fixture")
+    assert plan.entry_nodes == ["sine"]
+    assert [edge["node"] for edge in plan.call_graph["sine"]] == ["values", "gain"]
+    assert plan.control_links[0]["delivery"] == "before_call"
+    assert plan.node_configs["values"]["params"]["float_value"] == -6.0
 
 def test_public_parameter_direction_is_enforced():
     sub = Subcomponent(

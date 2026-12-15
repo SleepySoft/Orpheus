@@ -171,5 +171,6 @@ export function useDebugTrace(graph, s, disabled, stale) {
     if (stop && stopKey !== last.current) locate(stop);
     last.current = stop && stopKey;
   }, [locate, stopKey, stop]);
-  return { linked, focus: pick ? selected : stop, stop, pick, phase };
+  const fixture = bindings ? bindings.byPath.get(JSON.stringify(graph?.fixtureEdit?.path)) : undefined;
+  return { linked, focus: pick ? selected : stop, stop, pick, phase, fixture };
 }

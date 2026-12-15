@@ -302,6 +302,26 @@ describe('波形工作台', () => {
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({ op: 'start' }));
   });
 
+  test('夹具开关写入当前暂停点，不发出目标组件写入或推进命令', async () => {
+    const component = 'orpheus.builtin.parameter_fixture';
+    const fixture = { id: 'values', component, source_path: ['values'],
+      config: [{ name: 'bool_value', value: false }, { name: 'channels', value: 1 }] };
+    const state = { ...paused, nodes: [...paused.nodes, fixture] };
+    api.debugStatus.mockResolvedValue(state);
+    api.debugCommand.mockResolvedValue({ ...state, fixture_values: { values: { bool_value: true } } });
+    await render({ graph: { ...graph, fixtureEdit: { path: ['values'] },
+      views: { main: { nodes: [...graph.views.main.nodes, { id: 'values', data: { component } }] } } } });
+    const editor = region('参数测试夹具');
+    expect(editor.querySelector('input[type="number"]')).toBeNull();
+    await act(async () => editor.querySelector('input[type="checkbox"]').click());
+    await click('应用');
+    expect(api.debugCommand).toHaveBeenCalledTimes(1);
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
+      op: 'set_fixture_value', node: 'values', param: 'bool_value', value: true, pause_id: 2,
+    }));
+    expect(editor.querySelector('output').textContent).toContain('当前夹具值：开');
+  });
+
   test('拒收错口、截断或过期的整块快照', async () => {
     const key = JSON.stringify([44, 1, 'src', 'out', 'output', 4, 2, 'f32']);
     const reply = (patch) => ({ ok: true, session_id: paused.session_id, run_id: 8, snapshot: {

@@ -20,7 +20,7 @@ NODES = ("device_in", "delay_line", "device_out")
 pytestmark = pytest.mark.skipif(sys.platform != "win32", reason="首版设备调试支持 Windows")
 
 
-def _fixture(tmp_path):
+def _fixture(tmp_path, components=NODES):
     given = os.environ.get("ORPHEUS_DEBUG_BUILD_DIR")
     build = Path(given) if given else ROOT / "build"
     host = build / "orpheus_debug_host.exe"
@@ -31,7 +31,7 @@ def _fixture(tmp_path):
     libs = root / "build" / "components"
     libs.mkdir(parents=True)
     shutil.copy2(host, root / "build")
-    for component in NODES:
+    for component in components:
         name = f"liborpheus_builtin_{component}.dll"
         assert (build / "components" / name).is_file(), name
         shutil.copy2(build / "components" / name, libs)
@@ -83,6 +83,53 @@ def _until(client, url, predicate, timeout=6):
 
 def _input_at(frame):
     return ((frame % 1024) - 512) / 1024
+
+
+def test_paused_fixture_write_reaches_the_next_control_read(tmp_path, monkeypatch):
+    root, project = _fixture(tmp_path, ("signal_gen", "parameter_fixture", "gain", "null_sink"))
+    graph = json.loads(project.read_text(encoding="utf-8"))
+    graph["graph"] = {
+        "nodes": [{"id": name, "component": "orpheus.builtin." + component, "params": params}
+                  for name, component, params in [
+                      ("sine", "signal_gen", {"frequency": 750, "channels": 1}),
+                      ("values", "parameter_fixture", {"channels": 1}),
+                      ("gain", "gain", {"channels": 1, "smoothing_ms": 0}),
+                      ("sink", "null_sink", {"channels": 1}),
+                  ]],
+        "connections": [{"from": "sine:out", "to": "values:audio_tick"},
+                        {"from": "sine:out", "to": "gain:in"}, {"from": "gain:out", "to": "sink:in"}],
+    }
+    graph["drive_connections"] = [{"from": "sine:out", "to": "values:audio_tick"}, {"from": "sine:out", "to": "gain:in"}]
+    graph["control_connections"] = [{"from": "values:float_value", "to": "gain:gain_db"}]
+    project.write_text(json.dumps(graph), encoding="utf-8")
+    app_module = importlib.import_module("orpheus_core.server.app")
+    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
+    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    url = "/api/projects/debug_fixture/debug"
+    with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
+        ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
+        def send(op, at=None, **extra):
+            return client.post(url + "/command", json={
+                "op": op, "session_id": ready["session_id"],
+                **({"run_id": at["run_id"], "pause_id": at["pause_id"]} if at else {}),
+                **extra,
+            })
+        _body(send("start"))
+        start = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["kind"] == "TICK_BEGIN")
+        assert send("set_fixture_value", start, node="gain", param="gain_db", value=-6).status_code == 400
+        applied = _body(send("set_fixture_value", start, node="values", param="float_value", value=-6))
+        assert applied["fixture_values"]["values"]["float_value"] == -6
+        assert applied["pause_id"] == start["pause_id"]
+        _body(send("next_audio", applied))
+        sine = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["node"] == "sine")
+        _body(send("next_audio", sine))
+        values = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["node"] == "values")
+        _body(send("next_audio", values))
+        gain = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["node"] == "gain")
+        assert gain["current"]["inspection"]["outputs"][0]["samples"][8] == pytest.approx(
+            sine["current"]["inspection"]["outputs"][0]["samples"][8] * 10 ** (-6 / 20), abs=1e-5,
+        )
+        _body(client.post(url + "/close", json={"session_id": ready["session_id"]}))
 
 
 def test_debug_workbench_keeps_contiguous_input_and_delay_history(tmp_path, monkeypatch):

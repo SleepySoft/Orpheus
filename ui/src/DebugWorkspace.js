@@ -51,7 +51,26 @@ function Setup({ busy, disabled, send, options, component, revision }) {
   </section>;
 }
 
-function Execution({ project, compact, s, busy, disabled, send, stale, graph }) {
+function FixtureValue({ param, initial, disabled, apply }) {
+  const [value, setValue] = useState(initial);
+  const checkbox = typeof initial === 'boolean';
+  const integer = param === 'int_value';
+  const valid = checkbox || (value !== '' && Number.isFinite(Number(value))
+    && (!integer || (Number.isInteger(Number(value)) && Number(value) >= -2147483648 && Number(value) <= 2147483647)));
+  return <form className="dbg-flex" onSubmit={(event) => {
+    event.preventDefault();
+    if (!disabled && valid) apply(param, checkbox ? value : Number(value));
+  }}>
+    <label>{({ float_value: '浮点值', int_value: '整数值', bool_value: '开关值' })[param]}{' '}
+      {checkbox ? <input type="checkbox" checked={value} onChange={(event) => setValue(event.target.checked)} />
+        : <input type="number" step={integer ? 1 : 'any'} value={value} onChange={(event) => setValue(event.target.value)} />}
+    </label>
+    <button disabled={disabled || !valid}>应用</button>
+    <output>当前夹具值：{checkbox ? (initial ? '开' : '关') : initial}</output>
+  </form>;
+}
+
+function Execution({ project, compact, s, busy, disabled, send, stale, graph, onCloseFixture }) {
   const [advanced, setAdvanced] = useState(false);
   const waveformTab = useId();
   const waveformPanel = `${waveformTab}-panel`;
@@ -64,7 +83,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
   const ended = s.terminal || (replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT')));
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
-  const { linked, focus, stop, pick, phase } = useDebugTrace(graph, s, locked, stale);
+  const { linked, focus, stop, pick, phase, fixture } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;
   const reader = useSnapshotReader(project, s, !compact && !stale && !unlinked);
   const node = s.nodes?.find((item) => item.id === focus?.id);
@@ -84,6 +103,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
     || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason) ? '组件处理异常' : '');
   const stopName = stop?.path.join(' › ') || s.current?.node;
   const tick = s.current?.tick;
+  const fixtureNode = s.nodes?.find((item) => item.id === fixture?.id && item.component === 'orpheus.builtin.parameter_fixture');
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
       blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} />
@@ -92,6 +112,15 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
       {Number.isSafeInteger(tick) && tick >= 0 && <span aria-label="当前音频块">第 {tick + 1} 块</span>}
     </div>}
     {!unlinked && warning && <p className="dbg-warning" role="status">{warning}</p>}
+    {fixtureNode && <section className="dbg-card" aria-label="参数测试夹具">
+      <div className="dbg-flex"><strong>参数测试夹具</strong><button onClick={onCloseFixture}>关闭</button></div>
+      <p className="dbg-muted">{paused && !ended ? '只写夹具，目标下次取值时读取。' : '暂停后才能写入夹具。'}</p>
+      {fixtureNode.config?.filter(({ name }) => ['float_value', 'int_value', 'bool_value'].includes(name))
+        .map(({ name, value }) => <FixtureValue key={`${fixtureNode.id}:${s.run_id}:${name}`}
+        param={name} initial={s.fixture_values?.[fixtureNode.id]?.[name] ?? value}
+        disabled={disabled || !paused || !!ended}
+        apply={(param, value) => send('set_fixture_value', { node: fixtureNode.id, param, value })} />)}
+    </section>}
     <div className="dbg-tabs" role="tablist" aria-label="调试观测">
       <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>
     </div>
@@ -104,10 +133,10 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph }) 
   </>;
 }
 
-export default function DebugWorkspace({ project, canEdit, onClose, graph }) {
+export default function DebugWorkspace({ project, canEdit, onClose, graph, onCloseFixture }) {
   const [compact, setCompact] = useState(false);
   const { s, active, busy, failure, stale, refresh, send } = useDebugSession(project, canEdit, onClose);
-  const pick = graph?.pick;
+  const pick = graph?.fixtureEdit || graph?.pick;
   const lastPick = useRef(pick);
   useEffect(() => {
     if (pick && lastPick.current !== pick) setCompact(false);
@@ -137,7 +166,7 @@ export default function DebugWorkspace({ project, canEdit, onClose, graph }) {
         {busy && <div role="status">正在等待调试宿主确认</div>}
         {(failure || stale) && <div role="alert">{failure} {stale}</div>}
         {!s ? !stale && <p role="status">正在确认会话…</p> : s.session_id ?
-          <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph }} /> :
+          <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph, onCloseFixture }} /> :
           <Setup disabled={disabled || graph?.changed} options={s.input_options}
             component={graph?.component} revision={graph?.revision} {...{ busy, send }} />}
       </>}

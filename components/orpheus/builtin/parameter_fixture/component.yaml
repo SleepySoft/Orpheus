@@ -1,0 +1,18 @@
+id: orpheus.builtin.parameter_fixture
+name: 参数测试夹具
+category: 测试夹具
+version: 1.0.0
+abi_version: 7
+package_type: source
+test_fixture: true
+description: 由显式驱动调用，通过控制线提供浮点、整数与布尔测试值，不改变音频数据。
+interfaces:
+  tick: {direction: input, type: trigger, optional: true, process: true}
+  audio_tick: {direction: input, type: audio, sample_format: f32, channels: "param:channels", optional: true, process: true}
+  next: {direction: output, type: trigger, drive_port_no: 1}
+  channels: {name: 音频驱动声道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  float_value: {name: 浮点值, type: float, default: 0.0, update_policy: immediate, readback: true, control_source: true}
+  int_value: {name: 整数值, type: int, default: 0, update_policy: immediate, readback: true, control_source: true}
+  bool_value: {name: 开关值, type: bool, default: false, update_policy: immediate, readback: true, control_source: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

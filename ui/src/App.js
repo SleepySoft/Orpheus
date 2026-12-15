@@ -36,6 +36,9 @@ import {
   shapeText,
   shapeEquals,
   isControlHandle,
+  AUTO_PARAMETER_HANDLE,
+  isParameterValueSource,
+  scalarParameterHandle,
   ctlParamId,
   isSubRef,
   subIdOf,
@@ -979,6 +982,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         return;
       }
       if (srcCtl) {
+        if (params.sourceHandle === AUTO_PARAMETER_HANDLE) {
+          const sourceNode = view.nodes.find((node) => node.id === params.source);
+          const target = controlEndpointInfo(view.nodes, params.target, params.targetHandle);
+          const inferred = scalarParameterHandle(target?.schema.type);
+          if (!isParameterValueSource(sourceNode?.data.component) || !inferred) {
+            setStatus('自动参数输出仅支持浮点、整数或布尔标量');
+            return;
+          }
+          params = { ...params, sourceHandle: inferred };
+        }
         // 控制连接：control_source → bindable，类型/形状/更新策略静态校验
         const err = validateControlConnection(view.nodes, params);
         if (err) {
@@ -2584,7 +2597,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 setEdgeInspection(null);
               }
             }}
-            onNodeDoubleClick={onNodeDoubleClick}
+            onNodeDoubleClick={(event, node) => {
+              if (debug && canEdit && !externalChange && node.data.component === 'orpheus.builtin.parameter_fixture') {
+                setDebug((previous) => previous && { ...previous, fixtureEdit: sourcePick(debugCanvas.prefix, node) });
+                return;
+              }
+              onNodeDoubleClick(event, node);
+            }}
             onPaneClick={() => {
               if (debug?.component) return;
               setHighlightedExport(null); setEdgeInspection(null); setSelectedId(null);
@@ -2621,7 +2640,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </CanvasStyleContext.Provider>
         </div>
         {debug ? <DebugWorkspace project={debug.project} canEdit={editLease.canEdit}
-          graph={debugCanvas.graph} onClose={() => setDebug(null)} /> : <>
+          graph={debugCanvas.graph} onClose={() => setDebug(null)}
+          onCloseFixture={() => setDebug((previous) => previous && { ...previous, fixtureEdit: null })} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
           contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
           module={activeSub} node={selectedNode} edge={inspectedEdge}

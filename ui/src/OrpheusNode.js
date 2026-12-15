@@ -2,7 +2,8 @@ import { faultHex } from './runtimeFaults';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position, NodeResizer, useUpdateNodeInternals } from 'reactflow';
-import { resolveShape, shapeText, CTL_PREFIX, driveHandles, DRIVE_IN, DRIVE_OUT } from './graphUtils';
+import { resolveShape, shapeText, CTL_PREFIX, driveHandles, DRIVE_IN, DRIVE_OUT,
+  AUTO_PARAMETER_HANDLE, isParameterValueSource } from './graphUtils';
 import { NODE_WIDGETS } from './nodeWidgets';
 import { NodeActionsContext } from './NodeActionsContext';
 import DriveSequence from './DriveSequence';
@@ -415,6 +416,10 @@ const BodyWidget = NODE_WIDGETS[data.component];
       </div>}
       {runtimeParameters.length > 0 && <div className="node-controls">
         <div className="control-dock-title">运行期接口</div>
+        {showControlLinks && isParameterValueSource(data.component) && <div className="port-row ctl-row src">
+          <span className="ctl-name">按目标类型连接</span>
+          <Handle type="source" position={Position.Right} id={AUTO_PARAMETER_HANDLE} style={{ ...handleStyle, right: -11 }} />
+        </div>}
         {runtimeParameters.map(renderParameterRow)}
       </div>}
       {visibleBulkSlots.length > 0 && <div className="node-bulk-interfaces">

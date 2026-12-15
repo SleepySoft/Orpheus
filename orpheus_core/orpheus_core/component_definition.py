@@ -54,7 +54,7 @@ _PAYLOAD_RATIO = re.compile(
 LIFECYCLE_HOOKS = ("normalize", "validate", "prepare", "reset", "destroy", "set_parameter", "get_parameter", "register_slots", "hook")
 _TOP = {"id", "name", "version", "abi_version", "package_type", "clock_source", "clock_domain",
         "category", "description", "interfaces", "algorithm", "order", "execution", "memory",
-        "platforms", "ui_hidden", "palette_level", "user_owned", "scheduling", "input_alternatives", "deps",
+        "platforms", "ui_hidden", "palette_level", "user_owned", "test_fixture", "scheduling", "input_alternatives", "deps",
         "codegen_template", "bridge_config", "dynamic_interface"}
 _PORT = {"name", "direction", "type", "sample_format", "channels", "block_size", "sample_rate",
          "process", "drive_port_no", "drive_divide", "count", "description", "layout", "frame_size",
@@ -153,7 +153,7 @@ def _metadata(raw):
                 _fail("依赖必须是组件ID或库名称", f"deps[{index}]")
         if len(set(dependencies)) != len(dependencies) or raw["id"] in dependencies:
             _fail("依赖不能重复或引用组件自身", "deps")
-    for key in ("clock_source", "ui_hidden", "user_owned"):
+    for key in ("clock_source", "ui_hidden", "user_owned", "test_fixture"):
         if key in raw and type(raw[key]) is not bool:
             _fail("必须是布尔值", key)
     if "order" in raw and type(raw["order"]) is not int:
