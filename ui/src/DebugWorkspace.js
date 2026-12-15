@@ -51,10 +51,10 @@ function Setup({ busy, disabled, send, options, component, revision }) {
   </section>;
 }
 
-export function ScalarValueEditor({ param, label, initial, disabled, apply, kind, valueLabel = '当前夹具值', children }) {
+export function ScalarValueEditor({ param, label, initial, disabled, apply, kind, valueLabel, children }) {
   const [value, setValue] = useState(initial);
   const checkbox = typeof initial === 'boolean';
-  const integer = kind === 'int' || param === 'int_value';
+  const integer = kind === 'int';
   const valid = checkbox || (value !== '' && Math.abs(Number(value)) <= 3.4028234663852886e38
     && (!integer || (Number.isInteger(Number(value)) && Number(value) >= -2147483648 && Number(value) <= 2147483647)));
   return <form className="dbg-flex" onSubmit={(event) => {
@@ -85,7 +85,7 @@ function PhaseChoices({ label, value, onChange, disabled }) {
   </fieldset>;
 }
 
-function Execution({ project, compact, s, busy, disabled, send, stale, graph, onCloseFixture }) {
+function Execution({ project, compact, s, busy, disabled, send, stale, graph }) {
   const [advanced, setAdvanced] = useState(false);
   const [dbfs, setDbfs] = useState(false);
   const [stepPhases, setStepPhases] = useState(['PUBLISH']);
@@ -94,10 +94,6 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const [parameterNode, setParameterNode] = useState('');
   const [tab, setTab] = useState('waveform');
   const tabsId = useId();
-  const fixtureEdit = graph?.fixtureEdit;
-  useEffect(() => {
-    if (fixtureEdit) setTab('parameters');
-  }, [fixtureEdit]);
   const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
   const device = s.source === 'device';
   const replay = s.source === 'host_replay';
@@ -107,7 +103,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
   const ended = s.terminal || (replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT')));
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
-  const { linked, focus, stop, pick, phase, fixtureFields } = useDebugTrace(graph, s, locked, stale);
+  const { linked, focus, stop, pick, phase } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;
   const reader = useSnapshotReader(project, s, tab === 'waveform' && !compact && !stale && !unlinked);
   const node = s.nodes?.find((item) => item.id === focus?.id);
@@ -132,10 +128,6 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason) ? '组件处理异常' : '');
   const stopName = stop?.path.join(' › ') || s.current?.node;
   const tick = s.current?.tick;
-  const availableFields = fixtureFields.flatMap((field) => {
-    const entry = s.nodes?.find((item) => item.id === field.node)?.config?.find(({ name }) => name === field.param);
-    return entry ? [{ ...field, value: s.fixture_values?.[field.node]?.[field.param] ?? entry.value }] : [];
-  });
   const slots = [...(s.graph_parameters || []), ...(s.parameter_links || [])];
   const parameterNodes = s.nodes?.filter((item) =>
     item.config?.length || item.config_unavailable?.length || slots.some((slot) => slot.node === item.id)) || [];
@@ -182,14 +174,6 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     </div>
     <div role="tabpanel" id={`${tabsId}-parameters-panel`} aria-labelledby={`${tabsId}-parameters`}
       tabIndex={0} hidden={tab !== 'parameters'}>
-      {!unlinked && availableFields.length > 0 && <section className="dbg-card" aria-label="参数测试夹具">
-      <div className="dbg-flex"><strong>参数测试夹具</strong><button onClick={onCloseFixture}>关闭</button></div>
-      <p className="dbg-muted">{paused && !ended ? '只写夹具，目标下次取值时读取。' : '暂停后才能写入夹具。'}</p>
-      {availableFields.map(({ id, node, param, label, value }) => <ScalarValueEditor key={`${node}:${s.run_id}:${id}`}
-        param={param} label={label} initial={value}
-        disabled={disabled || !paused || !!ended}
-        apply={(param, value) => send('set_fixture_value', { node, param, value })} />)}
-    </section>}
     {!unlinked && <section className="dbg-card" aria-label="调试图参数槽">
       <strong>调试图参数槽</strong>
       {parameterNodes.length > 1 && <div><label>参数节点{' '}
@@ -242,10 +226,10 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   </>;
 }
 
-export default function DebugWorkspace({ project, canEdit, onClose, graph, onCloseFixture }) {
+export default function DebugWorkspace({ project, canEdit, onClose, graph }) {
   const [compact, setCompact] = useState(false);
   const { s, active, busy, failure, stale, refresh, send } = useDebugSession(project, canEdit, onClose);
-  const pick = graph?.fixtureEdit || graph?.pick;
+  const pick = graph?.pick;
   const lastPick = useRef(pick);
   useEffect(() => {
     if (pick && lastPick.current !== pick) setCompact(false);
@@ -275,7 +259,7 @@ export default function DebugWorkspace({ project, canEdit, onClose, graph, onClo
         {busy && <div role="status">正在等待调试宿主确认</div>}
         {(failure || stale) && <div role="alert">{failure} {stale}</div>}
         {!s ? !stale && <p role="status">正在确认会话…</p> : s.session_id ?
-          <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph, onCloseFixture }} /> :
+          <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph }} /> :
           <Setup disabled={disabled || graph?.changed} options={s.input_options}
             component={graph?.component} revision={graph?.revision} {...{ busy, send }} />}
       </>}

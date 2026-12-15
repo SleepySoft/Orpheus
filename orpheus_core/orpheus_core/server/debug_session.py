@@ -36,7 +36,6 @@ _TASK_SOURCE = "orpheus.builtin.task_source"
 _HOST_AUDIO = "orpheus.builtin.host_audio"
 _FIFO = "orpheus.builtin.audio_reblock_fifo"
 _SIGNAL_SOURCE = "orpheus.builtin.signal_gen"
-_PARAMETER_FIXTURE = "orpheus.builtin.parameter_fixture"
 _DEBUG_SLOT_DEFAULTS = {
     "orpheus.builtin.gain": {"gain_db_slot": ("float", "gain_db", 0.0)},
     "orpheus.builtin.linear_gain": {"gain_slot": ("float", "gain", 1.0)},
@@ -47,7 +46,7 @@ _DEVICE_COMPONENTS = {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
 _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS
                       | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
 _GRAPH_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS) | {
-    _SIGNAL_SOURCE, _PARAMETER_FIXTURE, "orpheus.builtin.parameter_source", "orpheus.builtin.slot_gain",
+    _SIGNAL_SOURCE, "orpheus.builtin.parameter_source", "orpheus.builtin.slot_gain",
     "orpheus.builtin.audio_sample",
 }
 _NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay", "graph": "graph"}
@@ -400,21 +399,6 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
                 or kind == "float" and type(value) in (float, int) and -_F32_MAX <= value <= _F32_MAX):
             raise HTTPException(400, "图参数值类型不匹配或越界")
         args.update(node=node, port=port, value=value,
-                    run_id=_integer(body.get("run_id"), "run_id", 1),
-                    pause_id=_integer(body.get("pause_id"), "pause_id", 1))
-    elif op == "set_fixture_value":
-        node, param, value = body.get("node"), body.get("param"), body.get("value")
-        cfg = plan.node_configs.get(node) if isinstance(node, str) else None
-        if not cfg or cfg["component"] != _PARAMETER_FIXTURE:
-            raise HTTPException(400, "调试只能写参数测试夹具")
-        if param == "float_value":
-            if type(value) not in (int, float) or not -_F32_MAX <= value <= _F32_MAX:
-                raise HTTPException(400, "夹具值必须是有限的 f32 数值")
-        elif param == "int_value":
-            _integer(value, "夹具整数值", -(1 << 31), (1 << 31) - 1)
-        elif param != "bool_value" or type(value) is not bool:
-            raise HTTPException(400, "无可写的夹具参数，或值不是布尔值")
-        args.update(node=node, param=param, value=value,
                     run_id=_integer(body.get("run_id"), "run_id", 1),
                     pause_id=_integer(body.get("pause_id"), "pause_id", 1))
     elif op in ("watch", "breakpoint"):
@@ -771,7 +755,7 @@ class _Session:
             raise HTTPException(409, "正弦源已结束；如需重跑请关闭后重新打开")
         if op in _MOVES and args["pause_id"] != self.last.get("pause_id"):
             raise HTTPException(409, "暂停点已变化，请刷新状态")
-        if op in ("set_fixture_value", "set_graph_parameter") and (self.last.get("state") != "PAUSED"
+        if op == "set_graph_parameter" and (self.last.get("state") != "PAUSED"
                 or args["pause_id"] != self.last.get("pause_id") or self.last.get("terminal")):
             raise HTTPException(409, "只允许在当前有效暂停点写入调试值")
         if self.host is None:
@@ -824,11 +808,6 @@ class _Session:
                                   else {k: args[k] for k in ("node", "kind", "port")} if args["kind"] else None)
         elif op == "watch":
             self.confirmed[op] = {k: args[k] for k in ("node", "port")}
-        elif op == "set_fixture_value":
-            values = self.confirmed.get("fixture_values", {})
-            self.confirmed["fixture_values"] = {**values, args["node"]: {
-                **values.get(args["node"], {}), args["param"]: args["value"],
-            }}
         reply = {**reply, **self.confirmed}
         self.last = {k: v for k, v in reply.items() if k != "history"}
         if op == "stop" or reply["state"] == "STOPPED":

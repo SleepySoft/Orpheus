@@ -1,13 +1,13 @@
 version: 0.1.0
 metadata:
   name: 多路参数测试面板
-  description: 用现有复合组件的公开参数，把多个夹具实例组合成一个带独立输出的面板。
+  description: 用复合组件公开参数，把多个参数源组合成一个带独立输出的面板。
 target: win
 flow_mode: task_sequence
 sample_rate: 48000
 block_size: 128
 subcomponents:
-  - id: fixture_panel
+  - id: source_panel
     name: 多路参数面板
     ports:
       - {id: audio_tick, direction: input, maps_to: "first:audio_tick"}
@@ -16,8 +16,8 @@ subcomponents:
       - {id: second_gain, name: 第二级增益, direction: output, maps_to: "second:float_value", type: float, control_source: true}
     graph:
       nodes:
-        - {id: first, component: orpheus.builtin.parameter_fixture, params: {channels: 1, float_value: -6}, position: {x: 40, y: 120}}
-        - {id: second, component: orpheus.builtin.parameter_fixture, params: {float_value: -12}, position: {x: 360, y: 120}}
+        - {id: first, component: orpheus.builtin.parameter_source, params: {channels: 1, float_value: -6}, position: {x: 40, y: 120}}
+        - {id: second, component: orpheus.builtin.parameter_source, params: {float_value: -12}, position: {x: 360, y: 120}}
       connections: []
       drive_connections:
         - {from: "first:next", to: "second:tick"}
@@ -30,7 +30,7 @@ control_connections:
 graph:
   nodes:
     - {id: sine, component: orpheus.builtin.signal_gen, params: {channels: 1}, position: {x: 40, y: 180}}
-    - {id: panel, component: "sub:fixture_panel", position: {x: 350, y: 20}}
+    - {id: panel, component: "sub:source_panel", position: {x: 350, y: 20}}
     - {id: gain_a, component: orpheus.builtin.gain, params: {channels: 1, smoothing_ms: 0}, position: {x: 670, y: 180}}
     - {id: gain_b, component: orpheus.builtin.gain, params: {channels: 1, smoothing_ms: 0}, position: {x: 970, y: 180}}
     - {id: sink, component: orpheus.builtin.null_sink, params: {channels: 1}, position: {x: 1270, y: 180}}

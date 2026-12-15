@@ -55,6 +55,9 @@ test('工程分组置顶且默认收起，展开去重并保留只读和全局�
   act(() => section('工程子组件').click());
   act(() => section('工程定制组件').click());
   expect(ids()).toEqual(['sub:test.imported', 'sub:test.editable', 'test.local', 'test.owned', 'test.shared']);
+  expect(section('工程子组件').parentElement.textContent).toContain('test.editable');
+  expect(section('工程定制组件').parentElement.textContent).toContain('test.local');
+  expect(section('基础').parentElement.contains(section('测试'))).toBe(true);
   const imported = container.querySelector('.palette-item');
   expect(imported.querySelector('.palette-item-del')).toBeNull();
   const editable = container.querySelectorAll('.palette-item')[1];
@@ -113,7 +116,7 @@ test('通用组件按功能顺序排列，未知分类仍可显示在末尾', ()
 
 test('默认显示常用组件，展开高级，搜索仍覆盖全部并沿用分类与order', () => {
   const items = [
-    { id: 'advanced', name: '测试高级', category: '滤波与均衡', order: 30, palette_level: 'advanced' },
+    { id: 'orpheus.builtin.host_audio', name: '测试高级', category: '输入与输出', order: 30, palette_level: 'advanced' },
     { id: 'late', name: '测试甲', category: '路由与混音', order: 20 },
     { id: 'first', name: '测试乙', category: '路由与混音', order: 10 },
     { id: 'only-advanced', name: '测试独立高级', category: '工程与平台', order: 10, palette_level: 'advanced' },
@@ -123,15 +126,24 @@ test('默认显示常用组件，展开高级，搜索仍覆盖全部并沿用�
   expect(section('工程与平台')).toBeNull();
   const toggle = container.querySelector('input[type="checkbox"]');
   act(() => toggle.click());
-  expect(ids()).toEqual(['first', 'late', 'advanced', 'only-advanced']);
+  expect(ids()).toEqual(['orpheus.builtin.host_audio', 'first', 'late', 'only-advanced']);
   act(() => toggle.click());
+  act(() => section('路由与混音').click());
   const input = container.querySelector('.palette-search');
   act(() => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '测试');
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
-  expect(ids()).toEqual(['first', 'late', 'advanced', 'only-advanced']);
+  expect(ids()).toEqual(['orpheus.builtin.host_audio', 'first', 'late', 'only-advanced']);
+  expect(section('输入与输出').parentElement.textContent).toContain('orpheus.builtin.host_audio');
+  expect(section('路由与混音').parentElement.textContent).toContain('first');
   expect(container.querySelectorAll('.palette-level')).toHaveLength(2);
+  act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, '');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(section('输入与输出')).toBeNull();
+  expect(section('路由与混音').getAttribute('aria-expanded')).toBe('false');
 });
 
 test('工程私有高级组件不受公共库筛选影响', () => {

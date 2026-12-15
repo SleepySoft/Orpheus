@@ -548,11 +548,10 @@ def test_nested_test_fixture_requires_explicit_debug_compile(registry, tmp_path)
     assert not output.exists()
 
 
-@pytest.mark.parametrize("kind", ["parameter_fixture", "parameter_source"])
-def test_parameter_values_use_explicit_drive_and_existing_before_call_link(compiler, kind):
+def test_parameter_values_use_explicit_drive_and_existing_before_call_link(compiler):
     project = make_project({
         "sine": Node(id="sine", component="orpheus.builtin.signal_gen"),
-        "values": Node(id="values", component=f"orpheus.builtin.{kind}", params={"float_value": -6.0}),
+        "values": Node(id="values", component="orpheus.builtin.parameter_source", params={"float_value": -6.0}),
         "gain": Node(id="gain", component="orpheus.builtin.gain"),
         "sink": Node(id="sink", component="orpheus.builtin.null_sink"),
     }, [ctl("values:float_value", "gain:gain_db")])
@@ -563,10 +562,9 @@ def test_parameter_values_use_explicit_drive_and_existing_before_call_link(compi
     project.graph.connections = [Connection(sine, values), Connection(sine, gain),
                                  Connection(PortRef.parse("gain:out"), PortRef.parse("sink:in"))]
     project.drive_connections = [DriveConnection(sine, values), DriveConnection(sine, gain)]
-    if kind == "parameter_source":
-        generated = compiler.compile(project, target="win", backend="generated")
-        assert generated.control_links[0]["src_node"] == "values"
-    plan = compiler.compile(project, target="win", backend="dynamic", allow_test_fixtures=kind == "parameter_fixture")
+    generated = compiler.compile(project, target="win", backend="generated")
+    assert generated.control_links[0]["src_node"] == "values"
+    plan = compiler.compile(project, target="win", backend="dynamic")
     assert plan.entry_nodes == ["sine"]
     assert [edge["node"] for edge in plan.call_graph["sine"]] == ["values", "gain"]
     assert plan.control_links[0]["delivery"] == "before_call"
@@ -575,9 +573,9 @@ def test_parameter_values_use_explicit_drive_and_existing_before_call_link(compi
 
 def test_composite_parameter_panel_keeps_independent_outputs(compiler, registry):
     root = Path(__file__).with_name("fixtures")
-    project = ProjectLoader(registry).load(root / "parameter_fixture_panel.yaml")
+    project = ProjectLoader(registry).load(root / "parameter_source_panel.yaml")
     flat = flatten_project(project, registry)
-    plan = compiler.compile(flat, target="win", backend="dynamic", allow_test_fixtures=True)
+    plan = compiler.compile(flat, target="win", backend="dynamic")
     assert [(link["src_node"], link["dst_node"]) for link in plan.control_links] == [
         ("panel__first", "gain_a"), ("panel__second", "gain_b"),
     ]

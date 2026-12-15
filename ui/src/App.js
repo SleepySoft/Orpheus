@@ -1,7 +1,7 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
 import DebugWorkspace, { ScalarValueEditor } from './DebugWorkspace';
-import { fixtureFieldsAt, sourcePick } from './audioDebugModel';
+import { sourcePick } from './audioDebugModel';
 import { DebugMarker, useDebugCanvas } from './DebugGraph';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
@@ -2628,16 +2628,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 setEdgeInspection(null);
               }
             }}
-            onNodeDoubleClick={(event, node) => {
-              if (debug && canEdit && !externalChange) {
-                const pick = sourcePick(debugCanvas.prefix, node);
-                if (fixtureFieldsAt(debug.views, pick?.path).length) {
-                  setDebug((previous) => previous && { ...previous, fixtureEdit: pick });
-                  return;
-                }
-              }
-              onNodeDoubleClick(event, node);
-            }}
+            onNodeDoubleClick={onNodeDoubleClick}
             onPaneClick={() => {
               if (debug?.component) return;
               setHighlightedExport(null); setEdgeInspection(null); setSelectedId(null);
@@ -2674,8 +2665,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </CanvasStyleContext.Provider>
         </div>
         {debug ? <DebugWorkspace project={debug.project} canEdit={editLease.canEdit}
-          graph={debugCanvas.graph} onClose={() => setDebug(null)}
-          onCloseFixture={() => setDebug((previous) => previous && { ...previous, fixtureEdit: null })} /> : <>
+          graph={debugCanvas.graph} onClose={() => setDebug(null)} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
           contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
           module={activeSub} node={selectedNode} edge={inspectedEdge}

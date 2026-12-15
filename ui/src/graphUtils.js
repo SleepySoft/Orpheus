@@ -54,7 +54,7 @@ export function resolveExprValue(expr, params, component) {
 /** 控制链路 handle id 前缀：ctl:<paramId>（与音频端口 handle 严格区分）。 */
 export const CTL_PREFIX = 'ctl:';
 export const AUTO_PARAMETER_HANDLE = `${CTL_PREFIX}@auto`;
-export const isParameterValueSource = (id) => id === 'orpheus.builtin.parameter_fixture' || id === 'orpheus.builtin.parameter_source';
+export const isParameterValueSource = (id) => id === 'orpheus.builtin.parameter_source';
 export const scalarParameterHandle = (type) => ['float', 'int', 'bool'].includes(type) ? `${CTL_PREFIX}${type}_value` : null;
 export const BRIDGE_COMPONENT = 'orpheus.builtin.access_bridge';
 export const LEGACY_UART_COMPONENT = 'orpheus.builtin.uart_link';

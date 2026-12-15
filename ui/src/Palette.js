@@ -46,21 +46,11 @@ function countItems(node) {
   return n;
 }
 
-function catalogSort(a, b) {
-  const pa = (a.category || '未分类').split('/');
-  const pb = (b.category || '未分类').split('/');
-  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
-    const compared = i === 0 ? topSort(pa[i] || '', pb[i] || '')
-      : (pa[i] || '').localeCompare(pb[i] || '', 'zh');
-    if (compared) return compared;
-  }
-  return leafSort(a, b);
-}
-
 /** Left-hand palette: project subcomponents + category tree of global components. */
 export default function Palette({ components, subsMeta, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowResources, onCreateSource, readOnly = false }) {
   const catalogById = useMemo(() => Object.fromEntries(components.map((component) => [component.id, component])), [components]);
   const [collapsed, setCollapsed] = useState({ '@project-subs': true, '@project-custom': true });
+  const [searchCollapsed, setSearchCollapsed] = useState({});
   const [query, setQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
 
@@ -77,37 +67,29 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
     [visibleComponents]
   );
   const publicComponents = useMemo(
-    () => visibleComponents.filter((component) => !component.project_local && !component.user_owned).sort(catalogSort),
+    () => visibleComponents.filter((component) => !component.project_local && !component.user_owned),
     [visibleComponents]
   );
   const advancedCount = publicComponents.filter((component) => component.palette_level === 'advanced').length;
-  const tree = useMemo(
-    () => buildTree(publicComponents.filter((component) => showAdvanced || component.palette_level !== 'advanced')),
-    [publicComponents, showAdvanced]
-  );
+  const searching = query.trim().length > 0;
+  const matches = (item) => !searching
+    || fuzzyMatch(query, item.name, item.id, item.category || '', item.description || '');
+  const subs = projectSubs.filter(({ item }) => matches(item));
+  const custom = projectCustom.filter(matches).map((item) => ({ item, deletable: false }));
+  const publicItems = publicComponents.filter((item) =>
+    (searching || showAdvanced || item.palette_level !== 'advanced') && matches(item));
+  const tree = buildTree(publicItems);
+  const resultCount = subs.length + custom.length + publicItems.length;
+  const folded = searching ? searchCollapsed : collapsed;
 
   const onDragStart = (event, componentId) => {
     event.dataTransfer.setData('application/orpheus-component', componentId);
     event.dataTransfer.effectAllowed = 'move';
   };
 
-  const toggle = (path) => setCollapsed((prev) => ({ ...prev, [path]: !prev[path] }));
-
-  // 模糊搜索：中文显示名 / 英文 id / 分类路径 / 描述均参与匹配；命中时平铺展示结果
-  const flat = useMemo(
-    () => [
-      ...projectSubs,
-      ...projectCustom.map((item) => ({ item, deletable: false })),
-      ...publicComponents.map((item) => ({ item, deletable: false })),
-    ],
-    [projectSubs, projectCustom, publicComponents]
+  const toggle = (path) => (searching ? setSearchCollapsed : setCollapsed)(
+    (prev) => ({ ...prev, [path]: !prev[path] })
   );
-  const searching = query.trim().length > 0;
-  const results = searching
-    ? flat.filter(({ item }) =>
-        fuzzyMatch(query, item.name, item.id, item.category || '', item.description || '')
-      )
-    : [];
 
   const renderItem = (c, deletable = false) => (
     <div
@@ -187,14 +169,14 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
         type="button"
         className="palette-category-header section"
         aria-label={name}
-        aria-expanded={!collapsed[path]}
+        aria-expanded={!folded[path]}
         onClick={() => toggle(path)}
       >
-        <span className="palette-caret">{collapsed[path] ? '▶' : '▼'}</span>
+        <span className="palette-caret">{folded[path] ? '▶' : '▼'}</span>
         {name}
         <span className="palette-count">{entries.length}</span>
       </button>
-      {!collapsed[path] && entries.map(({ item, deletable }) => renderItem(item, deletable))}
+      {!folded[path] && entries.map(({ item, deletable }) => renderItem(item, deletable))}
     </div>
   );
 
@@ -214,15 +196,15 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
                 type="button"
                 className={`palette-category-header${depth > 0 ? ' sub' : ''}`}
                 aria-label={ch.name}
-                aria-expanded={!collapsed[cp]}
+                aria-expanded={!folded[cp]}
                 style={depth > 0 ? { marginLeft: depth * 10 } : undefined}
                 onClick={() => toggle(cp)}
               >
-                <span className="palette-caret">{collapsed[cp] ? '▶' : '▼'}</span>
+                <span className="palette-caret">{folded[cp] ? '▶' : '▼'}</span>
                 {ch.name}
                 <span className="palette-count">{count}</span>
               </button>
-              {!collapsed[cp] && renderNode(ch, cp, depth + 1)}
+              {!folded[cp] && renderNode(ch, cp, depth + 1)}
             </div>
           );
         })}
@@ -251,20 +233,12 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
           <small>搜索包含全部组件</small>
         </label>
       )}
-      {searching ? (
-        <div className="palette-category">
-          <div className="palette-category-header static">搜索结果（{results.length}）</div>
-          {results.length === 0 && <p className="muted">无匹配组件</p>}
-          {results.map(({ item, deletable }) => renderItem(item, deletable))}
-        </div>
-      ) : (
-        <>
-      {renderProjectSection('工程子组件', '@project-subs', projectSubs)}
-      {renderProjectSection('工程定制组件', '@project-custom', projectCustom.map((item) => ({ item, deletable: false })))}
+      {searching && <div className="palette-category-header static">搜索结果（{resultCount}）</div>}
+      {renderProjectSection('工程子组件', '@project-subs', subs)}
+      {renderProjectSection('工程定制组件', '@project-custom', custom)}
       {tree.children.size > 0 && renderNode(tree, '', 0)}
-      {visibleComponents.length === 0 && projectSubs.length === 0 && <p className="muted">后端未连接或无组件</p>}
-        </>
-      )}
+      {searching && resultCount === 0 && <p className="muted">无匹配组件</p>}
+      {!searching && visibleComponents.length === 0 && projectSubs.length === 0 && <p className="muted">后端未连接或无组件</p>}
     </div>
   );
 }

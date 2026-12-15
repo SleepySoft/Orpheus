@@ -348,26 +348,6 @@ describe('波形工作台', () => {
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({ op: 'start' }));
   });
 
-  test('夹具开关写入当前暂停点，不发出目标组件写入或推进命令', async () => {
-    const component = 'orpheus.builtin.parameter_fixture';
-    const fixture = { id: 'values', component, source_path: ['values'],
-      config: [{ name: 'bool_value', value: false }, { name: 'channels', value: 1 }] };
-    const state = { ...paused, nodes: [...paused.nodes, fixture] };
-    api.debugStatus.mockResolvedValue(state);
-    api.debugCommand.mockResolvedValue({ ...state, fixture_values: { values: { bool_value: true } } });
-    await render({ graph: { ...graph, fixtureEdit: { path: ['values'] },
-      views: { main: { nodes: [...graph.views.main.nodes, { id: 'values', data: { component } }] } } } });
-    const editor = region('参数测试夹具');
-    expect(editor.querySelector('input[type="number"]')).toBeNull();
-    await act(async () => editor.querySelector('input[type="checkbox"]').click());
-    await click('应用');
-    expect(api.debugCommand).toHaveBeenCalledTimes(1);
-    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
-      op: 'set_fixture_value', node: 'values', param: 'bool_value', value: true, pause_id: 2,
-    }));
-    expect(editor.querySelector('output').textContent).toContain('当前夹具值：开');
-  });
-
   test('图参数提交后显示新版本，同时保留本次已绑定的旧值', async () => {
     const slot = { node: 'gain', port: 'invert', kind: 'bool', value: false, version: 1,
       bound_value: false, bound_version: 1 };
@@ -434,30 +414,6 @@ describe('波形工作台', () => {
     await click('应用');
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
       op: 'set_graph_parameter', node: 'src', port: 'value', value: true,
-    }));
-  });
-
-  test('复合面板的两个同类型公开出口分别写入各自的夹具实例', async () => {
-    const component = 'orpheus.builtin.parameter_fixture';
-    const names = ['left', 'right'];
-    const fixtureNodes = names.map((id) => ({ id, data: { component } }));
-    const views = { main: { nodes: [...graph.views.main.nodes, { id: 'panel', data: {
-      component: 'sub:panel',
-      parameters: names.map((id) => ({ id, name: id, direction: 'output', maps_to: `${id}:float_value` })),
-    } }] }, 'sub:panel': { nodes: fixtureNodes } };
-    const state = { ...paused, nodes: [...paused.nodes, ...names.map((id) => ({
-      id: `panel__${id}`, component, source_path: ['panel', id], config: [{ name: 'float_value', value: -6 }],
-    }))] };
-    api.debugStatus.mockResolvedValue(state);
-    api.debugCommand.mockResolvedValue(state);
-    await render({ graph: { ...graph, views, fixtureEdit: { path: ['panel'] } } });
-    const forms = [...region('参数测试夹具').querySelectorAll('form')];
-    expect(forms).toHaveLength(2);
-    expect(forms[0].querySelector('label').textContent).toContain('left');
-    expect(forms[1].querySelector('label').textContent).toContain('right');
-    await act(async () => forms[1].querySelector('button').click());
-    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({
-      op: 'set_fixture_value', node: 'panel__right', param: 'float_value', value: -6,
     }));
   });
 

@@ -256,14 +256,14 @@ def test_linked_graph_parameter_only_reads_published_value(tmp_path, monkeypatch
         _body(client.post(url + "/close", json={"session_id": ready["session_id"]}))
 
 
-def test_paused_fixture_write_reaches_the_next_control_read(tmp_path, monkeypatch):
-    root, project = _fixture(tmp_path, ("signal_gen", "parameter_fixture", "gain", "null_sink"))
+def test_parameter_source_still_drives_gain_in_graph_debugging(tmp_path, monkeypatch):
+    root, project = _fixture(tmp_path, ("signal_gen", "parameter_source", "gain", "null_sink"))
     graph = json.loads(project.read_text(encoding="utf-8"))
     graph["graph"] = {
         "nodes": [{"id": name, "component": "orpheus.builtin." + component, "params": params}
                   for name, component, params in [
                       ("sine", "signal_gen", {"frequency": 750, "channels": 1}),
-                      ("values", "parameter_fixture", {"channels": 1}),
+                      ("values", "parameter_source", {"channels": 1, "float_value": -6.0}),
                       ("gain", "gain", {"channels": 1, "smoothing_ms": 0}),
                       ("sink", "null_sink", {"channels": 1}),
                   ]],
@@ -287,11 +287,7 @@ def test_paused_fixture_write_reaches_the_next_control_read(tmp_path, monkeypatc
             })
         _body(send("start"))
         start = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["kind"] == "TICK_BEGIN")
-        assert send("set_fixture_value", start, node="gain", param="gain_db", value=-6).status_code == 400
-        applied = _body(send("set_fixture_value", start, node="values", param="float_value", value=-6))
-        assert applied["fixture_values"]["values"]["float_value"] == -6
-        assert applied["pause_id"] == start["pause_id"]
-        _body(send("next_audio", applied))
+        _body(send("next_audio", start))
         sine = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["node"] == "sine")
         _body(send("next_audio", sine))
         values = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["node"] == "values")
