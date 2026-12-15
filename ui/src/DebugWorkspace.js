@@ -3,7 +3,7 @@ import { useDebugTrace } from './DebugGraph';
 import { useSnapshotReader } from './DebugBlock';
 import DebugToolbar from './DebugToolbar';
 import DebugWaveforms from './DebugWaveforms';
-import { boundaries, stateNames } from './audioDebugModel';
+import { boundaries, stateNames, stopPhaseChoices } from './audioDebugModel';
 import useDebugSession from './useDebugSession';
 import './DebugWorkspace.css';
 
@@ -71,9 +71,26 @@ export function ScalarValueEditor({ param, label, initial, disabled, apply, kind
   </form>;
 }
 
+function PhaseChoices({ label, value, onChange, disabled }) {
+  return <fieldset disabled={disabled}>
+    <legend>{label}</legend>
+    <div className="dbg-flex">
+      {stopPhaseChoices.map(([phase, name]) => <label key={phase}>
+        <input type="checkbox" checked={value.includes(phase)}
+          disabled={value.length === 1 && value.includes(phase)}
+          onChange={({ target }) => onChange(target.checked ? [...value, phase] : value.filter((item) => item !== phase))} />
+        {name}
+      </label>)}
+    </div>
+  </fieldset>;
+}
+
 function Execution({ project, compact, s, busy, disabled, send, stale, graph, onCloseFixture }) {
   const [advanced, setAdvanced] = useState(false);
   const [dbfs, setDbfs] = useState(false);
+  const [stepPhases, setStepPhases] = useState(['PUBLISH']);
+  const [breakPhases, setBreakPhases] = useState(['PUBLISH']);
+  const [breakPort, setBreakPort] = useState({ node: '', port: '' });
   const waveformTab = useId();
   const waveformPanel = `${waveformTab}-panel`;
   const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
@@ -89,9 +106,14 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const unlinked = graph && !linked;
   const reader = useSnapshotReader(project, s, !compact && !stale && !unlinked);
   const node = s.nodes?.find((item) => item.id === focus?.id);
+  const configurable = s.capabilities?.stop_phases === true;
+  const breakpointNode = s.nodes?.find((item) => item.id === s.breakpoint?.node);
+  const configuredPort = (id) => breakPhases.includes('PUBLISH') && breakPort.node === id ? breakPort.port : '';
+  const applyBreakpoint = (id) => send('breakpoint', { node: id, phases: breakPhases, port: configuredPort(id) });
   useImperativeHandle(graph?.quick || null, () => (id) => {
     if (locked || unlinked || !s.nodes.some((item) => item.id === id)) return;
-    const remove = s.breakpoint?.node === id && s.breakpoint.kind === 'ENTER';
+    const remove = s.breakpoint?.node === id && (configurable || s.breakpoint.kind === 'ENTER');
+    if (configurable && !remove) { applyBreakpoint(id); return; }
     send('breakpoint', { node: remove ? '' : id, kind: remove ? '' : 'ENTER', port: '' });
   });
   const end = s.current?.kind === 'TICK_END' || s.reason === 'WAIT_INPUT';
@@ -99,7 +121,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     if (device && (op === 'start' || op === 'return_live')
       && !window.confirm(op === 'start' ? '使用默认麦克风采集和播放？可能出声，暂停调试时会断音。'
         : '放弃未处理的缓存，重建算法历史并从新输入恢复设备输出？')) return;
-    send(op);
+    send(op, configurable && op === 'next_audio' ? { phases: stepPhases } : undefined);
   };
   const warning = s.complete === false ? '调试宿主未完整收尾' : boundaries[s.reason]
     || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason) ? '组件处理异常' : '');
@@ -112,12 +134,27 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const graphSlots = s.graph_parameters?.filter((item) => item.node === node?.id) || [];
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
-      blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} />
+      blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} configurable={configurable} />
     {!unlinked && phase && <div className="dbg-stop-summary dbg-flex">
       <p role="status" aria-label="当前停点">停点：{stopName ? `${stopName} · ` : ''}{phase}</p>
       {Number.isSafeInteger(tick) && tick >= 0 && <span aria-label="当前音频块">第 {tick + 1} 块</span>}
     </div>}
     {!unlinked && warning && <p className="dbg-warning" role="status">{warning}</p>}
+    {configurable && !unlinked && <details className="dbg-card">
+      <summary>停点设置</summary>
+      <PhaseChoices label="单步停点" value={stepPhases} onChange={setStepPhases} disabled={disabled} />
+      <PhaseChoices label="节点断点" value={breakPhases} onChange={setBreakPhases} disabled={locked} />
+      {breakPhases.includes('PUBLISH') && (breakpointNode || node) && <label>发布端口{' '}
+        <select value={configuredPort((breakpointNode || node).id)} disabled={locked}
+          onChange={(event) => setBreakPort({ node: (breakpointNode || node).id, port: event.target.value })}>
+          <option value="">任意输出端口</option>
+          {(breakpointNode || node).outputs?.map((port) => <option key={port} value={port}>{port}</option>)}
+        </select>
+      </label>}
+      {breakpointNode ? <button type="button" disabled={locked}
+        onClick={() => applyBreakpoint(breakpointNode.id)}>应用到断点 · {breakpointNode.id}</button>
+        : <p className="dbg-muted">点画布上的断点圆，将设置应用到该节点。</p>}
+    </details>}
     {availableFields.length > 0 && <section className="dbg-card" aria-label="参数测试夹具">
       <div className="dbg-flex"><strong>参数测试夹具</strong><button onClick={onCloseFixture}>关闭</button></div>
       <p className="dbg-muted">{paused && !ended ? '只写夹具，目标下次取值时读取。' : '暂停后才能写入夹具。'}</p>

@@ -1778,6 +1778,7 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
             ? static_cast<double>(ctx.frame_index) / ctx.sample_rate : 0.0;
     }
 
+    if (debug) debug->enter(inst, cfg, ctx, true);
     if (runtime.plan_.flow_mode == "task_sequence") {
         const int result = runtime.control_tick_for_task(nullptr, &node_id);
         if (result != ORPHEUS_OK) return result;

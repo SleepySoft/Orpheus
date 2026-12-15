@@ -73,7 +73,7 @@ function useDock() {
 }
 
 export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, disabled, run,
-  armed, paused, stopped, ended, end, liveAvailable }) {
+  armed, paused, stopped, ended, end, liveAvailable, configurable }) {
   const { bar, grip } = useDock();
   const resume = s.source === 'device' ? '启动设备调试' : s.source === 'host_replay' ? '启动宿主调试'
     : s.source === 'graph' ? '启动原输入调试' : '启动合成调试';
@@ -81,7 +81,8 @@ export default function DebugToolbar({ s, concise, toggleMode, busy, blocked, di
   const audioStep = s.capabilities?.next_audio === true;
   const acrossTicks = audioStep && s.capabilities.next_audio_across_ticks === true;
   const modern = audioStep || s.capabilities?.next_call === true;
-  const [primaryOp, primaryLabel, primaryHint] = audioStep ? nextAudioStep : nextCallStep;
+  const [primaryOp, primaryLabel, primaryHint] = configurable
+    ? ['next_audio', '下一停点', '停在下一个所选阶段'] : audioStep ? nextAudioStep : nextCallStep;
   const move = (op, label, hint, tone) => {
     const reason = stepReason(s, op);
     return <Tool key={op} action={op} label={label} hint={reason || hint} tone={tone}

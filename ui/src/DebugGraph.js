@@ -96,6 +96,7 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
     const classes = [node.className, stop && 'dbg-stop-node', selected && 'dbg-selected-node',
       point && 'dbg-break-node'].filter(Boolean).join(' ');
     const marker = (mapped || enter || stop || point) ? { stop, point, enter, phase: active.phase, nested: !mapped,
+      configurable: active.configurable,
       breakpoint: point ? active.breakpoint : null, disabled: active.disabled,
       toggle: mapped && (() => quick.current?.(mapped.id)) } : null;
     const zIndex = stop ? 11000 : selected ? 10000 : point ? 9000 : node.zIndex;
@@ -109,12 +110,13 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
 export function DebugMarker({ id, marker }) {
   const { zoom } = useViewport();
   if (!marker) return null;
-  const { stop, point, enter, nested, toggle, disabled, breakpoint } = marker;
+  const { stop, point, enter, nested, toggle, disabled, breakpoint, configurable } = marker;
   const scale = stop ? 1 : zoom;
   const entry = !!point && breakpoint?.kind === 'ENTER';
-  const title = (entry ? '清除断点' : '设置入口断点') + '：' + id;
+  const armed = configurable ? !!point : entry;
+  const title = (armed ? '清除断点' : configurable ? '设置断点' : '设置入口断点') + '：' + id;
   const other = !entry && point && breakpoint;
-  const kind = other && (eventNames[other.kind] || other.kind);
+  const kind = other && (other.phases || [other.kind]).map((phase) => eventNames[phase] || phase).join('／');
   return <NodeToolbar nodeId={id} isVisible position={Position.Top} align="start" offset={12 * scale}
     className="dbg-node-overlay">
     <div style={{ transform: `scale(${scale})` }} className={`dbg-node-marker nodrag nopan${stop ? ' dbg-node-marker-stop' : ''}`}
@@ -123,12 +125,12 @@ export function DebugMarker({ id, marker }) {
         title={'进入复合组件：' + id} onDoubleClick={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); enter(); }}>↳</button>}
       {toggle && <button type="button" className="nodrag nopan dbg-breakpoint" aria-label={title}
-        title={other ? title + '（替换' + kind + '断点）' : title} aria-pressed={entry} disabled={disabled}
+        title={other ? title + ' · ' + kind : title} aria-pressed={armed} disabled={disabled}
         onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}
         onClick={(e) => { e.stopPropagation(); toggle(); }}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" fill={entry ? 'currentColor' : 'white'} />
+          <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.5" fill={armed ? 'currentColor' : 'white'} />
         </svg>
       </button>}
       {nested && point && <span className="dbg-armed">内有断点</span>}
@@ -157,6 +159,7 @@ export function useDebugTrace(graph, s, disabled, stale) {
   const point = find(s.breakpoint);
   const publish = graph?.publish;
   const locate = graph?.locate;
+  const configurable = s.capabilities?.stop_phases === true;
   const last = useRef('');
   useLayoutEffect(() => {
     if (!publish) return;
@@ -164,8 +167,8 @@ export function useDebugTrace(graph, s, disabled, stale) {
       pub: parentPublication(s.events, pause) };
     const output = portType === 'audio' && pause.valid_frames > 0 ? pause : null;
     publish(bindings && running ? { revision: s.project_revision, bindings, stop, stopKey, selected, point, disabled,
-      phase, breakpoint: s.breakpoint, delivery, output } : null);
-  }, [publish, bindings, running, s.project_revision, stop, stopKey, selected, point, disabled, pause, s.events, s.breakpoint, phase, portType]);
+      phase, breakpoint: s.breakpoint, delivery, output, configurable } : null);
+  }, [publish, bindings, running, s.project_revision, stop, stopKey, selected, point, disabled, pause, s.events, s.breakpoint, phase, portType, configurable]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {
     if (stop && stopKey !== last.current) locate(stop);

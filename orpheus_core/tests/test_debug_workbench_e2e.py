@@ -107,19 +107,30 @@ def test_graph_parameter_is_bound_before_enter_and_not_rebound_on_continue(tmp_p
             return _until(client, url + "/status", lambda s: s["paused"]
                           and (s["current"]["kind"], s["current"]["node"], s["current"]["tick"]) == (kind, node, tick))
 
-        _body(send("breakpoint", node="gain", kind="ENTER"))
+        configured = _body(send("breakpoint", node="gain", phases=["ENTER", "BEFORE_BIND"]))
+        assert configured["breakpoint"]["phases"] == ["ENTER", "BEFORE_BIND"]
+        assert send("breakpoint", node="gain", phases=[]).status_code == 400
         _body(send("start"))
+        before = at("BEFORE_BIND", "gain", 0)
+        assert before["graph_parameters"][0].get("bound_version") is None
+        edited_before = _body(send("set_graph_parameter", before, node="gain", port="gain", value=0.75))
+        assert edited_before["current"]["seq"] == before["current"]["seq"]
+        assert send("next_audio", edited_before, phases=[]).status_code == 400
+        _body(send("next_audio", edited_before, phases=["ENTER", "RETURN"]))
         first = at("ENTER", "gain", 0)
-        assert [(p["value"], p["bound_value"]) for p in first["graph_parameters"]] == [(0.5, 0.5), (False, False)]
+        assert first["current"]["call_id"] == before["current"]["call_id"]
+        assert [(p["value"], p["bound_value"]) for p in first["graph_parameters"]] == [(0.75, 0.75), (False, False)]
         assert send("set_graph_parameter", first, node="gain", port="invert", value=1).status_code == 400
         edited = _body(send("set_graph_parameter", first, node="gain", port="gain", value=0.25))
         edited = _body(send("set_graph_parameter", edited, node="gain", port="invert", value=True))
         assert edited["pause_id"] == first["pause_id"] and edited["current"]["seq"] == first["current"]["seq"]
-        assert [(p["version"], p["bound_version"]) for p in edited["graph_parameters"]] == [(2, 1), (2, 1)]
-        _body(send("next_audio", edited))
+        assert [(p["version"], p["bound_version"]) for p in edited["graph_parameters"]] == [(3, 2), (2, 1)]
+        _body(send("next_audio", edited, phases=["PUBLISH"]))
         output = at("PUBLISH", "gain", 0)
-        assert output["current"]["samples"][16] == pytest.approx(0.25, abs=1e-5)
+        assert output["current"]["samples"][16] == pytest.approx(0.375, abs=1e-5)
         _body(send("continue", output))
+        boundary = at("BEFORE_BIND", "gain", 1)
+        _body(send("continue", boundary))
         second = at("ENTER", "gain", 1)
         assert [(p["value"], p["bound_value"]) for p in second["graph_parameters"]] == [(0.25, 0.25), (True, True)]
         assert send("set_graph_parameter", first, node="gain", port="gain", value=1).status_code == 409

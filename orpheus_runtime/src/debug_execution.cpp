@@ -371,6 +371,18 @@ nlohmann::json encode(const DebugEvent& e) {
 }
 
 enum class Move { Run, Pause, Into, Over, Out, Delivery, Tick, NextCall, NextAudio };
+bool has_phase(const std::vector<std::string>& phases, const char* kind) {
+    return std::find(phases.begin(), phases.end(), kind) != phases.end();
+}
+
+bool valid_phases(const std::vector<std::string>& phases) {
+    if (phases.size() > 4) return false;
+    for (auto it = phases.begin(); it != phases.end(); ++it) {
+        if (*it != "BEFORE_BIND" && *it != "ENTER" && *it != "PUBLISH" && *it != "RETURN") return false;
+        if (std::find(phases.begin(), it, *it) != it) return false;
+    }
+    return true;
+}
 } // namespace
 
 struct DebugExecution::Impl {
@@ -384,6 +396,7 @@ struct DebugExecution::Impl {
     void* user = nullptr;
     uint64_t pause_id = 0, sequence = 0, generation = 0, pending_generation = 0;
     Selector breakpoint, watch, pending;
+    std::vector<std::string> breakpoint_phases, step_phases;
     char reason[64]{};
     Move move = Move::Run;
     Position origin;
@@ -418,8 +431,9 @@ struct DebugExecution::Impl {
         const auto is = [&](const char* kind) { return !std::strcmp(r.point.kind, kind); };
         if (overflow && is("TICK_END")) return "DEPTH_LIMIT";
         if (move == Move::Pause) return "Pause";
-        if (*breakpoint.kind && breakpoint.matches(r.point.node, r.point.port)
-                && (is(breakpoint.kind) || (!std::strcmp(breakpoint.kind,"FAULT")
+        if ((!breakpoint_phases.empty() || *breakpoint.kind)
+                && breakpoint.matches(r.point.node, is("PUBLISH") ? r.point.port : breakpoint.port)
+                && (has_phase(breakpoint_phases, r.point.kind) || is(breakpoint.kind) || (!std::strcmp(breakpoint.kind,"FAULT")
                     && (is("RETURN") || is("ENTRY_REJECTED")) && r.rc)))
             return "Breakpoint";
         switch (move) {
@@ -437,6 +451,11 @@ struct DebugExecution::Impl {
                 if (r.tick == origin_tick) return nullptr;
             }
             if (!config) break;
+            if (!step_phases.empty()) {
+                if (has_phase(step_phases, r.point.kind) && (!is("PUBLISH") || (buffer && buffer->frame_count > 0)))
+                    return "StepPhase";
+                break;
+            }
             if (is("PUBLISH") && audio_publication(config, port, buffer)) return "NextAudio";
             if (is("RETURN") && !r.pos.published_audio && audio_sink(*config)) return "AudioSink";
             break;
@@ -468,6 +487,10 @@ struct DebugExecution::Impl {
                 const OrpheusProcessContext* entry = nullptr) {
         Lock lock(mutex);
         if (draining) return;
+        if (!std::strcmp(kind, "BEFORE_BIND")
+            && !(move == Move::NextAudio && has_phase(step_phases, kind))
+            && !(inst && breakpoint.matches(inst->node_id.c_str(), breakpoint.port)
+                 && (has_phase(breakpoint_phases, kind) || !std::strcmp(breakpoint.kind, kind)))) return;
         if (!std::strcmp(kind, "TICK_BEGIN")) {
             budget = Budget{};
             archive.left = kSegmentSamples;
@@ -486,7 +509,7 @@ struct DebugExecution::Impl {
             if (inst->fault) r.fault_generation = orpheus_fault_load(&inst->fault->words[5]);
             r.watched = watch.matches(r.point.node, r.point.port);
             // 默认连续运行不复制全图。单步、已布断点或显式指定节点时才留短历史。
-            const bool keep = move != Move::Run || *breakpoint.kind ||
+            const bool keep = move != Move::Run || *breakpoint.kind || !breakpoint_phases.empty() ||
                 (*watch.node && !std::strcmp(watch.node, r.point.node));
             Archive* target = keep && *r.point.node ? &archive : nullptr;
             if (entry) {
@@ -513,15 +536,19 @@ void DebugExecution::set_pause_callback(void (*callback)(void*), void* user) {
 }
 
 bool DebugExecution::set_breakpoint(const std::string& node, const std::string& kind,
-                                    const std::string& port) {
+                                    const std::string& port, const std::vector<std::string>& phases) {
     if (!kind.empty() && kind != "ENTER" && kind != "PUBLISH" && kind != "RETURN"
-        && kind != "RESUME" && kind != "TICK_BEGIN" && kind != "TICK_END" && kind != "FAULT")
+        && kind != "RESUME" && kind != "TICK_BEGIN" && kind != "TICK_END" && kind != "FAULT" && kind != "BEFORE_BIND")
+        return false;
+    if (!valid_phases(phases) || (!phases.empty() && (!kind.empty() || node.empty()))
+        || (!port.empty() && kind != "PUBLISH" && !has_phase(phases, "PUBLISH")))
         return false;
     Selector next;
     if (!copy_name(next.kind, kind) || !copy_name(next.node, node) || !copy_name(next.port, port))
         return false;
     Lock lock(impl_->mutex);
     impl_->breakpoint = next;
+    impl_->breakpoint_phases = phases;
     return true;
 }
 
@@ -534,10 +561,12 @@ bool DebugExecution::set_watch(const std::string& node, const std::string& port)
     return true;
 }
 
-bool DebugExecution::command(const std::string& action, uint64_t expected_pause_id) {
+bool DebugExecution::command(const std::string& action, uint64_t expected_pause_id,
+                             const std::vector<std::string>& phases) {
     auto& d = *impl_;
     Lock lock(d.mutex);
-    if (d.draining || (expected_pause_id && expected_pause_id != d.pause_id)) return false;
+    if (d.draining || (expected_pause_id && expected_pause_id != d.pause_id)
+        || (!phases.empty() && (action != "NextAudio" || !valid_phases(phases)))) return false;
     if (action == "Pause") {
         if (d.paused) return false;
         d.move = Move::Pause;
@@ -558,6 +587,7 @@ bool DebugExecution::command(const std::string& action, uint64_t expected_pause_
     else if (action == "StepOut" && r.pos.parent && r.pos.parent_emit) d.move = Move::Out;
     else return false;
     d.origin = r.pos;
+    d.step_phases = phases;
     d.origin_tick = r.tick;
     d.archive.left = kSegmentSamples;
     d.reason[0] = 0;
@@ -637,7 +667,7 @@ std::string DebugExecution::status_json(uint64_t since, size_t limit) const {
     return nlohmann::json({
         {"inspection_limits", {{"ports",kPorts},{"samples",kSamples},{"scalars",kValues},
             {"samples_per_tick",kTickSamples},{"scalars_per_tick",kTickValues},{"events",kHistory},
-            {"next_call",true},{"next_audio",true},{"next_audio_across_ticks",true},
+            {"next_call",true},{"next_audio",true},{"next_audio_across_ticks",true},{"stop_phases",true},
             {"snapshot_samples",kViewSamples},{"snapshot_slots",kViews},
             {"snapshot_samples_per_segment",kSegmentSamples}}},
         {"paused",s.paused}, {"draining",s.draining}, {"reason",s.reason},
@@ -719,11 +749,11 @@ void DebugExecution::begin_call() {
 }
 
 void DebugExecution::enter(const Instance& inst, const NodeConfig& cfg,
-                           const OrpheusProcessContext& ctx) {
+                           const OrpheusProcessContext& ctx, bool before_bind) {
     auto& d = *impl_;
     if (!d.depth || d.depth > kDepth) return;
     auto& frame = d.stack[d.depth - 1];
-    frame.entered = true;
+    frame.entered = !before_bind;
     frame.index = ctx.frame_index; frame.epoch = ctx.epoch;
     frame.frames = ctx.frame_count; frame.valid = ctx.valid_frames;
     frame.flags = ctx.timeline_flags; frame.trigger = ctx.trigger_input;
@@ -738,7 +768,7 @@ void DebugExecution::enter(const Instance& inst, const NodeConfig& cfg,
         frame.driver = frame.parent ? "legacy" : "root";
         if (ctx.input_count == 1 && cfg.input_ports.size() == 1) port = &cfg.input_ports[0];
     }
-    d.record("ENTER", frame, &inst, port, nullptr, 0, 0, &cfg, &ctx);
+    d.record(before_bind ? "BEFORE_BIND" : "ENTER", frame, &inst, port, nullptr, 0, 0, &cfg, &ctx);
 }
 
 void DebugExecution::publish(const Instance& inst, const NodeConfig& cfg,

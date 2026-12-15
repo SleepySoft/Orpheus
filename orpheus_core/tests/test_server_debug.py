@@ -224,7 +224,7 @@ def test_component_fixture_is_in_memory_and_uses_saved_instance_parameters(rig):
         assert status["component_node"] == "gain"
         assert status["source"] == "graph" and not status["capabilities"]["history"]
         assert status["project_revision"] == body["project_revision"]
-        assert status["breakpoint"] == {"node": "component_under_test", "kind": "ENTER", "port": ""}
+        assert status["breakpoint"] == {"node": "component_under_test", "kind": "PUBLISH", "port": ""}
         assert c.post(API + "/close", json={"session_id": status["session_id"]}).json()["complete"]
     assert rig.path.read_bytes() == saved
 

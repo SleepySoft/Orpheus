@@ -29,7 +29,7 @@ test('显式接入的正弦源由原图逐块生成，跨块保留相位且不�
   await btn('启动原输入调试').click();
   await expect(stop).toContainText('拍首');
   const firstResult = sineAt(0);
-  await btn('下一处音频结果').click();
+  await btn('下一停点').click();
   const first = await firstResult;
   expect(first).not.toHaveProperty('capture');
   expect(first.current.inspection.outputs[0].samples[0]).toBe(0);
@@ -37,12 +37,16 @@ test('显式接入的正弦源由原图逐块生成，跨块保留相位且不�
   const held = await sineAt(0);
   expect(held.pause_id).toBe(first.pause_id);
   expect(held.next_source_frame).toBe(32);
-  await btn('下一处音频结果').click();
+  await btn('下一停点').click();
   await expect(stop).toHaveText('停点：gain · 输出 out');
-  await btn('下一处音频结果').click();
+  await panel.getByText('停点设置', { exact: true }).click();
+  const step = panel.getByRole('group', { name: '单步停点' });
+  await step.getByLabel('调用完成').check();
+  await btn('下一停点').click();
   await expect(stop).toHaveText('停点：sink · 调用完成');
   const nextResult = sineAt(32);
-  await btn('下一处音频结果').click();
+  await step.getByLabel('调用完成').uncheck();
+  await btn('下一停点').click();
   const next = await nextResult;
   await expect(block).toHaveText('第 2 块');
   expect(next.current.inspection.outputs[0].samples[0]).toBeCloseTo(0.5 * Math.sin(2 * Math.PI * 750 * 32 / 48000), 5);

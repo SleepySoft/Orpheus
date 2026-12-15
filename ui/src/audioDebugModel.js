@@ -75,13 +75,18 @@ export const boundaries = {
   GAP: '缺口 · 不跨越缺块', INCOMPATIBLE: '输入不匹配 · 无法续拍',
 };
 export const eventNames = {
+  BEFORE_BIND: '绑定前',
   ENTER: '进入调用', PUBLISH: '发布', RETURN: '调用返回', RESUME: '续调返回',
   TICK_BEGIN: '拍首', TICK_END: '拍末', FAULT: '调用故障',
 };
+export const stopPhaseChoices = [
+  ['BEFORE_BIND', '绑定前'], ['ENTER', '绑定后／处理前'], ['PUBLISH', '输出发布'], ['RETURN', '调用完成'],
+];
 export function stopPhase(event, reason, portType) {
   if (!event?.kind) return '';
   if (reason === 'FAULT' || event.kind === 'FAULT') return '处理异常';
   if (event.kind === 'ENTRY_REJECTED') return '入口被拒绝';
+  if (event.kind === 'BEFORE_BIND') return event.port ? `绑定前 · ${event.port}` : '绑定前';
   if (event.kind === 'ENTER') return event.port ? `入口 ${event.port}` : '入口';
   if (event.kind === 'PUBLISH') {
     const phase = portType === 'trigger' ? '触发'

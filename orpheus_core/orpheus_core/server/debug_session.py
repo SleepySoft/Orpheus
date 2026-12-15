@@ -48,7 +48,8 @@ _DEVICE_PLATFORM_REASON = "设备调试仅支持本机 Windows"
 _MAX_CAPTURE_BYTES = 128 * 1024 * 1024
 _MOVES = {"next_call", "next_audio", "step_into", "step_over", "step_out", "step_delivery", "step_tick",
           "continue", "return_live"}
-_KINDS = {"ENTER", "PUBLISH", "RETURN", "TICK_BEGIN", "TICK_END", "FAULT", ""}
+_STOP_PHASES = {"BEFORE_BIND", "ENTER", "PUBLISH", "RETURN"}
+_KINDS = _STOP_PHASES | {"TICK_BEGIN", "TICK_END", "FAULT", ""}
 _MAX_ID = (1 << 53) - 1
 _MAX_SNAPSHOT_SAMPLES = 32768
 _F32_MAX = 3.4028234663852886e38
@@ -321,6 +322,14 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
     if not isinstance(op, str):
         raise HTTPException(400, "缺少调试命令")
     args = {"op": op}
+    if "phases" in body:
+        phases = body["phases"]
+        if (op not in ("next_audio", "breakpoint") or not isinstance(phases, list)
+                or not 1 <= len(phases) <= len(_STOP_PHASES)
+                or any(not isinstance(phase, str) or phase not in _STOP_PHASES for phase in phases)
+                or len(set(phases)) != len(phases)):
+            raise HTTPException(400, "请选择至少一个有效且不重复的停点阶段")
+        args["phases"] = phases.copy()
     if op == "snapshot":
         # 请求绑定原始事件和端口；不是控制命令，不接受执行点或命令编号。
         _keys(body, {"op", "session_id", "run_id", "snapshot_id", "seq", "node", "direction", "port"})
@@ -379,12 +388,17 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
         if node and cfg is None:
             raise HTTPException(400, "实例不属于本次调试计划")
         if op == "breakpoint":
-            kind = body.get("kind")
-            if not isinstance(kind, str) or kind not in _KINDS:
-                raise HTTPException(400, "不支持的断点阶段")
-            if port and (kind != "PUBLISH" or not cfg or port not in cfg["output_ports"]):
+            if "phases" in args:
+                if "kind" in body or not node:
+                    raise HTTPException(400, "多阶段断点必须指定节点且不能混用 kind")
+            else:
+                kind = body.get("kind")
+                if not isinstance(kind, str) or kind not in _KINDS:
+                    raise HTTPException(400, "不支持的断点阶段")
+                args["kind"] = kind
+            if port and ("PUBLISH" not in args.get("phases", [args.get("kind")])
+                         or not cfg or port not in cfg["output_ports"]):
                 raise HTTPException(400, "只有 PUBLISH 断点可以指定输出端口")
-            args["kind"] = kind
         if port and (not cfg or port not in cfg["input_ports"] + cfg["output_ports"]):
             raise HTTPException(400, "端口不属于所选实例")
         args.update(node=node, port=port)
@@ -618,6 +632,7 @@ class _Session:
         self.identity["capabilities"].update(
             next_call=limits.get("next_call") is True, next_audio=limits.get("next_audio") is True,
             next_audio_across_ticks=limits.get("next_audio_across_ticks") is True,
+            stop_phases=limits.get("stop_phases") is True,
             snapshot=bool(self.snapshot_limit))
         if self.identity["source"] == "graph" and (reply.get("feed") != "graph" or "capture" in reply):
             raise HTTPException(503, "调试宿主未直接使用原图的正弦源")
@@ -709,6 +724,8 @@ class _Session:
             if op in ("status", "stop"):
                 return {**self.last, **self.identity, "state_revision": self.revision}
             raise HTTPException(409, "调试已停止，请重新打开")
+        if ("phases" in args or args.get("kind") == "BEFORE_BIND") and not self.identity["capabilities"]["stop_phases"]:
+            raise HTTPException(409, "当前调试宿主不支持可选停点阶段")
         if op in ("snapshot", "next_call", "next_audio"):
             if not self.identity["capabilities"].get(op):
                 raise HTTPException(409, "当前调试宿主不支持该操作，请更新后重开调试")
@@ -749,7 +766,8 @@ class _Session:
         # 仅回显宿主确认的配置。watch 会在下一次 TICK_BEGIN 生效，
         # 当前样本适用的观察代次仍以原生事件中的 watch_generation 为准。
         if op == "breakpoint":
-            self.confirmed[op] = {k: args[k] for k in ("node", "kind", "port")} if args["kind"] else None
+            self.confirmed[op] = ({k: args[k] for k in ("node", "phases", "port")} if "phases" in args
+                                  else {k: args[k] for k in ("node", "kind", "port")} if args["kind"] else None)
         elif op == "watch":
             self.confirmed[op] = {k: args[k] for k in ("node", "port")}
         elif op == "set_fixture_value":
@@ -905,7 +923,7 @@ class DebugSessionManager:
             session = _Session(owner, rec, plan, source, seconds, host, layout, paths, component_node)
             status = session.execute({"op": "status"})
             if component_node is not None:
-                status = session.execute({"op": "breakpoint", "node": "component_under_test", "kind": "ENTER"})
+                status = session.execute({"op": "breakpoint", "node": "component_under_test", "kind": "PUBLISH"})
             with self.lock:
                 if self.shutdown or not self.lease.owns(owner):
                     raise HTTPException(409, "调试启动已取消")

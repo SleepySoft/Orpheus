@@ -202,6 +202,27 @@ describe('波形工作台', () => {
     expect(stop()).toBe('停点：gain · 输出 out');
   });
 
+  test('可选停点默认发布，单步与节点断点阶段独立且最后一项不能清除', async () => {
+    const state = { ...paused, capabilities: { ...paused.capabilities, stop_phases: true } };
+    api.debugStatus.mockResolvedValue(state);
+    api.debugCommand.mockResolvedValue(state);
+    await render();
+    const [step, point] = el.querySelectorAll('fieldset');
+    const [stepBefore, , stepOutput] = step.querySelectorAll('input');
+    const [, pointEnter, pointOutput] = point.querySelectorAll('input');
+    expect(stepOutput.checked && pointOutput.checked).toBe(true);
+    expect(stepOutput.disabled && pointOutput.disabled).toBe(true);
+    await act(async () => { stepBefore.click(); pointEnter.click(); });
+    await click('下一停点');
+    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({
+      op: 'next_audio', phases: ['PUBLISH', 'BEFORE_BIND'],
+    }));
+    await act(async () => graph.quick.current('gain'));
+    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({
+      op: 'breakpoint', node: 'gain', phases: ['PUBLISH', 'ENTER'],
+    }));
+  });
+
   test('拍末仍用音频单步，旧宿主保留逐拍后备且输入缺口禁止推进', async () => {
     const end = { ...paused, current: { kind: 'TICK_END', tick: 2, seq: 4 } };
     api.debugStatus.mockResolvedValue(end);

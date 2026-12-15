@@ -65,9 +65,10 @@ public:
     // 回调只允许通知设备入口关闭交接及锚定录波；不可重入或阻塞。
     void set_pause_callback(void (*callback)(void*), void* user);
     bool set_breakpoint(const std::string& node, const std::string& kind,
-                        const std::string& port = "");
+                        const std::string& port = "", const std::vector<std::string>& phases = {});
     bool set_watch(const std::string& node, const std::string& port = "");
-    bool command(const std::string& action, uint64_t expected_pause_id = 0);
+    bool command(const std::string& action, uint64_t expected_pause_id = 0,
+                 const std::vector<std::string>& phases = {});
     DebugStatus status(uint64_t since = 0, size_t limit = 64) const;
     std::string status_json(uint64_t since = 0, size_t limit = 64) const;
 
@@ -88,7 +89,7 @@ private:
                     uint32_t frames, double rate);
     void tick_end(int rc);
     void begin_call();
-    void enter(const Instance&, const NodeConfig&, const OrpheusProcessContext&);
+    void enter(const Instance&, const NodeConfig&, const OrpheusProcessContext&, bool before_bind = false);
     void publish(const Instance&, const NodeConfig&, uint32_t port, const OrpheusDelivery*);
     void resume(const Instance&, const NodeConfig&, int rc);
     void finish(const Instance&, const NodeConfig&, int raw, int rc);

@@ -19,7 +19,11 @@ test('从原图进入复用的复合实例，波形只关联所选实例', async
   await enter('second');
   await enter('unit__stage');
   const delay = node('delay__program');
-  await debugBar('delay__program').getByRole('button', { name: '设置入口断点：delay__program' }).click();
+  await panel.getByText('停点设置', { exact: true }).click();
+  const phases = panel.getByRole('group', { name: '节点断点' });
+  await phases.getByLabel('绑定后／处理前').check();
+  await phases.getByLabel('输出发布').uncheck();
+  await debugBar('delay__program').getByRole('button', { name: '设置断点：delay__program' }).click();
   await expect(delay).toHaveClass(/dbg-break-node/);
   await btn('启动宿主调试').click();
   await expect(delay).toHaveClass(/dbg-stop-node/);

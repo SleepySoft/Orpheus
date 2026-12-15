@@ -24,8 +24,12 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   await panel.getByText('使用测试输入', { exact: true }).click();
   await btn('建立双路合成演示').click();
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
+  await panel.getByText('停点设置', { exact: true }).click();
+  const phases = panel.getByRole('group', { name: '节点断点' });
+  await phases.getByLabel('绑定后／处理前').check();
+  await phases.getByLabel('输出发布').uncheck();
   await page.getByRole('group', { name: 'select_ch0 的调试栏' })
-    .getByRole('button', { name: '设置入口断点：select_ch0' }).click();
+    .getByRole('button', { name: '设置断点：select_ch0' }).click();
   await expect(node('select_ch0')).toHaveClass(/dbg-break-node/);
   const start = page.waitForResponse((response) =>
     response.url().endsWith('/debug/command') && response.request().postDataJSON().op === 'start');
@@ -50,7 +54,7 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   await expect(firstWave.getByText('幅值（dBFS）', { exact: true })).toBeVisible();
   await btn('线性波形').click();
   await expect(firstWave.getByText('采样点', { exact: true })).toBeVisible();
-  await expect(firstWave.getByText('1', { exact: true })).toBeVisible();
+  await expect(firstWave.locator('g.dbg-ticks[text-anchor="middle"]').getByText('1', { exact: true })).toBeVisible();
   await expect(firstWave.getByText('32', { exact: true })).toBeVisible();
   await expect(output).toContainText('本拍无发布记录');
   await btn('显示全部声道').click();
@@ -68,7 +72,7 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   await expect(node('select_ch0')).toHaveClass(/dbg-stop-node/);
   await expect(stop).toHaveText('停点：select_ch0 · 入口 a');
   await node('select_ch0').click();
-  await btn('下一处音频结果').click();
+  await btn('下一停点').click();
   await expect(stop).toHaveText('停点：select_ch0 · 输出 out');
   await expect(output.getByRole('img')).toHaveCount(1);
   for (const name of ['内部状态', '调用与交付记录', '实例与断点', '输入录波']) {

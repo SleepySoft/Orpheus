@@ -431,17 +431,18 @@ public:
             stopped = true;
         } else if (op == "start") {
             require(!r.started, "not ready");
-            try { r.start(source_ == "synthetic", bp_kind_.empty()); }
+            try { r.start(source_ == "synthetic", bp_kind_.empty() && bp_phases_.empty()); }
             catch (...) { r.stop(); stopped = true; throw; }
         } else if (op == "breakpoint" || op == "watch") {
             const auto node = q.value("node", std::string());
             const auto port = q.value("port", std::string());
             check_node(node, port, op == "breakpoint");
             if (op == "breakpoint") {
-                const auto kind = q.at("kind").get<std::string>();
-                require(port.empty() || kind == "PUBLISH", "only PUBLISH accepts port");
-                require(r.debug.set_breakpoint(node, kind, port), "unsupported breakpoint");
-                bp_node_ = node; bp_kind_ = kind; bp_port_ = port;
+                const auto kind = q.value("kind", std::string());
+                const auto phases = q.value("phases", std::vector<std::string>{});
+                require(!q.contains("phases") || !phases.empty(), "请选择至少一个断点阶段");
+                require(r.debug.set_breakpoint(node, kind, port, phases), "unsupported breakpoint");
+                bp_node_ = node; bp_kind_ = kind; bp_port_ = port; bp_phases_ = phases;
             } else {
                 require(r.debug.set_watch(node, port), "unsupported watch");
                 watch_node_ = node; watch_port_ = port;
@@ -500,7 +501,7 @@ public:
                 try {
                     previous_.reset(); // 加上新代最多两份 PCM，不保留旧图、旧设备或旧执行栈
                     std::unique_ptr<Run> fresh(new Run(plan_, config_, components_));
-                    require(fresh->debug.set_breakpoint(bp_node_, bp_kind_, bp_port_) &&
+                    require(fresh->debug.set_breakpoint(bp_node_, bp_kind_, bp_port_, bp_phases_) &&
                             fresh->debug.set_watch(watch_node_, watch_port_), "cannot restore observers");
                     fresh->start(source_ == "synthetic");
                     previous_ = std::move(r.handoff->recorder);
@@ -515,7 +516,9 @@ public:
                 };
                 const auto it = actions.find(op);
                 require(it != actions.end(), "unknown operation");
-                require(r.debug.command(it->second, pause), "invalid command for current pause");
+                const auto phases = q.value("phases", std::vector<std::string>{});
+                require(!q.contains("phases") || !phases.empty(), "请选择至少一个单步阶段");
+                require(r.debug.command(it->second, pause, phases), "invalid command for current pause");
             }
         }
         json j = snapshot(number(q, "since"), size_t(limit));
@@ -626,6 +629,7 @@ private:
     std::unique_ptr<Run> run_;
     std::unique_ptr<Recorder> previous_;
     std::string bp_node_, bp_kind_, bp_port_, watch_node_, watch_port_;
+    std::vector<std::string> bp_phases_;
 
     void check_node(const std::string& node, const std::string& port, bool output_only) const {
         if (node.empty() && port.empty()) return;

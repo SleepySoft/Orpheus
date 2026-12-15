@@ -19,7 +19,7 @@ test('图标工具条保留键盘提示、断点和折叠操作；点选波形�
   await btn('启动宿主调试').click();
   const stop = panel.getByRole('status', { name: '当前停点' });
   await expect(stop).toContainText('拍首');
-  await btn('下一处音频结果').press('Tab');
+  await btn('下一停点').press('Tab');
   await expect(btn('继续调试')).toBeFocused();
   await expect(tools.getByRole('tooltip').filter({ hasText: '继续调试' })).toBeVisible();
   await btn('高级调试').click();
@@ -27,10 +27,10 @@ test('图标工具条保留键盘提示、断点和折叠操作；点选波形�
   await expect(stop).toHaveText('停点：program_clock · 触发 out');
   await expect(page.locator('.dbg-output-edge')).toHaveCount(0);
   await btn('跟块单步').click();
-  await btn('下一处音频结果').click();
+  await btn('下一停点').click();
   await expect(stop).toHaveText('停点：vehicle · 输出 out');
   await expect(page.locator('.dbg-output-edge')).toHaveCount(1);
-  await btn('下一处音频结果').click();
+  await btn('下一停点').click();
   await expect(stop).toHaveText('停点：vehicle_out · 输出 out');
   await expect(node('vehicle_out')).toHaveClass(/dbg-stop-node/);
   const strip = page.getByRole('group', { name: 'delay_program 的调试栏' });
@@ -53,7 +53,7 @@ test('图标工具条保留键盘提示、断点和折叠操作；点选波形�
   await expect(breakpoint).toHaveAttribute('aria-pressed', 'true');
   await btn('继续调试').click();
   await expect(node('delay_program')).toHaveClass(/dbg-stop-node/);
-  await expect(strip.locator('.dbg-stop-label')).toHaveText('入口 in');
+  await expect(strip.locator('.dbg-stop-label')).toHaveText('输出 out');
   await expect(strip.getByRole('button')).toHaveCount(1);
   await expect.poll(scale).toBeCloseTo(1, 2);
   await expect.poll(placement).toBe(true);

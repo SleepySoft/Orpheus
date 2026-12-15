@@ -42,7 +42,7 @@
 
 绑定发生在有效调用边界，不意味着算法已经使用所有参数；参数平滑或派生状态仍归组件。首版每个标量 slot 独立版本，不承诺各个独立 slot 来自同一事务。需要整组一致的数据（例如滤波系数）等到原子组提交设计后再支持，不拆成若干独立标量假装原子更新。
 
-> 兼容性依据：现有 [Runtime 调用入口](../../../orpheus_runtime/src/runtime.cpp) 在 `debug->enter` 前执行 `before_call` 参数投递，[调试事件说明](audio-inspection-and-stepping.md) 已把 `ENTER` 定义为准备完成、尚未调用 `process`。首版保留该顺序。若以后需要修改即将开始的**当前**调用，应另设「绑定前」停点，不改变现有 `ENTER` 语义，也不在继续时偷偷重绑。
+> 兼容性依据：现有 [Runtime 调用入口](../../../orpheus_runtime/src/runtime.cpp) 在 `ENTER` 前执行 `before_call` 参数投递，[调试事件说明](audio-inspection-and-stepping.md) 已把 `ENTER` 定义为准备完成、尚未调用 `process`。要修改即将开始的**当前**调用，使用独立的「绑定前」停点；它不改变现有 `ENTER` 语义，也不在继续时重绑。操作见[用户指南](../audio-debugging-user-guide.md)。
 
 ## 3. 分阶段实施
 

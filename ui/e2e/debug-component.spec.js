@@ -34,14 +34,12 @@ test('单组件调试用临时图和原参数，退出后原工程未改变', as
   expect(ready.component_node).toBe('gain');
   expect(ready.nodes.find((item) => item.id === 'test_input').component).toBe('orpheus.builtin.signal_gen');
   expect(ready.nodes.find((item) => item.id === 'test_output').component).toBe('orpheus.builtin.null_sink');
-  expect(ready.breakpoint).toMatchObject({ node: 'component_under_test', kind: 'ENTER' });
+  expect(ready.breakpoint).toMatchObject({ node: 'component_under_test', kind: 'PUBLISH' });
   await btn('启动原输入调试').click();
   await expect(subject).toHaveClass(/dbg-stop-node/);
   const input = panel.getByRole('region', { name: '输入' });
   const output = panel.getByRole('region', { name: '输出' });
   await expect(input.getByRole('img')).toHaveCount(2);
-  await expect(output.getByRole('img')).toHaveCount(0);
-  await btn('下一处音频结果').click();
   await expect(output.getByRole('img')).toHaveCount(2);
   await btn('停止调试').click();
   await btn('退出调试').click();
