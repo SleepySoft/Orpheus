@@ -21,6 +21,7 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
     drive_divide: 1
+  gain_slot: {name: 线性增益槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   gain:
     name: 线性增益
     type: float

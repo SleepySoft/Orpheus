@@ -36,9 +36,16 @@ int orpheus_builtin_mute_algorithm(orpheus_builtin_mute_State* s,
         ? ctx->valid_frames : ctx->frame_count;
     if (!io->in.buffer || !io->out.buffer ||
         io->in.buffer->frame_count < frames) return ORPHEUS_ERR_INVALID_ARG;
+    float target = s->algorithm.target_linear;
+    if (io->mute_slot.buffer) {
+        if (!io->mute_slot.samples || io->mute_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        const int32_t mute = io->mute_slot.samples[0];
+        if (mute != 0 && mute != 1) return ORPHEUS_ERR_INVALID_ARG;
+        target = mute ? 0.0f : 1.0f;
+    }
     /* 保留原核按交错样本推进包络的顺序，不改成逐帧斜坡。 */
     for (size_t i = 0; i < (size_t)frames * s->channels; ++i) {
-        s->algorithm.gain_linear += s->algorithm.smoothing_coeff * (s->algorithm.target_linear - s->algorithm.gain_linear);
+        s->algorithm.gain_linear += s->algorithm.smoothing_coeff * (target - s->algorithm.gain_linear);
         io->out.samples[i] = io->in.samples[i] * s->algorithm.gain_linear;
     }
     io->out.buffer->frame_count = frames;

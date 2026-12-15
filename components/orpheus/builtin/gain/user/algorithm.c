@@ -90,6 +90,13 @@ int orpheus_builtin_gain_algorithm(orpheus_builtin_gain_State* state,
         io->out.buffer->channels != (uint32_t)state->channels ||
         io->in.buffer->frame_count < ctx->frame_count)
         return ORPHEUS_ERR_INVALID_ARG;
+    float gain_db = state->gain_db;
+    if (io->gain_db_slot.buffer) {
+        if (state->gain_mode != 0 || !io->gain_db_slot.samples || io->gain_db_slot.buffer->frame_count != 1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        gain_db = io->gain_db_slot.samples[0];
+        if (!(gain_db >= -96.0f && gain_db <= 24.0f)) return ORPHEUS_ERR_INVALID_ARG;
+    }
     const uint32_t channels = (uint32_t)state->channels;
     if (state->gain_mode == 2) {
         for (uint32_t n = 0; n < ctx->frame_count; ++n)
@@ -108,7 +115,7 @@ int orpheus_builtin_gain_algorithm(orpheus_builtin_gain_State* state,
                 io->out.samples[n * channels + c] = io->in.samples[n * channels + c] * gain;
         }
     } else {
-        const float target = db_to_linear(state->gain_db);
+        const float target = db_to_linear(gain_db);
         state->algorithm.target_linear = target;
         /* 系数以采样帧率定义：同一帧只推进一次，再广播给全部声道。 */
         for (uint32_t n = 0; n < ctx->frame_count; ++n) {

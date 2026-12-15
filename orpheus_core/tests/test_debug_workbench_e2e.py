@@ -85,6 +85,59 @@ def _input_at(frame):
     return ((frame % 1024) - 512) / 1024
 
 
+@pytest.mark.parametrize("with_slots", [True, False])
+def test_basic_components_read_graph_slots_without_an_injection_node(tmp_path, monkeypatch, with_slots):
+    from yaml import safe_load
+
+    root, project = _fixture(tmp_path, ("signal_gen", "gain", "linear_gain", "mute", "null_sink"))
+    doc = safe_load((ROOT / "examples" / "basic_component_slots.yaml").read_text(encoding="utf-8"))
+    if not with_slots:
+        del doc["graph_parameter_slots"]
+        doc["graph"]["nodes"][1]["params"].update(gain_mode=1, gain_linear=0.25)
+        doc["graph"]["nodes"][2]["params"]["gain"] = 0.75
+        doc["graph"]["nodes"][3]["params"]["mute"] = 1.0
+    project.write_text(json.dumps(doc), encoding="utf-8")
+    app_module = importlib.import_module("orpheus_core.server.app")
+    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
+    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    url = "/api/projects/debug_fixture/debug"
+    with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
+        ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
+        assert [node["id"] for node in ready["nodes"]] == ["sine", "gain", "linear", "mute", "sink"]
+
+        def send(op, at=None, **extra):
+            return _body(client.post(url + "/command", json={
+                "op": op, "session_id": ready["session_id"],
+                **({"run_id": at["run_id"], "pause_id": at["pause_id"]} if at else {}),
+                **extra,
+            }))
+
+        def stop(node, kind):
+            return _until(client, url + "/status", lambda s: s["paused"]
+                          and (s["current"]["node"], s["current"]["kind"]) == (node, kind))
+
+        send("start")
+        previous = stop("", "TICK_BEGIN")
+        measured = []
+        for node in ("sine", "gain", "linear"):
+            send("next_audio", previous, phases=["PUBLISH"])
+            previous = stop(node, "PUBLISH")
+            measured.append(previous["current"]["samples"][16])
+        assert measured[0] == pytest.approx(0.5)
+        if with_slots:
+            assert measured[1:] == pytest.approx([0.5 * 10 ** (-6 / 20), 0.25 * 10 ** (-6 / 20)])
+            send("next_audio", previous, phases=["BEFORE_BIND"])
+            before = stop("mute", "BEFORE_BIND")
+            previous = send("set_graph_parameter", before, node="mute", port="mute_slot", value=True)
+            assert previous["pause_id"] == before["pause_id"]
+        else:
+            assert measured[1:] == pytest.approx([0.125, 0.09375])
+        send("next_audio", previous, phases=["PUBLISH"])
+        silent = stop("mute", "PUBLISH")
+        assert silent["current"]["samples"] == [0] * 32
+        _body(client.post(url + "/close", json={"session_id": ready["session_id"]}))
+
+
 def test_graph_parameter_is_bound_before_enter_and_not_rebound_on_continue(tmp_path, monkeypatch):
     root, project = _fixture(tmp_path, ("signal_gen", "slot_gain", "null_sink"))
     shutil.copyfile(ROOT / "examples" / "graph_parameter_slots.yaml", project)

@@ -23,6 +23,7 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
     drive_divide: 1
+  mute_slot: {name: 静音开关槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   mute:
     name: 静音
     type: float

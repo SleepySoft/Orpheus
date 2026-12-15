@@ -1,0 +1,24 @@
+version: 0.1.0
+metadata:
+  name: 基础组件参数槽
+  description: 普通增益、线性增益与静音渐变都可以直接设置图参数槽，不需要注入组件。
+target: win
+flow_mode: task_sequence
+sample_rate: 48000
+block_size: 32
+graph_parameter_slots:
+  gain:gain_db_slot: -6.0
+  linear:gain_slot: 0.5
+  mute:mute_slot: false
+graph:
+  nodes:
+    - {id: sine, component: orpheus.builtin.signal_gen, params: {channels: 1, frequency: 750}, position: {x: 40, y: 120}}
+    - {id: gain, component: orpheus.builtin.gain, params: {channels: 1, smoothing_ms: 0}, position: {x: 370, y: 120}}
+    - {id: linear, component: orpheus.builtin.linear_gain, params: {channels: 1}, position: {x: 700, y: 120}}
+    - {id: mute, component: orpheus.builtin.mute, params: {channels: 1, ramp_ms: 0}, position: {x: 1030, y: 120}}
+    - {id: sink, component: orpheus.builtin.null_sink, params: {channels: 1}, position: {x: 1360, y: 120}}
+  connections:
+    - {from: "sine:out", to: "gain:in"}
+    - {from: "gain:out", to: "linear:in"}
+    - {from: "linear:out", to: "mute:in"}
+    - {from: "mute:out", to: "sink:in"}
