@@ -614,8 +614,11 @@ def _validate(raw):
                 _fail("未知参数资源类别", loc + ".kind")
             if item.get("access", "read_write") not in {"read", "write", "read_write"}:
                 _fail("未知访问权限", loc + ".access")
-            if item.get("widget", "number") not in {"number", "text", "slider", "select", "checkbox", "file", "placeholder_ports"}:
-                _fail("未知参数控件", loc + ".widget")
+            # widget 是纯 UI 提示：编译、plan 与代码生成均不消费。内置控件之外
+            # 允许 UI 注册表里的可插拔控件名（如 segmented、n_select），未知名字
+            # 由 UI 回退到类型推断，因此这里只校验标识符格式，不做白名单。
+            if not re.fullmatch(r"[a-z][a-z0-9_]*", str(item.get("widget", "number"))):
+                _fail("参数控件名必须是小写字母开头的标识符", loc + ".widget")
             if item.get("options_source", "devices") != "devices":
                 _fail("未知选项来源", loc + ".options_source")
             if "options" in item:

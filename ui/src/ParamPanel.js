@@ -67,6 +67,8 @@ export default function ParamPanel({
   const runtime = ordered.filter((p) => !isInitializationParameter(p) && canEditDesignParameter(p, node.data));
   const observations = ordered.filter((p) => !isInitializationParameter(p) && !canEditDesignParameter(p, node.data));
   const interfaces = node.data.interfaces || {};
+  // 自定义控件可经 ctx.nodeData 读取兄弟参数（如 n_way_mux 的 inputs 路数）。
+  const widgetCtx = ctx ? { ...ctx, nodeData: node.data } : { nodeData: node.data };
   const portIssues = node.data.portResolution?.status === 'error'
     || node.data.portResolution?.status === 'blocked'
     || (node.data.portResolution?.diagnostics || []).length > 0;
@@ -92,7 +94,7 @@ export default function ParamPanel({
             : node.data.probe?.[schema.id] ?? params?.[schema.id] ?? schema.default}
           disabled={!canEditDesignParameter(schema, node.data)}
           disabledLabel={hostDelivery ? '宿主交付' : '只读'}
-          onChange={onParamChange} ctx={ctx} />
+          onChange={onParamChange} ctx={widgetCtx} />
         <div className="interface-meta">
           <code title={parameterMeta(schema)}>{schema.id}</code>
           {parameterBadges(schema, node).map((badge) => <span key={badge} className="iface-badge">{badge}</span>)}
@@ -198,7 +200,7 @@ export default function ParamPanel({
           schema={{ id: key, name: key, type: 'string' }}
           value={params[key]}
           onChange={onParamChange}
-          ctx={ctx}
+          ctx={widgetCtx}
         />
       ))}
       <button className="danger" onClick={() => onDeleteNode(node.id)}>

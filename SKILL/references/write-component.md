@@ -51,8 +51,10 @@ parameters:
     update_policy: smoothed      # immediate|block_boundary|smoothed|transactional|restart_required
     affects_signature: false     # true=改变需重新编译（UI 通用参数区置顶；实时会话不推送）
     readback: false              # true=运行后可回读（探针值）
-    widget: slider               # 可选 UI 控件：number|text|slider|select|checkbox|file
-    options: [{value: a, label: 甲}]   # select 静态选项
+    widget: slider               # 可选 UI 控件：内置 number|text|slider|select|checkbox|file|placeholder_ports，
+                                 # 或 UI 注册表里的可插拔控件名（如 segmented、n_select，见 ui/src/widgetRegistry.js）；
+                                 # 未知名字 UI 回退到按 type 推断，不影响编译与执行
+    options: [{value: a, label: 甲}]   # select/segmented 静态选项（2–4 项且未显式声明 widget 时自动用分段选择器）
     options_source: devices      # 动态选项（目前仅 devices）
     readonly: false
 memory: { state_size: 0, scratch_size: 0, alignment: 8 }
@@ -104,7 +106,8 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
 
 - 参数控件默认按 type 推断（float/int→number，string→text，bool→checkbox）；用 `widget` 显式指定
 - 文件参数用 `widget: file`（UI 提供工程内浏览/上传）
-- 枚举参数用 `widget: select` + `options`（选项值必须与 C 代码接受的字符串一致）
+- 枚举参数用 `options` 声明 value/label；2–4 个静态选项自动用分段选择器（segmented），更多选项或动态来源用下拉框（显式 `widget: select` 可覆盖）
+- 可插拔控件：在 `ui/src/widgetExtras/` 新建文件并 `registerWidget(name, Component, { matches })`（widgetRegistry.js），import 进 `widgetExtras/index.js` 即接入；`matches(schema, ctx)` 可按组件/参数自动适配，manifest 零新增
 - 节点本体扩展（如电平条）：在 `ui/src/nodeWidgets.js` 按组件 id 注册；回读值经 `data.probe` 传入
 
 ## 验证步骤

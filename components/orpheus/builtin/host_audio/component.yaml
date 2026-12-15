@@ -36,7 +36,7 @@ interfaces:
     direction: input
     type: trigger
     process: true
-  mode: {name: "方向(0宿主输入/1宿主输出)", type: int, default: 0, range: [0, 1], update_policy: restart_required}
+  mode: {name: 方向, type: int, default: 0, range: [0, 1], update_policy: restart_required, options: [{value: 0, label: 宿主输入}, {value: 1, label: 宿主输出}]}
   channels: {name: 通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
   ready: {name: 宿主已提交完整新块, type: bool, kind: setting, access: read_write, default: false, update_policy: immediate, readback: true, persistent: false}
   valid: {name: 已捕获输出块, type: bool, kind: probe, access: read, default: false, update_policy: immediate, readback: true, persistent: false}

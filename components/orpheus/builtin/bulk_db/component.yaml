@@ -17,8 +17,8 @@ interfaces:
   out: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", drive_port_no: 1, drive_divide: 1}
   channels: {name: 通道数, type: int, default: 1, range: [1, 128], update_policy: restart_required, affects_signature: true}
   elements: {name: 每通道元素数, type: int, default: 1, range: [1, 65536], update_policy: restart_required, affects_signature: true}
-  mode: {name: 换算方向（0线性到dB，1dB到线性）, type: int, default: 0, range: [0, 1], update_policy: block_boundary}
-  quantity: {name: 物理量（0功率，1幅值）, type: int, default: 0, range: [0, 1], update_policy: block_boundary}
+  mode: {name: 换算方向, type: int, default: 0, range: [0, 1], update_policy: block_boundary, options: [{value: 0, label: 线性到dB}, {value: 1, label: dB到线性}]}
+  quantity: {name: 物理量, type: int, default: 0, range: [0, 1], update_policy: block_boundary, options: [{value: 0, label: 功率}, {value: 1, label: 幅值}]}
   epsilon: {name: 正向对数的非负偏置, type: float, default: 2.22044605e-16, range: [0, 3.4028234663852886e+38], update_policy: block_boundary}
 memory: {state_size: 0, scratch_size: 0, alignment: 8}
 execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: false, realtime_safe: true}

@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
 import FileBrowseModal from './FileBrowseModal';
 import { PlaceholderPortsWidget } from './TodoPanel';
+import { registerWidget, resolveWidget, normalizeOptions } from './widgetRegistry';
+import './widgetExtras';
 
 /**
  * Widget registry: manifest `widget` hint -> React control component.
- * To customize a parameter's control: register a widget here and declare
- * `widget: <name>` in the component manifest. Unknown hints fall back to
- * type inference (float/int -> number, bool -> checkbox, string -> text).
+ * To customize a parameter's control: register a widget (see widgetRegistry.js
+ * and the widgetExtras/ pluggable pack) and declare `widget: <name>` in the
+ * component manifest, or provide a `matches(schema, ctx)` predicate for
+ * zero-config adaptation. Unknown hints fall back to type inference
+ * (float/int -> number, bool -> checkbox, string -> text).
  *
  * Every widget receives: { schema, value, onChange(id, value), disabled, ctx }
- * ctx carries { dynamicOptions, projectName }.
+ * ctx carries { dynamicOptions, projectName, nodeData }.
  */
+
+export { normalizeOptions };
 
 function NumberWidget({ schema, value, onChange, disabled }) {
   const isInt = schema.type === 'int';
@@ -64,25 +70,20 @@ function SliderWidget({ schema, value, onChange, disabled }) {
   );
 }
 
-function normalizeOptions(schema, ctx) {
-  if (schema.options_source && ctx?.dynamicOptions?.[schema.options_source]) {
-    return ctx.dynamicOptions[schema.options_source];
-  }
-  return (schema.options || []).map((o) =>
-    typeof o === 'object' && o !== null ? { value: o.value, label: o.label ?? String(o.value) } : { value: o, label: String(o) }
-  );
-}
-
 function SelectWidget({ schema, value, onChange, disabled, ctx }) {
   const options = normalizeOptions(schema, ctx);
   return (
     <select
       value={value ?? schema.default ?? ''}
       disabled={disabled}
-      onChange={(e) => onChange(schema.id, e.target.value)}
+      onChange={(e) => {
+        const raw = e.target.value;
+        const option = options.find((o) => String(o.value) === raw);
+        onChange(schema.id, option ? option.value : raw);
+      }}
     >
       {options.map((o) => (
-        <option key={String(o.value)} value={o.value}>
+        <option key={String(o.value)} value={String(o.value)}>
           {o.label}
         </option>
       ))}
@@ -134,6 +135,7 @@ export const WIDGETS = {
   checkbox: CheckboxWidget,
   file: FileWidget,
 };
+Object.entries(WIDGETS).forEach(([name, component]) => registerWidget(name, component));
 
 export function inferWidget(schema) {
   if (schema.widget && WIDGETS[schema.widget]) return schema.widget;
@@ -145,7 +147,8 @@ export function inferWidget(schema) {
 
 /** Render one parameter field using the widget registry. */
 export default function ParamField({ schema, value, onChange, ctx, disabled: explicitlyDisabled = false, disabledLabel = '只读' }) {
-  const Widget = WIDGETS[inferWidget(schema)];
+  const custom = resolveWidget(schema, ctx);
+  const Widget = custom || WIDGETS[inferWidget(schema)];
   const disabled = explicitlyDisabled || Boolean(schema.readonly) || schema.access === 'read';
   return (
     <div className={`param-field ${disabled ? 'readonly' : ''}`}>

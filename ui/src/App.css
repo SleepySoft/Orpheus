@@ -1019,6 +1019,77 @@ button.palette-category-header {
   text-align: right;
 }
 
+/* 分段选择器：N 选 1 枚举参数的扁平呈现，当前项高亮。 */
+.segmented-widget {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.segmented-widget button {
+  flex: 1;
+  padding: 5px 6px;
+  font-size: 12px;
+  white-space: nowrap;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  background: #fff;
+  color: #495057;
+  cursor: pointer;
+}
+
+.segmented-widget button:hover:not(:disabled):not(.active) {
+  background: #e7f0f8;
+  border-color: #9dbfda;
+}
+
+.segmented-widget button.active {
+  background: #216a9c;
+  border-color: #216a9c;
+  color: #fff;
+  font-weight: 600;
+}
+
+.segmented-widget button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 多路交换直选面板：in1..inN 按钮阵列，点哪路选哪路。 */
+.n-select-widget {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 4px;
+}
+
+.n-select-cell {
+  padding: 6px 0;
+  font-size: 11px;
+  font-family: Consolas, monospace;
+  border: 1px solid #ced4da;
+  border-radius: 4px;
+  background: #fff;
+  color: #495057;
+  cursor: pointer;
+}
+
+.n-select-cell:hover:not(:disabled):not(.active) {
+  background: #e7f0f8;
+  border-color: #9dbfda;
+}
+
+.n-select-cell.active {
+  background: #216a9c;
+  border-color: #216a9c;
+  color: #fff;
+  font-weight: 600;
+}
+
+.n-select-cell:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
 .file-widget {
   display: flex;
   gap: 4px;

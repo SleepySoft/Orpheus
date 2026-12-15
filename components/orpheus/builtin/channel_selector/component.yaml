@@ -17,8 +17,8 @@ interfaces:
   channels_a: {name: A输入通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
   channels_b: {name: B输入通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
   channels_out: {name: 输出通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
-  index_base: {name: 索引起点（0或1）, type: int, default: 0, range: [0, 1], update_policy: restart_required}
-  high_index_policy: {name: 正越界策略（0置零，1夹到末路）, type: int, default: 0, range: [0, 1], update_policy: restart_required}
+  index_base: {name: 索引起点, type: int, default: 0, range: [0, 1], update_policy: restart_required, options: [{value: 0, label: 0起}, {value: 1, label: 1起}]}
+  high_index_policy: {name: 正越界策略, type: int, default: 0, range: [0, 1], update_policy: restart_required, options: [{value: 0, label: 置零}, {value: 1, label: 夹到末路}]}
   apply_gain: {name: 应用逐通道增益, type: bool, default: false, update_policy: restart_required}
   indices:
     name: 初始通道索引
