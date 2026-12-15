@@ -183,8 +183,8 @@ class CodeGenerator:
         return f"{mod_camel}{param_camel}"
 
     def generate(self, plan: ExecutionPlan, output_dir: Path) -> None:
-        if plan.graph_parameter_slots:
-            raise CompileError("代码生成尚不支持图参数槽")
+        if plan.graph_parameter_slots and plan.flow_mode != "task_sequence":
+            raise CompileError("代码生成的图参数槽需要显式 Task")
         from orpheus_core.component_codegen import check_generated
         from orpheus_core.resolve import resolve_implementations
 
@@ -1121,6 +1121,13 @@ class CodeGenerator:
         for discard in discard_outputs:
             port_buffer[discard["endpoint"]] = f'&g_discard_{discard["sym"]}'
 
+        for i, slot in enumerate(plan.graph_parameter_slots):
+            ctype, _ = self._signal_type("f32" if slot["kind"] == "float" else "i32")
+            lines.append(f'static {ctype} g_parameter_value_{i}, g_parameter_bound_{i};')
+            lines.append(f'static bool g_parameter_ready_{i};')
+            lines.append(f'static OrpheusBuffer g_parameter_buffer_{i};')
+            port_buffer[f'{slot["node"]}:{slot["port"]}'] = f'&g_parameter_buffer_{i}'
+
         for node_id in plan.execution_order:
             s = self._sanitized_node_id(node_id)
             cfg = plan.node_configs[node_id]
@@ -1362,6 +1369,17 @@ class CodeGenerator:
 
         # Initialize buffer structs
         lines.append('    /* 3. 初始化静态 Buffer 描述符。 */')
+        for i, slot in enumerate(plan.graph_parameter_slots):
+            _, fmt = self._signal_type("f32" if slot["kind"] == "float" else "i32")
+            literal = f'{float(slot["value"]):.9e}f' if slot["kind"] == "float" else str(int(slot["value"]))
+            lines.extend([
+                f'    g_parameter_value_{i} = {literal};',
+                f'    g_parameter_ready_{i} = {"false" if "source_node" in slot else "true"};',
+                f'    g_parameter_buffer_{i}.data = &g_parameter_bound_{i};',
+                f'    g_parameter_buffer_{i}.format = {fmt};',
+                f'    g_parameter_buffer_{i}.channels = g_parameter_buffer_{i}.frame_capacity = g_parameter_buffer_{i}.frame_count = 1u;',
+                f'    g_parameter_buffer_{i}.interleaved = true;',
+            ])
         for buf_id, buf in plan.buffers.items():
             s_buf = buf_id.replace("-", "_").replace(".", "_")
             lines.append(f'    g_buffer_{s_buf}.data = g_buf_{s_buf};')
@@ -1953,6 +1971,9 @@ class CodeGenerator:
                         '    }',
                     ])
                 if '->process(' in line:
+                    slot_indices = [i for i, slot in enumerate(plan.graph_parameter_slots) if slot["node"] == nid]
+                    definitions.extend(f'    if (!g_parameter_ready_{i}) return ORPHEUS_ERR_PROCESSING;' for i in slot_indices)
+                    definitions.extend(f'    g_parameter_bound_{i} = g_parameter_value_{i};' for i in slot_indices)
                     definitions.append('    node->fault_frame=ctx.frame_index; node->fault_epoch=ctx.epoch;')
                 definitions.append(line)
                 if '->process(' in line and cfg["component"] == "orpheus.builtin.device_out":
@@ -1998,9 +2019,28 @@ class CodeGenerator:
                 '        || delivery->buffer->interleaved != source->interleaved',
                 '        || delivery->buffer->frame_count > source->frame_capacity)',
                 '        return ORPHEUS_ERR_INVALID_ARG;',
-                f'    return {symbol}_publish_selected(node, run, output_port, delivery->buffer);',
-                '}',
             ])
+            for port, number in cfg.get("output_drive_ports", {}).items():
+                slots = [(i, s) for i, s in enumerate(plan.graph_parameter_slots)
+                         if s.get("source_node") == nid and s.get("source_port") == port]
+                if not slots:
+                    continue
+                kind = slots[0][1]["kind"]
+                ctype, fmt = self._signal_type("f32" if kind == "float" else "i32")
+                definitions.extend([
+                    f'    if (output_port == {number}u) {{',
+                    f'        if (delivery->buffer->frame_count != 1u || delivery->buffer->channels != 1u',
+                    f'            || !delivery->buffer->data || delivery->buffer->format != {fmt}) return ORPHEUS_ERR_INVALID_ARG;',
+                    f'        const {ctype} value = *(const {ctype}*)delivery->buffer->data;',
+                ])
+                if kind == "float":
+                    definitions.append('        if (!(value >= -3.402823466e38f && value <= 3.402823466e38f)) return ORPHEUS_ERR_INVALID_ARG;')
+                elif any(s["kind"] == "bool" for _, s in slots):
+                    definitions.append('        if (value != 0 && value != 1) return ORPHEUS_ERR_INVALID_ARG;')
+                for i, _ in slots:
+                    definitions.extend([f'        g_parameter_value_{i} = value;', f'        g_parameter_ready_{i} = true;'])
+                definitions.append('    }')
+            definitions.extend([f'    return {symbol}_publish_selected(node, run, output_port, delivery->buffer);', '}'])
             edges = [e for e in plan.call_graph.get(nid, []) if e["node"] in symbols]
             if edges:
                 definitions.append(f'static OrpheusChainLink {symbol}_links[] = {{')

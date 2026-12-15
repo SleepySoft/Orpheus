@@ -346,6 +346,17 @@ describe('波形工作台', () => {
     expect(editor.textContent).toContain('最近绑定 v1：false');
   });
 
+  test('已接线的图参数显示来源与未发布状态，不开放目标端写入', async () => {
+    api.debugStatus.mockResolvedValue({ ...paused, graph_parameters: [
+      { node: 'gain', port: 'gain', kind: 'float', source: 'upstream:value', version: 0 },
+    ] });
+    await render();
+    const editor = [...el.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent === '图参数槽');
+    expect(editor.textContent).toContain('upstream:value');
+    expect(editor.textContent).toContain('上游尚未发布');
+    expect(editor.querySelector('input, button')).toBeNull();
+  });
+
   test('复合面板的两个同类型公开出口分别写入各自的夹具实例', async () => {
     const component = 'orpheus.builtin.parameter_fixture';
     const names = ['left', 'right'];

@@ -130,6 +130,56 @@ def test_graph_parameter_is_bound_before_enter_and_not_rebound_on_continue(tmp_p
     assert project.read_bytes() == original
 
 
+@pytest.mark.parametrize("producer_first", [True, False])
+def test_linked_graph_parameter_only_reads_published_value(tmp_path, monkeypatch, producer_first):
+    root, project = _fixture(tmp_path, ("signal_gen", "slot_gain", "null_sink", "audio_sample"))
+    from yaml import safe_load
+    data = safe_load((ROOT / "examples" / "graph_parameter_slots.yaml").read_text(encoding="utf-8"))
+    data["graph"]["nodes"].append({"id": "sample", "component": "orpheus.builtin.audio_sample",
+                                   "params": {"channels": 1, "frame": 16}})
+    data["graph"]["connections"].append({"from": "sample:out0", "to": "gain:gain"})
+    branch = {"from": "sine:out", "to": "sample:in"}
+    data["graph"]["connections"].insert(0 if producer_first else 1, branch)
+    data["graph_parameter_slots"]["gain:gain"] = 0.125
+    project.write_text(json.dumps(data), encoding="utf-8")
+    app_module = importlib.import_module("orpheus_core.server.app")
+    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
+    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    url = "/api/projects/debug_fixture/debug"
+    with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
+        ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
+        def send(op, at=None, **extra):
+            return client.post(url + "/command", json={
+                "op": op, "session_id": ready["session_id"],
+                **({"run_id": at["run_id"], "pause_id": at["pause_id"]} if at else {}),
+                **extra,
+            })
+        if producer_first:
+            _body(send("breakpoint", node="gain", kind="ENTER"))
+        _body(send("start"))
+        if not producer_first:
+            start = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["kind"] == "TICK_BEGIN")
+            sine = _body(send("next_audio", start))
+            sine = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["node"] == "sine")
+            _body(send("next_audio", sine))
+        paused = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["node"] == "gain")
+        slot = paused["graph_parameters"][0]
+        assert slot["source"] == "sample:out0"
+        assert send("set_graph_parameter", paused, node="gain", port="gain", value=0.25).status_code == 400
+        if producer_first:
+            assert paused["current"]["kind"] == "ENTER"
+            assert slot["value"] == pytest.approx(0.5)
+            assert slot["bound_value"] == pytest.approx(0.5)
+            assert slot["version"] == slot["bound_version"] == 1
+            _body(send("next_audio", paused))
+            output = _until(client, url + "/status", lambda s: s["paused"] and s["current"]["kind"] == "PUBLISH")
+            assert output["current"]["samples"][16] == pytest.approx(0.25)
+        else:
+            assert paused["current"]["kind"] == "ENTRY_REJECTED"
+            assert slot["version"] == 0 and "value" not in slot and "bound_value" not in slot
+        _body(client.post(url + "/close", json={"session_id": ready["session_id"]}))
+
+
 def test_paused_fixture_write_reaches_the_next_control_read(tmp_path, monkeypatch):
     root, project = _fixture(tmp_path, ("signal_gen", "parameter_fixture", "gain", "null_sink"))
     graph = json.loads(project.read_text(encoding="utf-8"))

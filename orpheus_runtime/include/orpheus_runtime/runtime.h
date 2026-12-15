@@ -255,12 +255,14 @@ private:
     int control_tick_for_task(const std::string* task_id, const std::string* before_node = nullptr);
     struct GraphParameter {
         std::string kind;
+        bool linked = false;
         GraphParameterValue value;
         OrpheusBuffer buffer{};
         float float_sample = 0;
         int32_t int_sample = 0;
     };
     std::map<std::string, std::map<std::string, GraphParameter>> graph_parameters_;
+    std::map<std::string, std::map<uint32_t, std::vector<GraphParameter*>>> graph_parameter_publishers_;
     struct ChainBinding {
         OrpheusChainNode node{};
         Runtime* runtime = nullptr;

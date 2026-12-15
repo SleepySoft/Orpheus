@@ -50,6 +50,8 @@ static Plan load_plan(const std::string& path, bool replay) {
         slot.node = item.at("node").get<std::string>();
         slot.port = item.at("port").get<std::string>();
         slot.kind = item.at("kind").get<std::string>();
+        slot.source_node = item.value("source_node", "");
+        slot.source_port = item.value("source_port", "");
         const auto& value = item.at("value");
         slot.value = slot.kind == "bool" ? double(value.get<bool>()) : value.get<double>();
         p.graph_parameter_slots.push_back(std::move(slot));

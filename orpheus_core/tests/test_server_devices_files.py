@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
 import sys
 import uuid
 from pathlib import Path
@@ -200,6 +201,37 @@ def test_generated_run_matches_dynamic_run(client):
         assert mismatched.proc.returncode == 0
     finally:
         client.delete(f"/api/projects/{name}")
+
+
+@pytest.mark.parametrize("linked", [False, True])
+def test_generated_graph_slots_match_dynamic_output(client, project, linked):
+    from yaml import safe_load
+
+    doc = safe_load((ROOT / "examples" / "graph_parameter_slots.yaml").read_text(encoding="utf-8"))
+    nodes = doc["graph"]["nodes"]
+    nodes[0]["params"]["duration_s"] = 0.002
+    nodes[-1].update(component="orpheus.builtin.wav_out", params={"channels": 1, "file_path": "outputs/slot.wav"})
+    if linked:
+        nodes.append({"id": "sample", "component": "orpheus.builtin.audio_sample",
+                      "params": {"channels": 1, "frame": 16}})
+        doc["graph"]["connections"].insert(0, {"from": "sine:out", "to": "sample:in"})
+        doc["graph"]["connections"].append({"from": "sample:out0", "to": "gain:gain"})
+    response = client.put(f"/api/projects/{project}", json=doc)
+    assert response.status_code == 200, response.text
+    path = ROOT / "workspace" / project / "outputs" / "slot.wav"
+    response = client.post(f"/api/projects/{project}/run")
+    assert response.status_code == 200 and response.json()["status"] == "ok", response.text
+    dynamic = path.read_bytes()
+    assert len(dynamic) > 44
+    path.unlink()
+    response = client.post(f"/api/projects/{project}/run_generated")
+    assert response.status_code == 200 and response.json()["status"] == "ok", response.text
+    path.unlink()
+    cwd = ROOT / "workspace" / project
+    exe = cwd / "generated" / "build" / ("orpheus_generated_cli.exe" if sys.platform == "win32" else "orpheus_generated_cli")
+    result = subprocess.run([str(exe), "3"], cwd=cwd, capture_output=True, encoding="utf-8", timeout=30)
+    assert result.returncode == 0, result.stderr
+    assert path.read_bytes() == dynamic
 
 
 @pytest.mark.skipif(

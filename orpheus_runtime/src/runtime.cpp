@@ -40,7 +40,7 @@ bool Runtime::set_graph_parameter(const std::string& node, const std::string& po
     auto params = graph_parameters_.find(node);
     if (params == graph_parameters_.end()) return false;
     auto slot = params->second.find(port);
-    if (slot == params->second.end() || !valid_graph_parameter(slot->second.kind, value)) return false;
+    if (slot == params->second.end() || slot->second.linked || !valid_graph_parameter(slot->second.kind, value)) return false;
     auto& state = slot->second.value;
     state.committed = slot->second.kind == "float" ? static_cast<float>(value) : value;
     ++state.version;
@@ -481,6 +481,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         }
     }
 
+    graph_parameter_publishers_.clear();
     graph_parameters_.clear();
     for (const auto& setup : plan_.graph_parameter_slots) {
         const auto instance = instances_.find(setup.node);
@@ -488,11 +489,26 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
             return ORPHEUS_ERR_INVALID_ARG;
         auto& inst = *instance->second;
         const auto input = inst.input_index.find(setup.port);
-        if (input == inst.input_index.end() || inst.inputs[input->second])
+        const bool linked = !setup.source_node.empty();
+        if (input == inst.input_index.end() || bool(inst.inputs[input->second]) != linked)
             return ORPHEUS_ERR_INVALID_ARG;
-        auto& slot = graph_parameters_[setup.node][setup.port];
+        auto inserted = graph_parameters_[setup.node].emplace(setup.port, GraphParameter{});
+        if (!inserted.second) return ORPHEUS_ERR_INVALID_ARG;
+        auto& slot = inserted.first->second;
         slot.kind = setup.kind;
-        slot.value.committed = setup.kind == "float" ? static_cast<float>(setup.value) : setup.value;
+        slot.linked = linked;
+        if (linked) {
+            const auto publisher = plan_.node_configs.find(setup.source_node);
+            if (publisher == plan_.node_configs.end()) return ORPHEUS_ERR_INVALID_ARG;
+            const auto output = publisher->second.output_drive_ports.find(setup.source_port);
+            const auto buffer = fanout_buffer.find(setup.source_node + ":" + setup.source_port);
+            if (output == publisher->second.output_drive_ports.end() || buffer == fanout_buffer.end()
+                || buffer->second != inst.inputs[input->second]) return ORPHEUS_ERR_INVALID_ARG;
+            graph_parameter_publishers_[setup.source_node][output->second].push_back(&slot);
+            slot.value.version = 0;
+        } else {
+            slot.value.committed = setup.kind == "float" ? static_cast<float>(setup.value) : setup.value;
+        }
         slot.buffer.format = setup.kind == "float" ? ORPHEUS_FORMAT_F32 : ORPHEUS_FORMAT_I32;
         slot.buffer.channels = slot.buffer.frame_capacity = slot.buffer.frame_count = 1;
         slot.buffer.interleaved = true;
@@ -1768,6 +1784,8 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
     }
     const auto parameters = runtime.graph_parameters_.find(node_id);
     if (parameters != runtime.graph_parameters_.end()) {
+        for (const auto& pair : parameters->second)
+            if (!pair.second.value.version) return ORPHEUS_ERR_PROCESSING;
         for (auto& pair : parameters->second) {
             auto& slot = pair.second;
             slot.value.bound = slot.value.committed;
@@ -1838,6 +1856,25 @@ int Runtime::publish_outlet(OrpheusChainNode* node, const OrpheusChainRun* run,
         || buffer->frame_count > source->frame_capacity)
         return ORPHEUS_ERR_INVALID_ARG;
     const auto& node_id = binding.instance->node_id;
+    const auto publishers = runtime.graph_parameter_publishers_.find(node_id);
+    if (publishers != runtime.graph_parameter_publishers_.end()) {
+        const auto outlets = publishers->second.find(output_port);
+        if (outlets != publishers->second.end()) {
+            if (buffer->frame_count != 1 || buffer->channels != 1 || !buffer->data
+                || (buffer->format != ORPHEUS_FORMAT_F32 && buffer->format != ORPHEUS_FORMAT_I32))
+                return ORPHEUS_ERR_INVALID_ARG;
+            const double value = buffer->format == ORPHEUS_FORMAT_F32
+                ? double(*static_cast<const float*>(buffer->data)) : double(*static_cast<const int32_t*>(buffer->data));
+            for (const auto* slot : outlets->second) {
+                if (buffer->format != slot->buffer.format || !valid_graph_parameter(slot->kind, value))
+                    return ORPHEUS_ERR_INVALID_ARG;
+            }
+            for (auto* slot : outlets->second) {
+                slot->value.committed = value;
+                ++slot->value.version;
+            }
+        }
+    }
     auto copies = runtime.bridge_copies_.find(node_id);
     if (!run->task_mode && copies != runtime.bridge_copies_.end()) {
         for (auto& copy : copies->second) {

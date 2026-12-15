@@ -1036,8 +1036,8 @@ class GraphCompiler:
         local_slots = project.extra.get("graph_parameter_slots", {})
         if not isinstance(local_slots, dict):
             raise CompileError("graph_parameter_slots 必须是端口到字面量的映射")
-        if local_slots and (backend != "dynamic" or project.flow_mode != "task_sequence"):
-            raise CompileError("图参数槽首版仅支持显式 Task 的动态 Runtime")
+        if local_slots and (backend not in ("dynamic", "generated") or project.flow_mode != "task_sequence"):
+            raise CompileError("图参数槽需要显式 Task，并指定 dynamic 或 generated 后端")
         if project.flow_mode not in ("dataflow", "task_sequence"):
             raise CompileError(f"未知流程模式：{project.flow_mode}")
         for node in project.graph.nodes.values():
@@ -1347,9 +1347,8 @@ class GraphCompiler:
             if (not port or not declaration or port.direction != "input" or port.type != "bulk"
                     or port.timing != "latest" or declaration.get("process") is True
                     or not declaration.get("optional") or port.channels != 1
-                    or port.block_size != 1
-                    or endpoint in connected_inputs):
-                raise CompileError(f"图参数槽 {endpoint} 需要未连接、非驱动、可选的单元素 latest BULK 输入")
+                    or port.block_size != 1):
+                raise CompileError(f"图参数槽 {endpoint} 需要非驱动、可选的单元素 latest BULK 输入")
             fmt = port.sample_format
             kind = "bool" if type(value) is bool else "float" if fmt == "f32" else "int"
             if not (
@@ -1357,8 +1356,15 @@ class GraphCompiler:
                 or fmt == "i32" and (type(value) is bool or type(value) is int and -(1 << 31) <= value < (1 << 31))
             ):
                 raise CompileError(f"图参数槽 {endpoint} 的字面量与 {fmt} 不匹配或越界")
-            plan.graph_parameter_slots.append({"node": ref.node_id, "port": ref.port_id,
-                                               "kind": kind, "value": value})
+            slot = {"node": ref.node_id, "port": ref.port_id, "kind": kind, "value": value}
+            connection = next((edge for edge in graph.connections if str(edge.to_ref) == endpoint), None)
+            if connection is not None:
+                sender = connection.from_ref
+                source_port = next((p for p in expanded_ports[sender.node_id] if p["id"] == sender.port_id), None)
+                if not source_port or not source_port.get("drive_port_no"):
+                    raise CompileError(f"图参数槽 {endpoint} 的上游 {sender} 必须显式发布数据")
+                slot.update(source_node=sender.node_id, source_port=sender.port_id)
+            plan.graph_parameter_slots.append(slot)
 
         for connection in self._connection_diagnostics(
             graph, expanded_ports, resolved_ports, node_task, in_frames,

@@ -41,6 +41,7 @@ _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS
                       | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
 _GRAPH_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS) | {
     _SIGNAL_SOURCE, _PARAMETER_FIXTURE, "orpheus.builtin.parameter_source", "orpheus.builtin.slot_gain",
+    "orpheus.builtin.audio_sample",
 }
 _NATIVE_SOURCES = {"device": "device", "synthetic": "synthetic", "host_replay": "host-replay", "graph": "graph"}
 _DEVICE_PLATFORM_REASON = "设备调试仅支持本机 Windows"
@@ -345,6 +346,8 @@ def _wire_command(body: dict, plan: ExecutionPlan) -> dict:
         slot = next((s for s in plan.graph_parameter_slots if s["node"] == node and s["port"] == port), None)
         if slot is None:
             raise HTTPException(400, "无可写的图参数槽")
+        if slot.get("source_node"):
+            raise HTTPException(400, "图参数槽已绑定上游，不能从目标端写入")
         kind = slot["kind"]
         if not (kind == "bool" and type(value) is bool
                 or kind == "int" and type(value) is int and -(1 << 31) <= value < (1 << 31)

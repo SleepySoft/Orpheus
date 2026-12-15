@@ -59,7 +59,7 @@ struct Config {
             "device_in", "device_out", "null_sink", "gain", "mute", "delay", "delay_line",
             "square", "biquad", "biquad_bank", "iir", "iir_bank", "fir", "fir_bank",
             "probe_peak", "probe_rms", "probe_waveform", "limiter", "channel_router",
-            "channel_selector", "linear_gain", "soft_clipper", "slot_gain"
+            "channel_selector", "linear_gain", "soft_clipper", "slot_gain", "audio_sample"
         };
         auto& f = format;
         f.rate = plan.sample_rate;
@@ -542,7 +542,9 @@ public:
                 if (!state) continue;
                 const auto typed = [&](double value) { return slot.kind == "bool" ? json(value != 0) : json(value); };
                 auto item = json{{"node", slot.node}, {"port", slot.port}, {"kind", slot.kind},
-                                 {"value", typed(state->committed)}, {"version", state->version}};
+                                 {"version", state->version}};
+                if (state->version) item["value"] = typed(state->committed);
+                if (!slot.source_node.empty()) item["source"] = slot.source_node + ":" + slot.source_port;
                 if (state->bound_version) {
                     item["bound_value"] = typed(state->bound);
                     item["bound_version"] = state->bound_version;

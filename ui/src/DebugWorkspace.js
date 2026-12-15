@@ -128,8 +128,12 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     </section>}
     {graphSlots.length > 0 && <details className="dbg-card">
       <summary>图参数槽</summary>
-      {graphSlots.map(({ port, kind, value, version, bound_value: bound, bound_version: boundVersion }) =>
-        <ScalarValueEditor key={`${s.run_id}:${node.id}:${port}:${version}`} param={port} label={port}
+      {graphSlots.map(({ port, kind, source, value, version, bound_value: bound, bound_version: boundVersion }) =>
+        source ? <div key={port}>
+          <strong>{port} ← {source}</strong>
+          <p>{version ? `已提交 v${version}：${String(value)}` : '上游尚未发布'}</p>
+          <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>
+        </div> : <ScalarValueEditor key={`${s.run_id}:${node.id}:${port}:${version}`} param={port} label={port}
           initial={value} kind={kind} valueLabel={`已提交 v${version}`} disabled={disabled || !paused || !!ended}
           apply={(param, next) => send('set_graph_parameter', { node: node.id, port: param, value: next })}>
           <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>

@@ -594,8 +594,8 @@ def test_local_graph_slots_are_not_nodes_and_invalid_writes_fail_compile(registr
     assert {(p["port"], p["kind"], p["value"]) for p in plan.graph_parameter_slots} == {
         ("gain", "float", 0.5), ("invert", "bool", False),
     }
-    with pytest.raises(CompileError, match="仅支持显式 Task 的动态 Runtime"):
-        compiler.compile(flatten_project(project, registry), backend="generated")
+    generated = compiler.compile(flatten_project(project, registry), backend="generated")
+    assert generated.graph_parameter_slots == plan.graph_parameter_slots
     project.extra["graph_parameter_slots"]["gain:gain"] = 0.25
     modified = compiler.compile(flatten_project(project, registry), backend="dynamic")
     assert modified.bridge_identity["plan_hash"] != plan.bridge_identity["plan_hash"]

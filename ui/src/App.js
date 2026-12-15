@@ -1009,11 +1009,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         const id = `ec-${params.source}:${ctlParamId(params.sourceHandle)}-${params.target}:${ctlParamId(params.targetHandle)}`;
         replaceOrAdd({ ...params, id, type: 'control' });
       } else {
-        if (activeView === 'main' && Object.prototype.hasOwnProperty.call(
-          doc?.graph_parameter_slots || {}, `${params.target}:${params.targetHandle}`)) {
-          setStatus('请先移除目标端口的本地图参数槽，再接入上游');
-          return;
-        }
         const error = validateTriggerConnection(view.nodes, params);
         if (error) {
           setStatus(`接口连接被拒绝：${error}`);
@@ -1023,7 +1018,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       }
       setDirty(true);
     },
-    [activeView, activeSub?.read_only, getNode, updateView, view.edges, view.nodes, flowMode, canEditRef, doc?.graph_parameter_slots]
+    [activeView, activeSub?.read_only, getNode, updateView, view.edges, view.nodes, flowMode, canEditRef]
   );
 
   const onConnectStart = useCallback((_event, connection) => {
@@ -2743,7 +2738,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 const port = endpoint.slice(selectedNode.id.length + 1);
                 const connected = isSlotConnected(port);
                 return <ScalarValueEditor key={`${current}:${endpoint}:${value}`} param={endpoint} label={port}
-                  initial={value} valueLabel="工程初值" disabled={!canEdit || externalChange || connected}
+                  initial={value} valueLabel={connected ? '断线后恢复的本地初值' : '工程初值'}
+                  disabled={!canEdit || externalChange || connected}
                   kind={selectedNode.data.ports?.find((p) => p.id === port)?.sample_format === 'i32' ? 'int' : 'float'}
                   apply={(address, next) => {
                     if (!connected) writeLocalSlot(address, next);

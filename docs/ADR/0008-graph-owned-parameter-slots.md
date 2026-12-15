@@ -1,6 +1,6 @@
 # ADR-0008：运行期参数由图持有，调用入口绑定已提交快照
 
-- 状态：提议；本地标量动态试点已接入，完整契约尚未实现
+- 状态：提议；动态与生成路径的标量试点已接入，完整契约尚未实现
 - 记录日期：2026-12-15
 - 关联：[ADR-0002：驱动与数据交付分离](0002-drive-and-buffer-separation.md)、[ADR-0004：初始化配置与运行期接口分离](0004-parameter-lifecycle-and-visibility.md)、[ADR-0007：录波与单步](0007-audio-capture-and-stepping.md)
 
