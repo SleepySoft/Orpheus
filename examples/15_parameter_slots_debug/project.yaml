@@ -1,6 +1,6 @@
 version: 0.1.0
 metadata:
-  name: 基础组件参数槽
+  name: 15 · 基础组件参数调试
   description: 普通增益、线性增益与静音渐变都可以直接设置图参数槽，不需要注入组件。
 target: win
 flow_mode: task_sequence

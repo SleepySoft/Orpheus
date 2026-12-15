@@ -856,7 +856,11 @@ def write_guides():
     text(EXAMPLES / "README.md", "# 场景化示例\n\n12 个系列，按用途学习；每个系列只有一个推荐入口。所有示例均为自包含目录，创建后不依赖原 examples 路径。\n\n"
          + "\n".join(f"{i:02d}. [{title}]({family}/README.md)" for i,(family,title) in enumerate(FAMILIES,1))
          + "\n\n01–03 从播放、EQ、节目电平入门；04–08 学习通道、效果、测量、频域和自适应；09–12 学习控制、节拍、宿主和部署。\n\n"
-         "另有一个独立的调试试用入口：[13 · 双路宿主单步调试](13_host_replay_debug/README.md)，由音频调试工作台供数，不用配套宿主程序，也不打开声卡。\n\n"
+         "## 音频调试示例\n\n"
+         "13. [双路宿主单步调试](13_host_replay_debug/README.md)\n"
+         "14. [同拍 FIFO 跟块调试](14_fifo_step_debug/README.md)\n"
+         "15. [基础组件参数调试](15_parameter_slots_debug/README.md)\n\n"
+         "这三个入口都通过音频调试工作台操作，不打开声卡，也不需要配套宿主程序；不计入教学配方目录。\n\n"
          "每个系列的 README 给出操作、预期与限制。recipe_*.yaml 是有独立目标的替换实验，不增加新建菜单项目。用 [配方复制工具](../scripts/materialize_example_recipe.py) 创建完整 workspace 工程后可在界面打开；不要单独上传依赖素材/本地组件的裸 YAML。设备采集/播放需配置路由；宿主例必须使用配套程序，硬件边界不承诺自动接通。\n\n"
          "素材和预设由 [构建脚本](../scripts/build_example_series.py) 生成；[验证脚本](../scripts/validate_example_series.py) 检查迁入独立工程后的完整性。\n\n"
          "旧 29 个入口在 [recycled/legacy-2026-12](recycled/legacy-2026-12/README.md) 原样保留；已有 recycled 内容保持原位。根目录 test_input.* 是兼容回归资产。\n")

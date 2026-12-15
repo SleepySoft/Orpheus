@@ -1,7 +1,7 @@
 version: 0.1.0
 metadata:
   name: 图参数槽试点
-  description: 正弦源驱动波形增益，两个图参数槽不需要注入组件。通过调试原输入查看并修改。
+  description: 正弦源驱动波形增益，用于浮点与布尔槽的调试及双后端回归。
 target: win
 flow_mode: task_sequence
 sample_rate: 48000

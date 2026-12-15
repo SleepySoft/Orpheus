@@ -207,8 +207,9 @@ def test_generated_run_matches_dynamic_run(client):
 def test_generated_graph_slots_match_dynamic_output(client, project, case):
     from yaml import safe_load
 
-    example = "basic_component_slots.yaml" if case == "basic_components" else "graph_parameter_slots.yaml"
-    doc = safe_load((ROOT / "examples" / example).read_text(encoding="utf-8"))
+    example = (ROOT / "examples" / "15_parameter_slots_debug" / "project.yaml" if case == "basic_components"
+               else Path(__file__).with_name("fixtures") / "graph_parameter_slots.yaml")
+    doc = safe_load(example.read_text(encoding="utf-8"))
     nodes = doc["graph"]["nodes"]
     nodes[0]["params"]["duration_s"] = 0.002
     nodes[-1].update(component="orpheus.builtin.wav_out", params={"channels": 1, "file_path": "outputs/slot.wav"})

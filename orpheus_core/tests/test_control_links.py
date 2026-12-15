@@ -574,7 +574,7 @@ def test_parameter_values_use_explicit_drive_and_existing_before_call_link(compi
 
 
 def test_composite_parameter_panel_keeps_independent_outputs(compiler, registry):
-    root = ROOT / "examples"
+    root = Path(__file__).with_name("fixtures")
     project = ProjectLoader(registry).load(root / "parameter_fixture_panel.yaml")
     flat = flatten_project(project, registry)
     plan = compiler.compile(flat, target="win", backend="dynamic", allow_test_fixtures=True)
@@ -585,7 +585,7 @@ def test_composite_parameter_panel_keeps_independent_outputs(compiler, registry)
 
 
 def test_local_graph_slots_are_not_nodes_and_invalid_writes_fail_compile(registry):
-    root = ROOT / "examples"
+    root = Path(__file__).with_name("fixtures")
     project = ProjectLoader(registry).load(root / "graph_parameter_slots.yaml")
     compiler = GraphCompiler(registry)
     plan = compiler.compile(flatten_project(project, registry), backend="dynamic")
