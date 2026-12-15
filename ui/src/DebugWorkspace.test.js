@@ -132,7 +132,7 @@ describe('波形工作台', () => {
     expect(wave('输入')).toHaveLength(4);
     expect(wave('输出')).toHaveLength(4);
     expect(firstY(wave('输入')[3])).toBeCloseTo(22.75, 3);
-    expect(el.querySelectorAll('section')).toHaveLength(2);
+    expect(el.querySelectorAll('[role="tabpanel"] section')).toHaveLength(2);
     expect(api.debugCommand).not.toHaveBeenCalled();
     expect(button('下一处音频结果').disabled).toBe(false);
     await click('下一处音频结果');
@@ -352,11 +352,13 @@ describe('波形工作台', () => {
   test('图参数提交后显示新版本，同时保留本次已绑定的旧值', async () => {
     const slot = { node: 'gain', port: 'invert', kind: 'bool', value: false, version: 1,
       bound_value: false, bound_version: 1 };
-    api.debugStatus.mockResolvedValue({ ...paused, graph_parameters: [slot] });
-    api.debugCommand.mockResolvedValue({ ...paused, graph_parameters: [{ ...slot, value: true, version: 2 }] });
+    const atSource = { ...paused, current: upstream };
+    api.debugStatus.mockResolvedValue({ ...atSource, graph_parameters: [slot] });
+    api.debugCommand.mockResolvedValue({ ...atSource, graph_parameters: [{ ...slot, value: true, version: 2 }] });
     await render();
-    const editor = [...el.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent === '图参数槽');
-    editor.open = true;
+    const editor = region('调试图参数槽');
+    expect(stop()).toContain('src');
+    expect(editor.textContent).toContain('节点：gain');
     await act(async () => editor.querySelector('input').click());
     await click('应用');
     expect(api.debugCommand).toHaveBeenCalledTimes(1);
@@ -372,10 +374,37 @@ describe('波形工作台', () => {
       { node: 'gain', port: 'gain', kind: 'float', source: 'upstream:value', version: 0 },
     ] });
     await render();
-    const editor = [...el.querySelectorAll('details')].find((item) => item.querySelector('summary')?.textContent === '图参数槽');
+    const editor = region('调试图参数槽');
     expect(editor.textContent).toContain('upstream:value');
     expect(editor.textContent).toContain('上游尚未发布');
     expect(editor.querySelector('input, button')).toBeNull();
+  });
+
+  test('暂停时未配置图参数槽，显示工程初值的设置路径', async () => {
+    await render();
+    const editor = region('调试图参数槽');
+    expect(editor.textContent).toContain('「图参数槽初值」添加本地值或开关');
+    expect(editor.querySelector('input, button')).toBeNull();
+  });
+
+  test('可独立选择要改值的节点，不切换波形停点', async () => {
+    api.debugStatus.mockResolvedValue({ ...paused, graph_parameters: [
+      { node: 'gain', port: 'gain_db_slot', kind: 'float', value: -6, version: 1 },
+      { node: 'src', port: 'value', kind: 'bool', value: false, version: 1 },
+    ] });
+    await render();
+    const editor = region('调试图参数槽');
+    const select = editor.querySelector('select');
+    await act(async () => {
+      select.value = 'src';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(stop()).toContain('gain');
+    await act(async () => editor.querySelector('input[type="checkbox"]').click());
+    await click('应用');
+    expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({
+      op: 'set_graph_parameter', node: 'src', port: 'value', value: true,
+    }));
   });
 
   test('复合面板的两个同类型公开出口分别写入各自的夹具实例', async () => {

@@ -216,7 +216,10 @@ def _component_fixture(rec: ProjectRecord, registry, node_id: str) -> Project:
         signatures, ports = GraphCompiler(fixture.registry).resolve_port_signatures(fixture)
     except CompileError as exc:
         raise HTTPException(400, f"无法解析被测组件的端口：{exc}") from exc
-    inputs = [p["id"] for p in ports[subject.id] if p["direction"] == "input"]
+    slot_inputs = {p["id"] for p in ports[subject.id]
+                   if p["direction"] == "input" and p["type"] == "bulk"
+                   and p.get("optional") and p.get("timing") == "latest" and not p.get("process")}
+    inputs = [p["id"] for p in ports[subject.id] if p["direction"] == "input" and p["id"] not in slot_inputs]
     outputs = [p["id"] for p in ports[subject.id] if p["direction"] == "output"]
     if len(inputs) != 1 or len(outputs) != 1:
         raise HTTPException(400, "首版单组件调试需要一个音频输入和一个音频输出")
@@ -226,6 +229,16 @@ def _component_fixture(rec: ProjectRecord, registry, node_id: str) -> Project:
         if (sig["type"] != "audio" or sig.get("sample_format") != "f32"
                 or not 1 <= (sig.get("channels") or 0) <= 32):
             raise HTTPException(400, "被测组件需要 1 至 32 声道的 f32 音频端口")
+    if any(edge.to_ref.node_id == node_id and edge.to_ref.port_id in slot_inputs
+           for edge in original.graph.connections):
+        raise HTTPException(400, "被测组件的图参数入口已接线；请使用整图调试以保留上游数据")
+    local_slots = original.extra.get("graph_parameter_slots", {})
+    if not isinstance(local_slots, dict):
+        raise HTTPException(400, "graph_parameter_slots 必须是端口到字面量的映射")
+    subject_slots = {f"{subject.id}:{port}": local_slots[f"{node_id}:{port}"]
+                     for port in sorted(slot_inputs) if f"{node_id}:{port}" in local_slots}
+    if subject_slots:
+        fixture.extra["graph_parameter_slots"] = subject_slots
     frames = ((10 * rate + block_size - 1) // block_size) * block_size
     source = Node(id="test_input", component=_SIGNAL_SOURCE, label="正弦测试输入",
                   params={"channels": in_sig["channels"], "sample_rate": rate,

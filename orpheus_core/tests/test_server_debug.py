@@ -119,6 +119,9 @@ def rig(tmp_path, monkeypatch):
             fixture = json.loads(raw)
             assert fixture["nodes"] == ["test_input", "component_under_test", "test_output"]
             assert fixture["node_configs"]["component_under_test"]["params"]["gain_db"] == -6
+            assert fixture["graph_parameter_slots"] == [
+                {"node": "component_under_test", "port": "gain_db_slot", "kind": "float", "value": -12},
+            ]
         source = ("host-replay" if entry == ["program_clock"] else "graph"
                   if entry in (["test_input"], ["oscillator"]) else "synthetic")
         assert args[2] == str(tmp_path / "build" / "components")
@@ -199,6 +202,7 @@ def test_closed_status_checks_saved_inputs_without_opening_a_session(rig):
 
 def test_component_fixture_is_in_memory_and_uses_saved_instance_parameters(rig):
     rig.doc["graph"]["nodes"][1]["params"]["gain_db"] = -6
+    rig.doc["graph_parameter_slots"] = {"gain:gain_db_slot": -12}
     rig.path.write_text(json.dumps(rig.doc), encoding="utf-8")
     saved = rig.path.read_bytes()
     with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
@@ -213,6 +217,7 @@ def test_component_fixture_is_in_memory_and_uses_saved_instance_parameters(rig):
             "orpheus.builtin.signal_gen", "orpheus.builtin.gain", "orpheus.builtin.null_sink",
         ]
         assert nodes[1]["params"] == {"channels": 2, "gain_db": -6}
+        assert body["document"]["graph_parameter_slots"] == {"component_under_test:gain_db_slot": -12}
         assert not rig.builds and not rig.children
         fixture = {"source": "graph", "component_node": "gain", "project_revision": body["project_revision"]}
         assert c.post(API + "/open", json={**fixture, "source": "device"}).status_code == 400

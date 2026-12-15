@@ -62,8 +62,8 @@ export function ScalarValueEditor({ param, label, initial, disabled, apply, kind
     if (!disabled && valid) apply(param, checkbox ? value : Number(value));
   }}>
     <label>{label}{' '}
-      {checkbox ? <input type="checkbox" checked={value} onChange={(event) => setValue(event.target.checked)} />
-        : <input type="number" step={integer ? 1 : 'any'} value={value} onChange={(event) => setValue(event.target.value)} />}
+      {checkbox ? <input type="checkbox" checked={value} disabled={disabled} onChange={(event) => setValue(event.target.checked)} />
+        : <input type="number" step={integer ? 1 : 'any'} value={value} disabled={disabled} onChange={(event) => setValue(event.target.value)} />}
     </label>
     <button disabled={disabled || !valid}>应用</button>
     <output>{valueLabel}：{checkbox ? (initial ? '开' : '关') : initial}</output>
@@ -91,6 +91,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const [stepPhases, setStepPhases] = useState(['PUBLISH']);
   const [breakPhases, setBreakPhases] = useState(['PUBLISH']);
   const [breakPort, setBreakPort] = useState({ node: '', port: '' });
+  const [parameterNode, setParameterNode] = useState('');
   const waveformTab = useId();
   const waveformPanel = `${waveformTab}-panel`;
   const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
@@ -131,7 +132,11 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     const entry = s.nodes?.find((item) => item.id === field.node)?.config?.find(({ name }) => name === field.param);
     return entry ? [{ ...field, value: s.fixture_values?.[field.node]?.[field.param] ?? entry.value }] : [];
   });
-  const graphSlots = s.graph_parameters?.filter((item) => item.node === node?.id) || [];
+  const slots = s.graph_parameters || [];
+  const slotNodes = [...new Set(slots.map((item) => item.node))];
+  const slotNode = slotNodes.includes(parameterNode) ? parameterNode
+    : slotNodes.includes(node?.id) ? node.id : slotNodes[0];
+  const graphSlots = slots.filter((item) => item.node === slotNode);
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
       blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} configurable={configurable} />
@@ -163,20 +168,30 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
         disabled={disabled || !paused || !!ended}
         apply={(param, value) => send('set_fixture_value', { node, param, value })} />)}
     </section>}
-    {graphSlots.length > 0 && <details className="dbg-card">
-      <summary>图参数槽</summary>
+    {!unlinked && <section className="dbg-card" aria-label="调试图参数槽">
+      <strong>调试图参数槽</strong>
+      {slotNodes.length > 1 && <div><label>参数节点{' '}
+        <select value={slotNodes.includes(parameterNode) ? parameterNode : ''} onChange={(event) => setParameterNode(event.target.value)}>
+          <option value="">自动 · {slotNode}</option>
+          {slotNodes.map((id) => <option key={id} value={id}>{id}</option>)}
+        </select>
+      </label></div>}
+      {graphSlots.length > 0 && slotNodes.length === 1 && <p>节点：{slotNode}</p>}
+      {graphSlots.length === 0 && <p className="dbg-muted">{paused
+        ? '本次会话没有已配置的图参数槽。退出调试，在主图选中支持图参数槽的节点，在属性栏「图参数槽初值」添加本地值或开关，保存后重新调试。'
+        : ended || stopped ? '会话已结束，不能再改值。' : '启动并暂停后，可在这里查看和修改已配置的本地图参数槽。'}</p>}
       {graphSlots.map(({ port, kind, source, value, version, bound_value: bound, bound_version: boundVersion }) =>
         source ? <div key={port}>
           <strong>{port} ← {source}</strong>
           <p>{version ? `已提交 v${version}：${String(value)}` : '上游尚未发布'}</p>
           <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>
-        </div> : <ScalarValueEditor key={`${s.run_id}:${node.id}:${port}:${version}`} param={port} label={port}
+        </div> : <ScalarValueEditor key={`${s.run_id}:${slotNode}:${port}:${version}`} param={port} label={port}
           initial={value} kind={kind} valueLabel={`已提交 v${version}`} disabled={disabled || !paused || !!ended}
-          apply={(param, next) => send('set_graph_parameter', { node: node.id, port: param, value: next })}>
+          apply={(param, next) => send('set_graph_parameter', { node: slotNode, port: param, value: next })}>
           <small>{boundVersion ? `最近绑定 v${boundVersion}：${String(bound)}` : '尚未绑定'}</small>
         </ScalarValueEditor>)}
-      <p className="dbg-muted">提交不推进执行；已绑定的调用不会重取。</p>
-    </details>}
+      {graphSlots.length > 0 && <p className="dbg-muted">仅修改本次会话，不写回工程、不推进执行；已绑定的调用不会重取。</p>}
+    </section>}
     <div className="dbg-tabs" role="tablist" aria-label="调试观测">
       <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>
     </div>
