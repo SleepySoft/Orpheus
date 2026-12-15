@@ -45,7 +45,10 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   await expect(input.getByRole('img')).toHaveCount(2);
   const firstWave = input.getByRole('img', { name: '声道 1 波形' });
   await expect(firstWave).toHaveCSS('height', '148px');
+  await expect(firstWave.getByText('PCM（线性）', { exact: true })).toBeVisible();
+  await btn('dBFS 电平').click();
   await expect(firstWave.getByText('幅值（dBFS）', { exact: true })).toBeVisible();
+  await btn('线性波形').click();
   await expect(firstWave.getByText('采样点', { exact: true })).toBeVisible();
   await expect(firstWave.getByText('1', { exact: true })).toBeVisible();
   await expect(firstWave.getByText('32', { exact: true })).toBeVisible();

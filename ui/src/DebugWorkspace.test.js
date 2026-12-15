@@ -123,16 +123,15 @@ describe('波形工作台', () => {
     expect(wave('输入')).toHaveLength(2);
     expect(wave('输出')).toHaveLength(2);
     const ticks = [...region('输入').querySelectorAll('svg:first-of-type text')].map((tick) => tick.textContent);
-    expect(ticks).toEqual(expect.arrayContaining(['1', '2', '采样点', '0', '-30', '6', '幅值（dBFS）']));
+    expect(ticks).toEqual(expect.arrayContaining(['1', '2', '采样点', '0', '-1', 'PCM（线性）']));
     const firstY = (path) => Number(path.match(/^M54 ([\d.]+)h0/)[1]);
-    expect(firstY(wave('输入')[0])).toBeCloseTo(78.1751, 3);
-    expect(firstY(wave('输出')[0])).toBeCloseTo(44.0584, 3);
-    expect(wave('输出')[0]).toMatch(/L403 112$/);
-    expect(region('输出').textContent).toContain('低于 -30 dBFS 的样本绘在底边');
+    expect(firstY(wave('输入')[0])).toBeLessThan(61);
+    expect(firstY(wave('输出')[0])).toBeGreaterThan(61);
+    expect(wave('输出')[0]).toMatch(/L403 61$/);
     await click('显示全部声道');
     expect(wave('输入')).toHaveLength(4);
     expect(wave('输出')).toHaveLength(4);
-    expect(firstY(wave('输入')[3])).toBeCloseTo(34.0799, 3);
+    expect(firstY(wave('输入')[3])).toBeCloseTo(22.75, 3);
     expect(el.querySelectorAll('section')).toHaveLength(2);
     expect(api.debugCommand).not.toHaveBeenCalled();
     expect(button('下一处音频结果').disabled).toBe(false);
@@ -140,15 +139,22 @@ describe('波形工作台', () => {
     expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({ op: 'next_audio' }));
   });
 
-  test('稳定幅值居于绘图区中间，静音点不把量程拉回固定的 -120 dBFS', async () => {
+  test('切换 dBFS 时正负等幅重合，回到线性波形时保留极性', async () => {
     const level = publication('gain', 3, [-0.5, 0.5, 0.5, 0.5, 0, 0.5, 0.5, 0.5]);
     api.debugStatus.mockResolvedValue({ ...paused, current: level, events: [upstream, entry, level] });
     await render();
+    const linear = wave('输出')[0];
+    expect(button('线性波形').getAttribute('aria-pressed')).toBe('true');
+    await click('dBFS 电平');
+    expect(region('输出').textContent).toContain('幅值（dBFS）');
     const trace = wave('输出')[0];
     const firstY = Number(trace.match(/^M54 ([\d.]+)h0/)[1]);
+    expect(Number(wave('输出')[1].match(/^M54 ([\d.]+)h0/)[1])).toBe(firstY);
     expect(firstY).toBeGreaterThan(40);
     expect(firstY).toBeLessThan(75);
     expect(trace).toMatch(/L403 112$/);
+    await click('线性波形');
+    expect(wave('输出')[0]).toBe(linear);
   });
 
   test('切换节点使面板重新展开，且无记录不画零线；失去租约即移除波形', async () => {

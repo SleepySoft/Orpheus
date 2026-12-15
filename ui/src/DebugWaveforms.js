@@ -6,10 +6,11 @@ import { axisTicks, projectValue } from './plot/plotScales';
 const DB_FLOOR = -120;
 const PLOT = { left: 54, right: 403, top: 10, bottom: 112 };
 
+const fullScaleFor = (format) => format === 'i32' ? 2 ** 31 : 1;
+
 export function sampleDbfs(sample, format) {
   if (!Number.isFinite(sample)) return NaN;
-  const fullScale = format === 'i32' ? 2 ** 31 : 1;
-  return Math.max(DB_FLOOR, 20 * Math.log10(Math.abs(sample) / fullScale));
+  return Math.max(DB_FLOOR, 20 * Math.log10(Math.abs(sample) / fullScaleFor(format)));
 }
 
 function dbViewport(samples, format) {
@@ -60,10 +61,13 @@ export function nodeWaveforms(node, links, events, stop) {
   return { inputs, outputs: audio(node.outputs).map((name) => row(name, latest(node.id, name), name)) };
 }
 
-function Channels({ block, expanded }) {
+function Channels({ block, expanded, dbfs }) {
   const { samples, channels, format, valid_frames: frames } = block;
   if (!samples?.length) return <p className="dbg-muted">无可用样本</p>;
-  const { domain: yDomain, clipped } = dbViewport(samples, format);
+  const fullScale = fullScaleFor(format);
+  const peak = dbfs ? 1 : samples.reduce((max, value) =>
+    Number.isFinite(value) ? Math.max(max, Math.abs(value) / fullScale) : max, 1);
+  const { domain: yDomain, clipped } = dbfs ? dbViewport(samples, format) : { domain: [-peak, peak], clipped: false };
   const xDomain = [1, Math.max(2, frames)];
   const x = (point) => projectValue(point, xDomain, PLOT.left, PLOT.right, {});
   const y = (db) => projectValue(Math.max(db, yDomain[0]), yDomain, PLOT.bottom, PLOT.top, {});
@@ -77,9 +81,10 @@ function Channels({ block, expanded }) {
   const paths = Array.from({ length: count }, (_, channel) => {
     let path = '', connected = false;
     for (let i = channel, point = 1; i < samples.length; i += channels, point += 1) {
-      const db = sampleDbfs(samples[i], format);
-      if (!Number.isFinite(db)) { connected = false; continue; }
-      path += (connected ? 'L' : 'M') + x(point) + ' ' + y(db) + (connected ? '' : 'h0');
+      const sample = samples[i];
+      if (!Number.isFinite(sample)) { connected = false; continue; }
+      const value = dbfs ? sampleDbfs(sample, format) : sample / fullScale;
+      path += (connected ? 'L' : 'M') + x(point) + ' ' + y(value) + (connected ? '' : 'h0');
       connected = true;
     }
     return path;
@@ -90,11 +95,13 @@ function Channels({ block, expanded }) {
     {paths.map((path, i) => <div className="dbg-channel" key={i}>
       <span>声道 {i + 1}</span>
       {path ? <svg role="img" aria-label={`声道 ${i + 1} 波形`} viewBox="0 0 420 148">
-        <title>采样点从 1 开始；幅值以 dBFS 表示，静音按 −120 dBFS 计</title>
+        <title>{dbfs ? '采样点从 1 开始；幅值以 dBFS 表示，静音按 −120 dBFS 计'
+          : '采样点从 1 开始；保留 PCM 样本正负，±1 表示满幅'}</title>
         <g className="dbg-grid">
           {xTicks.map((point) => <line key={point} x1={x(point)} x2={x(point)} y1={PLOT.top} y2={PLOT.bottom} />)}
           {yTicks.map((db) => <line key={db} x1={PLOT.left} x2={PLOT.right} y1={y(db)} y2={y(db)} />)}
         </g>
+        {!dbfs && <line className="dbg-axes" x1={PLOT.left} x2={PLOT.right} y1={y(0)} y2={y(0)} />}
         <path className="dbg-axes" d={`M${PLOT.left} ${PLOT.top}V${PLOT.bottom}H${PLOT.right}`} />
         <g className="dbg-ticks" textAnchor="middle">
           {xTicks.map((point) => <text key={point} x={x(point)} y={PLOT.bottom + 14}>{point}</text>)}
@@ -102,7 +109,9 @@ function Channels({ block, expanded }) {
         </g>
         <g className="dbg-ticks" textAnchor="end" dominantBaseline="middle">
           {yTicks.map((db) => <text key={db} x={PLOT.left - 6} y={y(db)}>{db}</text>)}
-          <text transform={`translate(14 ${(PLOT.top + PLOT.bottom) / 2}) rotate(-90)`} textAnchor="middle">幅值（dBFS）</text>
+          <text transform={`translate(14 ${(PLOT.top + PLOT.bottom) / 2}) rotate(-90)`} textAnchor="middle">
+            {dbfs ? '幅值（dBFS）' : 'PCM（线性）'}
+          </text>
         </g>
         <path className="dbg-signal" d={path} />
       </svg> : <small className="dbg-muted">无可绘制样本</small>}
@@ -110,20 +119,20 @@ function Channels({ block, expanded }) {
   </>;
 }
 
-function Ports({ title, rows, reader, expanded }) {
+function Ports({ title, rows, reader, expanded, dbfs }) {
   return <section className="dbg-card dbg-wave-ports" aria-label={title}>
     <h3>{title}</h3>
     {!rows.length && <p className="dbg-muted">{title === '输入' ? '无已连接的音频输入' : '无音频端口'}</p>}
     {rows.map(({ name, source, port, event }) => <div key={name}>
       <strong>{name}</strong>{source && <small title="上游发布">{' ← ' + source}</small>}
       {port ? <BlockPayload event={event} port={port} reader={reader}>
-        {(block) => <Channels block={block} expanded={expanded} />}
+        {(block) => <Channels block={block} expanded={expanded} dbfs={dbfs} />}
       </BlockPayload> : <p className="dbg-muted">本拍无发布记录</p>}
     </div>)}
   </section>;
 }
 
-export default function DebugWaveforms({ node, links, events, stop, reader }) {
+export default function DebugWaveforms({ node, links, events, stop, reader, dbfs }) {
   const [expanded, setExpanded] = useState(false);
   const { inputs, outputs } = nodeWaveforms(node, links, events, stop);
   const multi = [...inputs, ...outputs].some(({ port }) => port?.channels > 2);
@@ -134,7 +143,7 @@ export default function DebugWaveforms({ node, links, events, stop, reader }) {
         {expanded ? '只看前 2 路' : '显示全部声道'}
       </button>}
     </div>
-    <Ports title="输入" rows={inputs} reader={reader} expanded={expanded} />
-    <Ports title="输出" rows={outputs} reader={reader} expanded={expanded} />
+    <Ports title="输入" rows={inputs} reader={reader} expanded={expanded} dbfs={dbfs} />
+    <Ports title="输出" rows={outputs} reader={reader} expanded={expanded} dbfs={dbfs} />
   </div>;
 }

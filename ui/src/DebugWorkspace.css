@@ -72,6 +72,8 @@
 .audio-debug .dbg-tabs [aria-selected=true] { border-bottom-color: #65c8ed; color: #9ce5ff; background: #22374d; }
 .audio-debug .dbg-waveforms { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .audio-debug .dbg-wave-title { justify-content: space-between; }
+.audio-debug .dbg-wave-mode { margin-bottom: 8px; }
+.audio-debug .dbg-wave-mode [aria-pressed=true] { border-color: #65c8ed; color: #9ce5ff; }
 .audio-debug .dbg-wave-ports .dbg-channel { margin-top: 6px; color: #b9cbdd; font-size: 12px; }
 .audio-debug .dbg-channel svg { display: block; width: 100%; height: 148px; background: #0c1927; border-radius: 4px; }
 .audio-debug .dbg-channel path, .audio-debug .dbg-channel line { fill: none; vector-effect: non-scaling-stroke; }

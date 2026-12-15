@@ -72,6 +72,7 @@ function FixtureValue({ param, label, initial, disabled, apply }) {
 
 function Execution({ project, compact, s, busy, disabled, send, stale, graph, onCloseFixture }) {
   const [advanced, setAdvanced] = useState(false);
+  const [dbfs, setDbfs] = useState(false);
   const waveformTab = useId();
   const waveformPanel = `${waveformTab}-panel`;
   const concise = (s.capabilities?.next_audio === true || s.capabilities?.next_call === true) && !advanced;
@@ -127,9 +128,13 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
       <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>
     </div>
     <div role="tabpanel" id={waveformPanel} aria-labelledby={waveformTab} tabIndex={0}>
+      {!unlinked && <div role="group" aria-label="波形显示方式" className="dbg-flex dbg-wave-mode">
+        <button type="button" aria-pressed={!dbfs} onClick={() => setDbfs(false)}>线性波形</button>
+        <button type="button" aria-pressed={dbfs} onClick={() => setDbfs(true)}>dBFS 电平</button>
+      </div>}
       {unlinked ? <p role="alert">无法核对原图，请刷新或重新打开调试。</p>
         : node ? <DebugWaveforms key={node.id} node={node} links={s.audio_links || []}
-        events={s.events} stop={s.current} reader={reader} />
+        events={s.events} stop={s.current} reader={reader} dbfs={dbfs} />
         : <p className="dbg-muted">{pick ? '请选择具体组件。' : '点击节点查看波形。'}</p>}
     </div>
   </>;
