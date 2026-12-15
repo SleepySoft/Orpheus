@@ -352,6 +352,27 @@ body.parameter-window {
   border-top: 1px solid #dee2e6;
 }
 
+/* 可编辑分组用白卡片突出可配置区域；只读结构分组保持扁平灰色。 */
+.interface-section.editable > summary {
+  color: #23405a;
+}
+
+.interface-section.editable > .interface-section-grid {
+  background: #fff;
+  border: 1px solid #e3e9f0;
+  border-radius: 6px;
+  padding: 10px 12px 2px;
+  box-shadow: 0 1px 3px #28496910;
+}
+
+.interface-section.editable .declared-interface {
+  border-bottom-color: #edf1f5;
+}
+
+.interface-section.editable .declared-interface:last-child {
+  border-bottom: none;
+}
+
 .interface-section > summary {
   padding: 10px 0;
   color: #495057;
@@ -960,6 +981,23 @@ button.palette-category-header {
   border: 1px solid #ced4da;
   border-radius: 4px;
   font-size: 13px;
+}
+
+.param-field input[type='checkbox'] {
+  width: auto;
+}
+
+/* 布尔参数：复选框与标签同行，避免悬空独占一行。 */
+.param-field:has(> input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.param-field:has(> input[type='checkbox']) > label {
+  margin-bottom: 0;
+  flex: 1;
+  min-width: 0;
 }
 
 /* ---------------------------------------------------------- widgets */
@@ -2822,12 +2860,18 @@ pre {
   overflow-wrap: anywhere;
   color: #aab4c4;
 }
-.interface-exposure {
-  display: flex;
+.iface-expose {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  margin-top: 4px;
+  gap: 3px;
+  margin-left: auto;
+  font-size: 9px;
+  color: #7d8ea0;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.iface-expose input {
+  margin: 0;
 }
 .interface-meta {
   display: flex;

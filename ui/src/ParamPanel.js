@@ -21,7 +21,7 @@ const parameterMeta = (schema) => [
 const parameterBadges = (schema, node) => {
   const hostDelivery = isHostDeliveryStatus(schema, node.data);
   return [
-    !canEditDesignParameter(schema, node.data) ? (hostDelivery ? '宿主' : '只读') : null,
+    !canEditParameter(schema) && !hostDelivery ? '只读' : null,
     schema.readback ? '回读' : null,
     schema.bindable ? '可绑定' : null,
     schema.control_source ? '控制源' : null,
@@ -70,12 +70,15 @@ export default function ParamPanel({
   const portIssues = node.data.portResolution?.status === 'error'
     || node.data.portResolution?.status === 'blocked'
     || (node.data.portResolution?.diagnostics || []).length > 0;
-  const exposure = (field, id, locked = false) => (
-    <label className="interface-exposure" title="显露不改变访问或控制权限">
+
+  /** 显露开关是低频操作，收成元数据行末尾的小切换，不再独占一行。 */
+  const exposureToggle = (field, id, locked = false) => (
+    <label className="iface-expose"
+      title={locked ? '已连接/已导出，不可取消' : '在图上显示此接口；显露不改变访问或控制权限'}>
       <input type="checkbox" aria-label={`显露 ${field}:${id}`}
         checked={(interfaces[field] || []).includes(id)} disabled={locked}
         onChange={(event) => onInterfaceChange?.(field, id, event.target.checked)} />
-      图上显露{locked ? field === 'exposedParameters' ? '（已连接）' : '（已连接/已导出）' : ''}
+      显露
     </label>
   );
 
@@ -93,6 +96,7 @@ export default function ParamPanel({
         <div className="interface-meta">
           <code title={parameterMeta(schema)}>{schema.id}</code>
           {parameterBadges(schema, node).map((badge) => <span key={badge} className="iface-badge">{badge}</span>)}
+          {exposureToggle('exposedParameters', schema.id, interfaces.lockedParameters?.includes(schema.id))}
         </div>
         {node.data.exportedControlParameters?.[schema.id] && <small>
           外层公开：{node.data.exportedControlParameters[schema.id].id}；隐藏图上显示不删除公开映射。
@@ -100,7 +104,6 @@ export default function ParamPanel({
         {hostDelivery && <small title="由完整 PCM 提交原子更新，此面板不直接写入">
           宿主交付：{node.data.probe?.[schema.id] === undefined ? '未观测' : String(node.data.probe[schema.id])}
         </small>}
-        {exposure('exposedParameters', schema.id, interfaces.lockedParameters?.includes(schema.id))}
       </div>
     );
   };
@@ -124,12 +127,12 @@ export default function ParamPanel({
         </p>
       )}
       {initialization.length > 0 && (
-        <InterfaceSection title="初始化配置" count={initialization.length}
+        <InterfaceSection title="初始化配置" count={initialization.length} editable
           hint="启动前注入；运行后修改需重新准备，不作为运行期控制端口。">
           {initialization.map(renderField)}
         </InterfaceSection>
       )}
-      {runtime.length > 0 && <InterfaceSection title="运行期参数" count={runtime.length}>
+      {runtime.length > 0 && <InterfaceSection title="运行期参数" count={runtime.length} editable>
         {runtime.map(renderField)}
       </InterfaceSection>}
       {observations.length > 0 && <InterfaceSection title="观测 / 交付状态" count={observations.length}>
@@ -139,14 +142,16 @@ export default function ParamPanel({
       {(node.data.bulkSlots || []).map((slot) => (
         <div key={slot.id} className="declared-interface" data-interface={`bulk:${slot.id}`}>
           <strong>{slot.name || slot.id}</strong>
-          <small>{[
-            slot.id,
+          <small title={`shape ${JSON.stringify(slot.shape || [])}`}>{[
+            slot.name && slot.name !== slot.id ? slot.id : null,
             slot.type || slot.element_type || '类型未声明',
             accessText(slot),
-            (slot.shape || []).length ? `shape ${JSON.stringify(slot.shape)}` : null,
+            (slot.shape || []).length ? `shape ${(slot.shape || []).length} 维` : null,
             (slot.count ?? slot.capacity) != null ? `容量 ${String(slot.count ?? slot.capacity)}` : null,
           ].filter(Boolean).join(' · ')}</small>
-          {exposure('exposedBulkSlots', slot.id)}
+          <div className="interface-meta">
+            {exposureToggle('exposedBulkSlots', slot.id)}
+          </div>
         </div>
       ))}
       </InterfaceSection>
@@ -166,10 +171,13 @@ export default function ParamPanel({
           {portOrigin(port) && <small>{portOrigin(port)}</small>}
           {port.host_binding && <small>
             {(node.data.bulkSlots || []).some((slot) => slot.id === port.host_binding.slot)
-              ? '绑定已声明资源' : '绑定资源未在目录声明'}：{port.host_binding.slot} · {port.host_binding.access} · {port.host_binding.status}
-            <br />{bindingStatus(port, node.data)}
+              ? '绑定已声明资源' : '绑定资源未在目录声明'}：{port.host_binding.slot}
+            {' · '}{port.host_binding.access}{' · '}{port.host_binding.status}
+            {bindingStatus(port, node.data) && ` · ${bindingStatus(port, node.data)}`}
           </small>}
-          {exposure('exposedPorts', port.id, interfaces.lockedPorts?.includes(port.id))}
+          <div className="interface-meta">
+            {exposureToggle('exposedPorts', port.id, interfaces.lockedPorts?.includes(port.id))}
+          </div>
         </div>
       ))}
       </InterfaceSection>
@@ -200,11 +208,12 @@ export default function ParamPanel({
   );
 }
 
-function InterfaceSection({ title, count, children, open = true, hint, titleText }) {
+function InterfaceSection({ title, count, children, open = true, editable = false, hint, titleText }) {
   // open 只有明确为 true 才交给 React 管理；false 表示默认收起但把开关状态留给 DOM，
   // 避免探针刷新等重渲染把用户手动展开的分组又关上。
   return (
-    <details className="interface-section" open={open === true ? true : undefined} title={titleText}>
+    <details className={`interface-section${editable ? ' editable' : ''}`}
+      open={open === true ? true : undefined} title={titleText}>
       <summary>{title}（{count}）</summary>
       {hint && <p className="interface-section-hint">{hint}</p>}
       <div className="interface-section-grid">{children}</div>
