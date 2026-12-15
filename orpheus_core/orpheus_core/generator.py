@@ -187,6 +187,10 @@ class CodeGenerator:
         from orpheus_core.resolve import resolve_implementations
 
         node_components = {node: cfg["component"] for node, cfg in plan.node_configs.items()}
+        for node, component_id in node_components.items():
+            info = self.registry.get(component_id)
+            if info and info.manifest.get("test_fixture"):
+                raise CompileError(f"节点 {node} 使用测试夹具 {component_id}，不能生成代码")
         implementations = plan.implementations if plan.backend == "generated" else resolve_implementations(
             self.registry, node_components, plan.target, "generated")
         for component_id, implementation in implementations.items():

@@ -1031,7 +1031,7 @@ class GraphCompiler:
         return {key: port_signature_to_dict(port) for key, port in ports.items()}, expanded
 
     def compile(self, project: Project, target: str | None = None, *,
-                backend: Backend | None = None) -> ExecutionPlan:
+                backend: Backend | None = None, allow_test_fixtures: bool = False) -> ExecutionPlan:
         if project.flow_mode not in ("dataflow", "task_sequence"):
             raise CompileError(f"未知流程模式：{project.flow_mode}")
         for node in project.graph.nodes.values():
@@ -1040,6 +1040,9 @@ class GraphCompiler:
             if node.component == "orpheus.builtin.same_tick_mux" and project.flow_mode != "task_sequence":
                 raise CompileError("多路同拍音频切换器需要显式启用 flow_mode: task_sequence")
             comp = self.registry.get(node.component)
+            if (comp and comp.manifest.get("test_fixture")
+                    and (not allow_test_fixtures or backend == "generated")):
+                raise CompileError(f"节点 {node.id} 使用测试夹具 {node.component}，仅可用于调试或测试，不能正式运行或生成代码")
             if comp is None or comp.package_type != "placeholder":
                 continue
             blockers = comp.manifest.get("blockers", []) or []

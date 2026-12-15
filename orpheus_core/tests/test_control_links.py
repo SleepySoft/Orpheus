@@ -516,6 +516,36 @@ def test_control_connection_across_subgraph_maps_public_parameters(compiler):
     assert plan.control_links[0]["dst_node"] == "sub1__g"
 
 
+def test_nested_test_fixture_requires_explicit_debug_compile(registry, tmp_path):
+    local = copy.copy(registry)
+    local._components = registry._components.copy()
+    add_stub_component(local, "test.fixture", [
+        {"id": "level", "type": "float", "default": 0.0, "readback": True, "control_source": True},
+    ])
+    manifest = local.get("test.fixture").manifest
+    manifest["test_fixture"] = True
+    schemas.validate(manifest, schemas.load_component_manifest_schema())
+    sub = Subcomponent(id="setup", graph=Graph(nodes={"value": Node(id="value", component="test.fixture")}))
+    project = make_project({"case": Node(id="case", component="sub:setup")})
+    project.subcomponents = [sub]
+    flat = flatten_project(project)
+    compiler = GraphCompiler(local)
+    for backend in ("dynamic", "generated"):
+        with pytest.raises(CompileError, match="case__value.*测试夹具"):
+            compiler.compile(flat, backend=backend)
+    with pytest.raises(CompileError, match="case__value.*测试夹具"):
+        compiler.compile(flat, backend="generated", allow_test_fixtures=True)
+    plan = compiler.compile(flat, allow_test_fixtures=True)
+    assert plan.nodes == ["case__value"]
+
+    from orpheus_core.generator import CodeGenerator
+
+    output = tmp_path / "generated"
+    with pytest.raises(CompileError, match="case__value.*不能生成代码"):
+        CodeGenerator(local, ROOT).generate(plan, output)
+    assert not output.exists()
+
+
 def test_public_parameter_direction_is_enforced():
     sub = Subcomponent(
         id="chain",

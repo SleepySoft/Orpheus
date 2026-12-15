@@ -14,6 +14,7 @@
     "id": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" },
     "name": { "type": "string", "description": "Human-readable display name (UI palette)" },
     "category": { "type": "string", "description": "Palette category path, '/'-separated levels, e.g. 基础/滤波 or 高级/频域" },
+    "test_fixture": { "type": "boolean", "description": "仅允许在显式测试或调试编译中使用；不改变组件的执行类型" },
     "order": { "type": "integer", "description": "分类内排序权重（小的在前，缺省按名字排）" },
     "palette_level": { "type": "string", "enum": ["common", "advanced"], "default": "common", "description": "组件库展示层级，不改变执行行为或接口" },
     "description": { "type": "string" },

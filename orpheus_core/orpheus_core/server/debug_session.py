@@ -248,7 +248,7 @@ def _compile(root: Path, project: Project, registry, seconds: int,
             raise HTTPException(400, "调试不支持多 Task、外部触发或访问桥")
         if replay and any(n.component not in allowed for n in flat.graph.nodes.values()):
             raise HTTPException(400, "宿主回放不允许设备、文件、桥、第三方实现或未支持的组件")
-        plan = GraphCompiler(registry).compile(flat, target="win", backend="dynamic")
+        plan = GraphCompiler(registry).compile(flat, target="win", backend="dynamic", allow_test_fixtures=True)
     except CompileError as exc:
         raise HTTPException(400, f"调试编译失败：{exc}") from exc
     if not replay and not graph_source and any(c["component"] == _TASK_SOURCE for c in plan.node_configs.values()):
