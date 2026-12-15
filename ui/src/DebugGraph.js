@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { NodeToolbar, Position, useReactFlow, useViewport } from 'reactflow';
-import { eventNames, parentPublication, sourceBindings, sourcePick, stopPhase } from './audioDebugModel';
+import { eventNames, fixtureFieldsAt, parentPublication, sourceBindings, sourcePick, stopPhase } from './audioDebugModel';
 
 // 编辑器保留 React Flow 原图。标记只出现在它的显示层，不能写入 views / 工程。
 export function useDebugCanvas({ debug, setDebug, current, activeView, path, activateView, ready, canEdit, externalChange }) {
@@ -171,6 +171,9 @@ export function useDebugTrace(graph, s, disabled, stale) {
     if (stop && stopKey !== last.current) locate(stop);
     last.current = stop && stopKey;
   }, [locate, stopKey, stop]);
-  const fixture = bindings ? bindings.byPath.get(JSON.stringify(graph?.fixtureEdit?.path)) : undefined;
-  return { linked, focus: pick ? selected : stop, stop, pick, phase, fixture };
+  const fixtureFields = bindings ? fixtureFieldsAt(views, graph?.fixtureEdit?.path).flatMap((field) => {
+    const target = bindings.byPath.get(JSON.stringify(field.path));
+    return target ? [{ ...field, node: target.id }] : [];
+  }) : [];
+  return { linked, focus: pick ? selected : stop, stop, pick, phase, fixtureFields };
 }

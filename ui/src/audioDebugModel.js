@@ -34,6 +34,36 @@ export function sourcePick(prefix, node) {
   return node?.id ? { path: prefix && [...prefix, node.id] } : null;
 }
 
+const fixtureParams = { float_value: '浮点值', int_value: '整数值', bool_value: '开关值' };
+
+export function fixtureFieldsAt(views, path) {
+  if (!path?.length) return [];
+  let view = views.main;
+  let node;
+  for (const id of path) {
+    node = view?.nodes.find((item) => item.id === id);
+    if (!node) return [];
+    view = views[node.data.component];
+  }
+  const resolve = (current, address, param, seen) => {
+    const component = current.data.component;
+    if (component === 'orpheus.builtin.parameter_fixture') {
+      return Object.prototype.hasOwnProperty.call(fixtureParams, param) ? { path: address, param } : null;
+    }
+    if (seen.has(component)) return null;
+    const output = current.data.parameters?.find((p) => p.id === param && p.direction === 'output');
+    const [leaf, innerParam] = output?.maps_to?.split(':') || [];
+    const child = views[component]?.nodes.find((item) => item.id === leaf);
+    return child && resolve(child, [...address, leaf], innerParam, new Set([...seen, component]));
+  };
+  const fields = node.data.component === 'orpheus.builtin.parameter_fixture'
+    ? Object.entries(fixtureParams).map(([id, name]) => ({ id, name })) : node.data.parameters || [];
+  return fields.flatMap(({ id, name }) => {
+    const field = resolve(node, path, id, new Set());
+    return field ? [{ ...field, label: name || id, id }] : [];
+  });
+}
+
 export const stateNames = {
   closed: '未建立', READY_PAUSED: '就绪 · 待启动', RUNNING: '运行中', PAUSED: '已暂停',
   DRAINING: '正在结束旧段', RESYNCING: '正在重新同步', STOPPING: '正在停止', STOPPED: '已停止',

@@ -322,6 +322,30 @@ describe('波形工作台', () => {
     expect(editor.querySelector('output').textContent).toContain('当前夹具值：开');
   });
 
+  test('复合面板的两个同类型公开出口分别写入各自的夹具实例', async () => {
+    const component = 'orpheus.builtin.parameter_fixture';
+    const names = ['left', 'right'];
+    const fixtureNodes = names.map((id) => ({ id, data: { component } }));
+    const views = { main: { nodes: [...graph.views.main.nodes, { id: 'panel', data: {
+      component: 'sub:panel',
+      parameters: names.map((id) => ({ id, name: id, direction: 'output', maps_to: `${id}:float_value` })),
+    } }] }, 'sub:panel': { nodes: fixtureNodes } };
+    const state = { ...paused, nodes: [...paused.nodes, ...names.map((id) => ({
+      id: `panel__${id}`, component, source_path: ['panel', id], config: [{ name: 'float_value', value: -6 }],
+    }))] };
+    api.debugStatus.mockResolvedValue(state);
+    api.debugCommand.mockResolvedValue(state);
+    await render({ graph: { ...graph, views, fixtureEdit: { path: ['panel'] } } });
+    const forms = [...region('参数测试夹具').querySelectorAll('form')];
+    expect(forms).toHaveLength(2);
+    expect(forms[0].querySelector('label').textContent).toContain('left');
+    expect(forms[1].querySelector('label').textContent).toContain('right');
+    await act(async () => forms[1].querySelector('button').click());
+    expect(api.debugCommand).toHaveBeenLastCalledWith('Test/Nested', expect.objectContaining({
+      op: 'set_fixture_value', node: 'panel__right', param: 'float_value', value: -6,
+    }));
+  });
+
   test('拒收错口、截断或过期的整块快照', async () => {
     const key = JSON.stringify([44, 1, 'src', 'out', 'output', 4, 2, 'f32']);
     const reply = (patch) => ({ ok: true, session_id: paused.session_id, run_id: 8, snapshot: {

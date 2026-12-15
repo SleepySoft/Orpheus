@@ -1,7 +1,7 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
 import RuntimeFaultPanel from './RuntimeFaultPanel';
 import DebugWorkspace from './DebugWorkspace';
-import { sourcePick } from './audioDebugModel';
+import { fixtureFieldsAt, sourcePick } from './audioDebugModel';
 import { DebugMarker, useDebugCanvas } from './DebugGraph';
 import React, { useState, useCallback, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import ReactFlow, {
@@ -2598,9 +2598,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               }
             }}
             onNodeDoubleClick={(event, node) => {
-              if (debug && canEdit && !externalChange && node.data.component === 'orpheus.builtin.parameter_fixture') {
-                setDebug((previous) => previous && { ...previous, fixtureEdit: sourcePick(debugCanvas.prefix, node) });
-                return;
+              if (debug && canEdit && !externalChange) {
+                const pick = sourcePick(debugCanvas.prefix, node);
+                if (fixtureFieldsAt(debug.views, pick?.path).length) {
+                  setDebug((previous) => previous && { ...previous, fixtureEdit: pick });
+                  return;
+                }
               }
               onNodeDoubleClick(event, node);
             }}

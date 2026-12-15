@@ -572,6 +572,17 @@ def test_parameter_values_use_explicit_drive_and_existing_before_call_link(compi
     assert plan.control_links[0]["delivery"] == "before_call"
     assert plan.node_configs["values"]["params"]["float_value"] == -6.0
 
+
+def test_composite_parameter_panel_keeps_independent_outputs(compiler, registry):
+    root = ROOT / "examples"
+    project = ProjectLoader(registry).load(root / "parameter_fixture_panel.yaml")
+    flat = flatten_project(project, registry)
+    plan = compiler.compile(flat, target="win", backend="dynamic", allow_test_fixtures=True)
+    assert [(link["src_node"], link["dst_node"]) for link in plan.control_links] == [
+        ("panel__first", "gain_a"), ("panel__second", "gain_b"),
+    ]
+    assert [plan.node_configs[node]["params"]["float_value"] for node in ("panel__first", "panel__second")] == [-6, -12]
+
 def test_public_parameter_direction_is_enforced():
     sub = Subcomponent(
         id="chain",

@@ -51,7 +51,7 @@ function Setup({ busy, disabled, send, options, component, revision }) {
   </section>;
 }
 
-function FixtureValue({ param, initial, disabled, apply }) {
+function FixtureValue({ param, label, initial, disabled, apply }) {
   const [value, setValue] = useState(initial);
   const checkbox = typeof initial === 'boolean';
   const integer = param === 'int_value';
@@ -61,7 +61,7 @@ function FixtureValue({ param, initial, disabled, apply }) {
     event.preventDefault();
     if (!disabled && valid) apply(param, checkbox ? value : Number(value));
   }}>
-    <label>{({ float_value: '浮点值', int_value: '整数值', bool_value: '开关值' })[param]}{' '}
+    <label>{label}{' '}
       {checkbox ? <input type="checkbox" checked={value} onChange={(event) => setValue(event.target.checked)} />
         : <input type="number" step={integer ? 1 : 'any'} value={value} onChange={(event) => setValue(event.target.value)} />}
     </label>
@@ -83,7 +83,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
   const paused = s.state === 'PAUSED' && s.paused && !s.draining;
   const ended = s.terminal || (replay && (s.host_replay?.terminal || (boundaries[s.reason] && s.reason !== 'WAIT_INPUT')));
   const locked = disabled || !!ended || !!s.draining || !(armed || paused || s.state === 'RUNNING');
-  const { linked, focus, stop, pick, phase, fixture } = useDebugTrace(graph, s, locked, stale);
+  const { linked, focus, stop, pick, phase, fixtureFields } = useDebugTrace(graph, s, locked, stale);
   const unlinked = graph && !linked;
   const reader = useSnapshotReader(project, s, !compact && !stale && !unlinked);
   const node = s.nodes?.find((item) => item.id === focus?.id);
@@ -103,7 +103,10 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
     || (['FAULT', 'ENTRY_REJECTED'].includes(s.reason) ? '组件处理异常' : '');
   const stopName = stop?.path.join(' › ') || s.current?.node;
   const tick = s.current?.tick;
-  const fixtureNode = s.nodes?.find((item) => item.id === fixture?.id && item.component === 'orpheus.builtin.parameter_fixture');
+  const availableFields = fixtureFields.flatMap((field) => {
+    const entry = s.nodes?.find((item) => item.id === field.node)?.config?.find(({ name }) => name === field.param);
+    return entry ? [{ ...field, value: s.fixture_values?.[field.node]?.[field.param] ?? entry.value }] : [];
+  });
   return <>
     <DebugToolbar {...{ s, concise, busy, disabled, run, armed, paused, stopped, ended, end, liveAvailable }}
       blocked={disabled || unlinked} toggleMode={() => setAdvanced(!advanced)} />
@@ -112,14 +115,13 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, on
       {Number.isSafeInteger(tick) && tick >= 0 && <span aria-label="当前音频块">第 {tick + 1} 块</span>}
     </div>}
     {!unlinked && warning && <p className="dbg-warning" role="status">{warning}</p>}
-    {fixtureNode && <section className="dbg-card" aria-label="参数测试夹具">
+    {availableFields.length > 0 && <section className="dbg-card" aria-label="参数测试夹具">
       <div className="dbg-flex"><strong>参数测试夹具</strong><button onClick={onCloseFixture}>关闭</button></div>
       <p className="dbg-muted">{paused && !ended ? '只写夹具，目标下次取值时读取。' : '暂停后才能写入夹具。'}</p>
-      {fixtureNode.config?.filter(({ name }) => ['float_value', 'int_value', 'bool_value'].includes(name))
-        .map(({ name, value }) => <FixtureValue key={`${fixtureNode.id}:${s.run_id}:${name}`}
-        param={name} initial={s.fixture_values?.[fixtureNode.id]?.[name] ?? value}
+      {availableFields.map(({ id, node, param, label, value }) => <FixtureValue key={`${node}:${s.run_id}:${id}`}
+        param={param} label={label} initial={value}
         disabled={disabled || !paused || !!ended}
-        apply={(param, value) => send('set_fixture_value', { node: fixtureNode.id, param, value })} />)}
+        apply={(param, value) => send('set_fixture_value', { node, param, value })} />)}
     </section>}
     <div className="dbg-tabs" role="tablist" aria-label="调试观测">
       <button type="button" role="tab" id={waveformTab} aria-selected="true" aria-controls={waveformPanel}>波形</button>
