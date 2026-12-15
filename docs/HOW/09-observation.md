@@ -43,7 +43,7 @@ Probe 是运行期观测边界。组件不直接访问 UI 或文件，只把观�
 
 ### 试用双路宿主单步
 
-从示例新建 [`13_host_replay_debug`](../../examples/13_host_replay_debug/README.md)，进入「使用测试输入 → 建立双路合成演示」。可用 `select_ch0` 的输入试验从两路展开到 30 路。也可用 [`14_fifo_step_debug`](../../examples/14_fifo_step_debug/README.md) 对照同拍 FIFO 的输入与发布。两个示例均不接声卡，缓存结束即停。
+从示例新建 [`13_host_replay_debug`](../../examples/13_host_replay_debug/README.md)，进入「使用测试输入 → 用合成宿主输入调试」。宿主音频接口是正式图的输入输出边界，不是测试夹具；这个选项只让调试宿主向原图已有的接口提交合成音频，不会插入新节点。可用 `select_ch0` 的输入试验从两路展开到 30 路。也可用 [`14_fifo_step_debug`](../../examples/14_fifo_step_debug/README.md) 对照同拍 FIFO 的输入与发布。两个示例均不接声卡，缓存结束即停。
 
 ### 显式使用正弦源调试原图
 

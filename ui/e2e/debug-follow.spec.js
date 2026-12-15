@@ -22,7 +22,7 @@ test('同一份原生发布波形出现在上下游，默认两路、展开 30 �
   await page.getByRole('button', { name: '构建与运行' }).click();
   await page.getByRole('button', { name: '音频调试工作台', exact: true }).click();
   await panel.getByText('使用测试输入', { exact: true }).click();
-  await btn('建立双路合成演示').click();
+  await btn('用合成宿主输入调试').click();
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
   await panel.getByText('停点设置', { exact: true }).click();
   const phases = panel.getByRole('group', { name: '节点断点' });

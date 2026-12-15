@@ -312,7 +312,26 @@ describe('波形工作台', () => {
     expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', {
       source: 'graph', component_node: 'gain', project_revision: 'A', waveforms_only: true,
     });
+
     expect(button('启动原输入调试')).toBeDefined();
+    expect(api.debugCommand).not.toHaveBeenCalled();
+  });
+
+  test('用合成宿主输入显式建立原图回放会话', async () => {
+    api.debugStatus.mockResolvedValue({ ...closed, input_options: {
+      device: { reason: '当前任务时钟入口没有原输入调试适配器' },
+      host_replay: { max_capture_seconds: 10 },
+    } });
+    api.debugOpen.mockResolvedValue({ ...paused, source: 'host_replay', state: 'READY_PAUSED', paused: false });
+    await render();
+    expect(button('调试原输入').disabled).toBe(true);
+    const replay = button('用合成宿主输入调试');
+    expect(replay.closest('details').open).toBe(false);
+    await act(async () => replay.closest('details').querySelector('summary').click());
+    await click('用合成宿主输入调试');
+    expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', {
+      source: 'host_replay', capture_seconds: 1, waveforms_only: true,
+    });
     expect(api.debugCommand).not.toHaveBeenCalled();
   });
 

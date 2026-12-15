@@ -10,7 +10,7 @@ import './DebugWorkspace.css';
 function Setup({ busy, disabled, send, options, component, revision }) {
   const [duration, setDuration] = useState('');
   if (component) return <section className="dbg-card dbg-setup">
-    <p>临时测试图 · 不接声卡</p>
+    <p>只运行画布上的临时测试图：正弦测试输入和观测终点都已画出，不会接入原图，也不打开声卡。</p>
     <button className="dbg-primary" disabled={disabled} onClick={() => send('open', {
       source: 'graph', component_node: component.node, project_revision: revision, waveforms_only: true,
     })}>{busy ? '正在准备…' : '建立单组件调试会话'}</button>
@@ -34,7 +34,7 @@ function Setup({ busy, disabled, send, options, component, revision }) {
   };
   const tests = [
     options?.synthetic?.max_capture_seconds && action('synthetic', '建立合成调试会话', 10),
-    options?.host_replay?.max_capture_seconds && action('host_replay', '建立双路合成演示', 1),
+    options?.host_replay?.max_capture_seconds && action('host_replay', '用合成宿主输入调试', 1),
   ].filter(Boolean);
   return <section className="dbg-card dbg-setup">
     {action(options?.original_source === 'graph' ? 'graph' : 'device', busy ? '正在准备…' : '调试原输入', 10)}

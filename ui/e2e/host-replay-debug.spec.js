@@ -25,7 +25,7 @@ test('导入双路示例时不替换原输入，显式合成演示只展示输�
   await expect(panel.getByText('当前任务时钟入口没有原输入调试适配器')).toBeVisible();
   await panel.getByText('使用测试输入', { exact: true }).click();
   expect(opens).toHaveLength(0);
-  await btn('建立双路合成演示').click();
+  await btn('用合成宿主输入调试').click();
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
   expect(opens).toEqual([{ source: 'host_replay', capture_seconds: 1, waveforms_only: true }]);
   const vehicle = page.locator('.react-flow__node[data-id="vehicle"]');

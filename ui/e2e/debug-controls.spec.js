@@ -13,7 +13,7 @@ test('图标工具条保留键盘提示、断点和折叠操作；点选波形�
   const tools = panel.getByRole('toolbar', { name: '调试控制' });
   const node = (id) => page.locator(`.react-flow__node[data-id="${id}"]`);
   await panel.getByText('使用测试输入', { exact: true }).click();
-  await btn('建立双路合成演示').click();
+  await btn('用合成宿主输入调试').click();
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
   await expect(tools).toHaveCSS('position', 'fixed');
   await btn('启动宿主调试').click();

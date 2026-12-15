@@ -14,7 +14,7 @@ test('从原图进入复用的复合实例，波形只关联所选实例', async
   const debugBar = (id) => page.getByRole('group', { name: `${id} 的调试栏`, exact: true });
   const enter = async (id) => debugBar(id).getByRole('button', { name: `进入复合组件：${id}` }).click();
   await panel.getByText('使用测试输入', { exact: true }).click();
-  await btn('建立双路合成演示').click();
+  await btn('用合成宿主输入调试').click();
   await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
   await enter('second');
   await enter('unit__stage');
