@@ -13,10 +13,17 @@ if(MSVC)
     if(NOT orpheus_probe_rc EQUAL 0 OR NOT orpheus_probe_match)
         message(FATAL_ERROR "无法识别 MSVC 头文件依赖前缀；继续构建会使依赖追踪失效")
     endif()
-    set(CMAKE_CL_SHOWINCLUDES_PREFIX "${CMAKE_MATCH_2}")
-    foreach(language C CXX)
-        set(orpheus_launcher "${CMAKE_COMMAND}" -E env VSLANG=1033)
-        list(APPEND orpheus_launcher ${CMAKE_${language}_COMPILER_LAUNCHER})
-        set(CMAKE_${language}_COMPILER_LAUNCHER "${orpheus_launcher}")
-    endforeach()
+    # 注意：不要在此 set(CMAKE_CL_SHOWINCLUDES_PREFIX)。cmake 4.4.x + Ninja 下一旦显式
+    # 设置该变量，生成阶段不再写 CMakeFiles/rules.ninja（build.ninja 仍引用
+    # C_COMPILER__<target>_unscanned_* 规则，ninja 报 unknown build rule，已二分证实）。
+    # 前缀探测仅作编译环境健全性校验；VSLANG=1033 下 cl 输出英文包含行，
+    # cmake 可自行识别前缀。builder 已统一注入 VSLANG=1033；
+    # 非 1033 环境回退旧 launcher 路径，保证 /showIncludes 语言与探测一致。
+    if(NOT "$ENV{VSLANG}" STREQUAL "1033")
+        foreach(language C CXX)
+            set(orpheus_launcher "${CMAKE_COMMAND}" -E env VSLANG=1033)
+            list(APPEND orpheus_launcher ${CMAKE_${language}_COMPILER_LAUNCHER})
+            set(CMAKE_${language}_COMPILER_LAUNCHER "${orpheus_launcher}")
+        endforeach()
+    endif()
 endif()
