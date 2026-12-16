@@ -48,12 +48,22 @@ typedef struct orpheus_builtin_bulk_guarded_slew_OutputI16 {
 enum {
     ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_INPUT_IN = 0,
     ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_INPUT_BOUND = 1,
+    ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_INPUT_ATTACK_SLOT = 2,
+    ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_INPUT_DECAY_SLOT = 3,
+    ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_INPUT_THRESHOLD_SLOT = 4,
+    ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_INPUT_SLOW_SLOT = 5,
+    ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_INPUT_INITIAL_SLOT = 6,
 };
 #define ORPHEUS_BUILTIN_BULK_GUARDED_SLEW_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_bulk_guarded_slew_IO {
     orpheus_builtin_bulk_guarded_slew_InputF32 in;
     orpheus_builtin_bulk_guarded_slew_InputF32 bound;
     orpheus_builtin_bulk_guarded_slew_OutputF32 out;
+    orpheus_builtin_bulk_guarded_slew_InputF32 attack_slot;
+    orpheus_builtin_bulk_guarded_slew_InputF32 decay_slot;
+    orpheus_builtin_bulk_guarded_slew_InputF32 threshold_slot;
+    orpheus_builtin_bulk_guarded_slew_InputF32 slow_slot;
+    orpheus_builtin_bulk_guarded_slew_InputF32 initial_slot;
 } orpheus_builtin_bulk_guarded_slew_IO;
 
 static inline int orpheus_builtin_bulk_guarded_slew_emit_out(const OrpheusProcessContext* ctx,

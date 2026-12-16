@@ -5,6 +5,15 @@
 static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="level_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="target_db_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="min_gain_db_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="max_gain_db_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="gate_db_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="detector_attack_ms_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="detector_release_ms_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="gain_attack_ms_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="gain_release_ms_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -25,7 +34,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.loudness_gain_control", .version="1.0.0", .abi_version=7,
-    .ports=ports, .port_count=2,
+    .ports=ports, .port_count=11,
     .params=params, .param_count=13,
     .state_size=sizeof(orpheus_builtin_loudness_gain_control_State), .alignment=_Alignof(orpheus_builtin_loudness_gain_control_State),
     .scratch_size=0, .latency_samples=0,
@@ -353,6 +362,114 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
         return ORPHEUS_ERR_INVALID_ARG;
     io.in.samples=io.in.buffer ? (const float*)io.in.buffer->data : NULL;
+    double _orpheus_payload_level_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_level_slot) || _orpheus_payload_level_slot < 1
+            || _orpheus_payload_level_slot > UINT32_MAX || _orpheus_payload_level_slot != (uint32_t)_orpheus_payload_level_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.level_slot.input_index=1;
+    io.level_slot.buffer=(ctx->inputs && ctx->input_count > (1)) ? ctx->inputs[1] : NULL;
+    if (!valid_buffer(io.level_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.level_slot.samples=io.level_slot.buffer ? (const float*)io.level_slot.buffer->data : NULL;
+    if (io.level_slot.buffer && io.level_slot.buffer->frame_count != (uint32_t)_orpheus_payload_level_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_target_db_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_target_db_slot) || _orpheus_payload_target_db_slot < 1
+            || _orpheus_payload_target_db_slot > UINT32_MAX || _orpheus_payload_target_db_slot != (uint32_t)_orpheus_payload_target_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.target_db_slot.input_index=2;
+    io.target_db_slot.buffer=(ctx->inputs && ctx->input_count > (2)) ? ctx->inputs[2] : NULL;
+    if (!valid_buffer(io.target_db_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.target_db_slot.samples=io.target_db_slot.buffer ? (const float*)io.target_db_slot.buffer->data : NULL;
+    if (io.target_db_slot.buffer && io.target_db_slot.buffer->frame_count != (uint32_t)_orpheus_payload_target_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_min_gain_db_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_min_gain_db_slot) || _orpheus_payload_min_gain_db_slot < 1
+            || _orpheus_payload_min_gain_db_slot > UINT32_MAX || _orpheus_payload_min_gain_db_slot != (uint32_t)_orpheus_payload_min_gain_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.min_gain_db_slot.input_index=3;
+    io.min_gain_db_slot.buffer=(ctx->inputs && ctx->input_count > (3)) ? ctx->inputs[3] : NULL;
+    if (!valid_buffer(io.min_gain_db_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.min_gain_db_slot.samples=io.min_gain_db_slot.buffer ? (const float*)io.min_gain_db_slot.buffer->data : NULL;
+    if (io.min_gain_db_slot.buffer && io.min_gain_db_slot.buffer->frame_count != (uint32_t)_orpheus_payload_min_gain_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_max_gain_db_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_max_gain_db_slot) || _orpheus_payload_max_gain_db_slot < 1
+            || _orpheus_payload_max_gain_db_slot > UINT32_MAX || _orpheus_payload_max_gain_db_slot != (uint32_t)_orpheus_payload_max_gain_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.max_gain_db_slot.input_index=4;
+    io.max_gain_db_slot.buffer=(ctx->inputs && ctx->input_count > (4)) ? ctx->inputs[4] : NULL;
+    if (!valid_buffer(io.max_gain_db_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.max_gain_db_slot.samples=io.max_gain_db_slot.buffer ? (const float*)io.max_gain_db_slot.buffer->data : NULL;
+    if (io.max_gain_db_slot.buffer && io.max_gain_db_slot.buffer->frame_count != (uint32_t)_orpheus_payload_max_gain_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_gate_db_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_gate_db_slot) || _orpheus_payload_gate_db_slot < 1
+            || _orpheus_payload_gate_db_slot > UINT32_MAX || _orpheus_payload_gate_db_slot != (uint32_t)_orpheus_payload_gate_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gate_db_slot.input_index=5;
+    io.gate_db_slot.buffer=(ctx->inputs && ctx->input_count > (5)) ? ctx->inputs[5] : NULL;
+    if (!valid_buffer(io.gate_db_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gate_db_slot.samples=io.gate_db_slot.buffer ? (const float*)io.gate_db_slot.buffer->data : NULL;
+    if (io.gate_db_slot.buffer && io.gate_db_slot.buffer->frame_count != (uint32_t)_orpheus_payload_gate_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_detector_attack_ms_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_detector_attack_ms_slot) || _orpheus_payload_detector_attack_ms_slot < 1
+            || _orpheus_payload_detector_attack_ms_slot > UINT32_MAX || _orpheus_payload_detector_attack_ms_slot != (uint32_t)_orpheus_payload_detector_attack_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.detector_attack_ms_slot.input_index=6;
+    io.detector_attack_ms_slot.buffer=(ctx->inputs && ctx->input_count > (6)) ? ctx->inputs[6] : NULL;
+    if (!valid_buffer(io.detector_attack_ms_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.detector_attack_ms_slot.samples=io.detector_attack_ms_slot.buffer ? (const float*)io.detector_attack_ms_slot.buffer->data : NULL;
+    if (io.detector_attack_ms_slot.buffer && io.detector_attack_ms_slot.buffer->frame_count != (uint32_t)_orpheus_payload_detector_attack_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_detector_release_ms_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_detector_release_ms_slot) || _orpheus_payload_detector_release_ms_slot < 1
+            || _orpheus_payload_detector_release_ms_slot > UINT32_MAX || _orpheus_payload_detector_release_ms_slot != (uint32_t)_orpheus_payload_detector_release_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.detector_release_ms_slot.input_index=7;
+    io.detector_release_ms_slot.buffer=(ctx->inputs && ctx->input_count > (7)) ? ctx->inputs[7] : NULL;
+    if (!valid_buffer(io.detector_release_ms_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.detector_release_ms_slot.samples=io.detector_release_ms_slot.buffer ? (const float*)io.detector_release_ms_slot.buffer->data : NULL;
+    if (io.detector_release_ms_slot.buffer && io.detector_release_ms_slot.buffer->frame_count != (uint32_t)_orpheus_payload_detector_release_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_gain_attack_ms_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_gain_attack_ms_slot) || _orpheus_payload_gain_attack_ms_slot < 1
+            || _orpheus_payload_gain_attack_ms_slot > UINT32_MAX || _orpheus_payload_gain_attack_ms_slot != (uint32_t)_orpheus_payload_gain_attack_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gain_attack_ms_slot.input_index=8;
+    io.gain_attack_ms_slot.buffer=(ctx->inputs && ctx->input_count > (8)) ? ctx->inputs[8] : NULL;
+    if (!valid_buffer(io.gain_attack_ms_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gain_attack_ms_slot.samples=io.gain_attack_ms_slot.buffer ? (const float*)io.gain_attack_ms_slot.buffer->data : NULL;
+    if (io.gain_attack_ms_slot.buffer && io.gain_attack_ms_slot.buffer->frame_count != (uint32_t)_orpheus_payload_gain_attack_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_gain_release_ms_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_gain_release_ms_slot) || _orpheus_payload_gain_release_ms_slot < 1
+            || _orpheus_payload_gain_release_ms_slot > UINT32_MAX || _orpheus_payload_gain_release_ms_slot != (uint32_t)_orpheus_payload_gain_release_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gain_release_ms_slot.input_index=9;
+    io.gain_release_ms_slot.buffer=(ctx->inputs && ctx->input_count > (9)) ? ctx->inputs[9] : NULL;
+    if (!valid_buffer(io.gain_release_ms_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gain_release_ms_slot.samples=io.gain_release_ms_slot.buffer ? (const float*)io.gain_release_ms_slot.buffer->data : NULL;
+    if (io.gain_release_ms_slot.buffer && io.gain_release_ms_slot.buffer->frame_count != (uint32_t)_orpheus_payload_gain_release_ms_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
     io.out.active=true;
     io.out.drive_port_no=1u;
     io.out.buffer=(ctx->outputs && ctx->output_count > (0)) ? ctx->outputs[0] : NULL;

@@ -1,5 +1,6 @@
 #include "component_state.h"
 #include "component_api.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -46,14 +47,31 @@ int orpheus_builtin_dual_trapezoid_smooth_algorithm(orpheus_builtin_dual_trapezo
         || (io->slow.buffer && overlap(io->in.samples, io->slow.samples, bytes))
         || (io->fast.buffer && io->slow.buffer && overlap(io->fast.samples, io->slow.samples, bytes)))
         return ORPHEUS_ERR_INVALID_ARG;
+    /* 图槽：已连接时用槽值替代 fast_alpha / slow_alpha / initial。 */
+    float fast_alpha = s->fast_alpha, slow_alpha = s->slow_alpha, initial = s->initial;
+    if (io->fast_alpha_slot.buffer) {
+        if (!io->fast_alpha_slot.samples || io->fast_alpha_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        fast_alpha = io->fast_alpha_slot.samples[0];
+        if (!isfinite(fast_alpha) || fast_alpha < 0.0f || fast_alpha > 1.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->slow_alpha_slot.buffer) {
+        if (!io->slow_alpha_slot.samples || io->slow_alpha_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        slow_alpha = io->slow_alpha_slot.samples[0];
+        if (!isfinite(slow_alpha) || slow_alpha < 0.0f || slow_alpha > 1.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->initial_slot.buffer) {
+        if (!io->initial_slot.samples || io->initial_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        initial = io->initial_slot.samples[0];
+        if (!isfinite(initial)) return ORPHEUS_ERR_INVALID_ARG;
+    }
     if (!s->algorithm.initialized) {
-        for (size_t i = 0; i < points * 3; ++i) s->algorithm.history[i] = s->initial;
+        for (size_t i = 0; i < points * 3; ++i) s->algorithm.history[i] = initial;
         s->algorithm.initialized = true;
     }
     float* previous = s->algorithm.history;
     float* histories[] = {previous + points, previous + points * 2};
     float* outputs[] = {io->fast.samples, io->slow.samples};
-    const float alphas[] = {s->fast_alpha, s->slow_alpha};
+    const float alphas[] = {fast_alpha, slow_alpha};
     const float factors[] = {(1.0f - alphas[0]) * .5f, (1.0f - alphas[1]) * .5f};
     for (int32_t h = 0; h < s->batches; ++h) for (size_t i = 0; i < points; ++i) {
         size_t index = h * points + i;

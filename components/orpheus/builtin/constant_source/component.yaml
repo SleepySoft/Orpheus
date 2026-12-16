@@ -16,6 +16,7 @@ interfaces:
     sample_format: f32
     channels: param:channels
     drive_port_no: 1
+  value_slot: {name: 常量值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   value:
     name: 常量值
     type: float

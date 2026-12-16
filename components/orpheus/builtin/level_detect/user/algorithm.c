@@ -104,12 +104,33 @@ int orpheus_builtin_level_detect_algorithm(orpheus_builtin_level_detect_State* s
     } else {
         float maximum=0.0f;
         float attack,release;
+        /* 图槽：已连接时用槽值替代 attack_ms / release_ms；
+           timing_mode 0 的预计算系数路径改为按槽值现场折算。 */
+        float attack_ms=s->attack_ms,release_ms=s->release_ms;
+        bool ms_from_slot=false;
+        if(io->attack_ms_slot.buffer) {
+            if(!io->attack_ms_slot.samples || io->attack_ms_slot.buffer->frame_count!=1)
+                return ORPHEUS_ERR_INVALID_ARG;
+            attack_ms=io->attack_ms_slot.samples[0];
+            if(!isfinite(attack_ms) || attack_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+            ms_from_slot=true;
+        }
+        if(io->release_ms_slot.buffer) {
+            if(!io->release_ms_slot.samples || io->release_ms_slot.buffer->frame_count!=1)
+                return ORPHEUS_ERR_INVALID_ARG;
+            release_ms=io->release_ms_slot.samples[0];
+            if(!isfinite(release_ms) || release_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+            ms_from_slot=true;
+        }
         if(s->timing_mode==1) {
             if(!isfinite(ctx->sample_rate) || ctx->sample_rate<=0)
                 return ORPHEUS_ERR_INVALID_ARG;
             uint32_t step_frames=s->mode==1 ? frames : 1;
-            attack=duration_step(s->attack_ms,ctx->sample_rate,step_frames);
-            release=duration_step(s->release_ms,ctx->sample_rate,step_frames);
+            attack=duration_step(attack_ms,ctx->sample_rate,step_frames);
+            release=duration_step(release_ms,ctx->sample_rate,step_frames);
+        } else if(ms_from_slot) {
+            attack=coefficient(attack_ms,ctx->sample_rate);
+            release=coefficient(release_ms,ctx->sample_rate);
         } else {
             attack=s->algorithm.attack_coeff;
             release=s->algorithm.release_coeff;

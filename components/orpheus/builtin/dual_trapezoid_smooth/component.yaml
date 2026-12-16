@@ -25,8 +25,11 @@ interfaces:
   channels: {name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
   bins: {name: 每批向量点数, type: int, default: 129, range: [1, 65536], update_policy: restart_required, affects_signature: true}
   batches: {name: 顺序批次数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  fast_alpha_slot: {name: 第一递推历史系数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   fast_alpha: {name: 第一递推历史系数, type: float, default: 0.5, range: [0.0, 1.0], update_policy: block_boundary}
+  slow_alpha_slot: {name: 第二递推历史系数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   slow_alpha: {name: 第二递推历史系数, type: float, default: 0.95, range: [0.0, 1.0], update_policy: block_boundary}
+  initial_slot: {name: 初始输入与输出历史槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   initial: {name: 初始输入与输出历史, type: float, default: 0.0, update_policy: block_boundary}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

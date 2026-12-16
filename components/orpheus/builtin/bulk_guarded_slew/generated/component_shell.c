@@ -6,6 +6,11 @@ static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="bound", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="attack_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="decay_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="threshold_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="slow_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="initial_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -20,7 +25,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.bulk_guarded_slew", .version="1.1.0", .abi_version=7,
-    .ports=ports, .port_count=3,
+    .ports=ports, .port_count=8,
     .params=params, .param_count=7,
     .state_size=sizeof(orpheus_builtin_bulk_guarded_slew_State), .alignment=_Alignof(orpheus_builtin_bulk_guarded_slew_State),
     .scratch_size=0, .latency_samples=0,
@@ -268,6 +273,66 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         return ORPHEUS_ERR_INVALID_ARG;
     io.bound.samples=io.bound.buffer ? (const float*)io.bound.buffer->data : NULL;
     if (io.bound.buffer && io.bound.buffer->frame_count != (uint32_t)_orpheus_payload_bound)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_attack_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_attack_slot) || _orpheus_payload_attack_slot < 1
+            || _orpheus_payload_attack_slot > UINT32_MAX || _orpheus_payload_attack_slot != (uint32_t)_orpheus_payload_attack_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.attack_slot.input_index=2;
+    io.attack_slot.buffer=(ctx->inputs && ctx->input_count > (2)) ? ctx->inputs[2] : NULL;
+    if (!valid_buffer(io.attack_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.attack_slot.samples=io.attack_slot.buffer ? (const float*)io.attack_slot.buffer->data : NULL;
+    if (io.attack_slot.buffer && io.attack_slot.buffer->frame_count != (uint32_t)_orpheus_payload_attack_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_decay_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_decay_slot) || _orpheus_payload_decay_slot < 1
+            || _orpheus_payload_decay_slot > UINT32_MAX || _orpheus_payload_decay_slot != (uint32_t)_orpheus_payload_decay_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.decay_slot.input_index=3;
+    io.decay_slot.buffer=(ctx->inputs && ctx->input_count > (3)) ? ctx->inputs[3] : NULL;
+    if (!valid_buffer(io.decay_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.decay_slot.samples=io.decay_slot.buffer ? (const float*)io.decay_slot.buffer->data : NULL;
+    if (io.decay_slot.buffer && io.decay_slot.buffer->frame_count != (uint32_t)_orpheus_payload_decay_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_threshold_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_threshold_slot) || _orpheus_payload_threshold_slot < 1
+            || _orpheus_payload_threshold_slot > UINT32_MAX || _orpheus_payload_threshold_slot != (uint32_t)_orpheus_payload_threshold_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.threshold_slot.input_index=4;
+    io.threshold_slot.buffer=(ctx->inputs && ctx->input_count > (4)) ? ctx->inputs[4] : NULL;
+    if (!valid_buffer(io.threshold_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.threshold_slot.samples=io.threshold_slot.buffer ? (const float*)io.threshold_slot.buffer->data : NULL;
+    if (io.threshold_slot.buffer && io.threshold_slot.buffer->frame_count != (uint32_t)_orpheus_payload_threshold_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_slow_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_slow_slot) || _orpheus_payload_slow_slot < 1
+            || _orpheus_payload_slow_slot > UINT32_MAX || _orpheus_payload_slow_slot != (uint32_t)_orpheus_payload_slow_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.slow_slot.input_index=5;
+    io.slow_slot.buffer=(ctx->inputs && ctx->input_count > (5)) ? ctx->inputs[5] : NULL;
+    if (!valid_buffer(io.slow_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.slow_slot.samples=io.slow_slot.buffer ? (const float*)io.slow_slot.buffer->data : NULL;
+    if (io.slow_slot.buffer && io.slow_slot.buffer->frame_count != (uint32_t)_orpheus_payload_slow_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_initial_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_initial_slot) || _orpheus_payload_initial_slot < 1
+            || _orpheus_payload_initial_slot > UINT32_MAX || _orpheus_payload_initial_slot != (uint32_t)_orpheus_payload_initial_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.initial_slot.input_index=6;
+    io.initial_slot.buffer=(ctx->inputs && ctx->input_count > (6)) ? ctx->inputs[6] : NULL;
+    if (!valid_buffer(io.initial_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.initial_slot.samples=io.initial_slot.buffer ? (const float*)io.initial_slot.buffer->data : NULL;
+    if (io.initial_slot.buffer && io.initial_slot.buffer->frame_count != (uint32_t)_orpheus_payload_initial_slot)
         return ORPHEUS_ERR_INVALID_ARG;
     double _orpheus_payload_out=(double)(s->elements);
     if (!isfinite(_orpheus_payload_out) || _orpheus_payload_out < 1

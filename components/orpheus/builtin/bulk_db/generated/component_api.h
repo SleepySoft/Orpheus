@@ -47,11 +47,17 @@ typedef struct orpheus_builtin_bulk_db_OutputI16 {
 
 enum {
     ORPHEUS_BUILTIN_BULK_DB_INPUT_IN = 0,
+    ORPHEUS_BUILTIN_BULK_DB_INPUT_MODE_SLOT = 1,
+    ORPHEUS_BUILTIN_BULK_DB_INPUT_QUANTITY_SLOT = 2,
+    ORPHEUS_BUILTIN_BULK_DB_INPUT_EPSILON_SLOT = 3,
 };
 #define ORPHEUS_BUILTIN_BULK_DB_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_bulk_db_IO {
     orpheus_builtin_bulk_db_InputF32 in;
     orpheus_builtin_bulk_db_OutputF32 out;
+    orpheus_builtin_bulk_db_InputI32 mode_slot;
+    orpheus_builtin_bulk_db_InputI32 quantity_slot;
+    orpheus_builtin_bulk_db_InputF32 epsilon_slot;
 } orpheus_builtin_bulk_db_IO;
 
 static inline int orpheus_builtin_bulk_db_emit_out(const OrpheusProcessContext* ctx,

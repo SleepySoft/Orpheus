@@ -22,6 +22,7 @@ interfaces:
     sample_format: f32
     channels: param:channels
     drive_port_no: 1
+  target_db_slot: {name: 目标 RMS 电平槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   target_db:
     name: 目标 RMS 电平
     type: float
@@ -30,6 +31,7 @@ interfaces:
     unit: dBFS
     update_policy: smoothed
     widget: slider
+  min_gain_db_slot: {name: 最大衰减槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   min_gain_db:
     name: 最大衰减
     description: 可施加的最小增益，负值表示衰减
@@ -38,6 +40,7 @@ interfaces:
     range: [-36.0, 0.0]
     unit: dB
     update_policy: smoothed
+  max_gain_db_slot: {name: 最大提升槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   max_gain_db:
     name: 最大提升
     type: float
@@ -45,6 +48,7 @@ interfaces:
     range: [0.0, 24.0]
     unit: dB
     update_policy: smoothed
+  gate_db_slot: {name: 静音门槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   gate_db:
     name: 静音门
     description: 低于此输入电平时保持当前增益，避免放大底噪
@@ -53,6 +57,7 @@ interfaces:
     range: [-96.0, -24.0]
     unit: dBFS
     update_policy: smoothed
+  detector_attack_ms_slot: {name: 检测启动时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   detector_attack_ms:
     name: 检测启动时间
     type: float
@@ -60,6 +65,7 @@ interfaces:
     range: [5.0, 1000.0]
     unit: ms
     update_policy: smoothed
+  detector_release_ms_slot: {name: 检测释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   detector_release_ms:
     name: 检测释放时间
     type: float
@@ -67,6 +73,7 @@ interfaces:
     range: [20.0, 5000.0]
     unit: ms
     update_policy: smoothed
+  gain_attack_ms_slot: {name: 压低响应时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   gain_attack_ms:
     name: 压低响应时间
     description: 遇到大声内容时降低增益的速度
@@ -75,6 +82,7 @@ interfaces:
     range: [5.0, 1000.0]
     unit: ms
     update_policy: smoothed
+  gain_release_ms_slot: {name: 抬升响应时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   gain_release_ms:
     name: 抬升响应时间
     description: 遇到小声内容时提高增益的速度，宜慢以减少抽吸感

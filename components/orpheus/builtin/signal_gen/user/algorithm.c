@@ -29,8 +29,15 @@ int orpheus_builtin_signal_gen_algorithm(orpheus_builtin_signal_gen_State* s,
     if(bytes && (output>=state ? output-state<sizeof(*s) : state-output<bytes))
         return ORPHEUS_ERR_INVALID_ARG;
     float step=TWO_PI*s->frequency/ctx->sample_rate;
+    /* 图槽：已连接时用槽值替代 amplitude。 */
+    float amplitude=s->amplitude;
+    if(io->amplitude_slot.buffer) {
+        if(!io->amplitude_slot.samples || io->amplitude_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        amplitude=io->amplitude_slot.samples[0];
+        if(!isfinite(amplitude)) return ORPHEUS_ERR_INVALID_ARG;
+    }
     for(uint32_t n=0;n<ctx->frame_count;n++) {
-        float sample=s->amplitude*sinf(s->algorithm.phase);
+        float sample=amplitude*sinf(s->algorithm.phase);
         s->algorithm.phase+=step;
         if(s->algorithm.phase>TWO_PI) s->algorithm.phase-=TWO_PI;
         for(int32_t c=0;c<s->channels;c++) io->out.samples[(size_t)n*s->channels+c]=sample;

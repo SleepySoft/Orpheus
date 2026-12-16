@@ -17,9 +17,13 @@ interfaces:
   c: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true}
   tick: {direction: input, type: trigger, process: true}
   out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, drive_port_no: 1}
+  operation_slot: {name: 运算(0最小/1最大/2大于/3不等/4选择/5直通/6加/7减/8乘/9除/10绝对值/11对数)槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   operation: {name: "运算(0最小/1最大/2大于/3不等/4选择/5直通/6加/7减/8乘/9除/10绝对值/11对数)", type: int, default: 5, range: [0, 11], update_policy: block_boundary, readback: true}
+  a_default_slot: {name: 未连接a的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   a_default: {name: 未连接a的值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
+  b_default_slot: {name: 未连接b的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   b_default: {name: 未连接b的值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
+  c_default_slot: {name: 未连接c的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   c_default: {name: 未连接c的值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

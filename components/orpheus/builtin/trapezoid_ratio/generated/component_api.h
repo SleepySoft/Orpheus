@@ -59,6 +59,9 @@ enum {
     ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_NUMERATOR = 0,
     ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_DENOMINATOR = 1,
     ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_TICK = 2,
+    ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_ALPHA_SLOT = 3,
+    ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_EPSILON_SLOT = 4,
+    ORPHEUS_BUILTIN_TRAPEZOID_RATIO_INPUT_DIVISION_MODE_SLOT = 5,
 };
 #define ORPHEUS_BUILTIN_TRAPEZOID_RATIO_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_trapezoid_ratio_IO {
@@ -66,6 +69,9 @@ typedef struct orpheus_builtin_trapezoid_ratio_IO {
     orpheus_builtin_trapezoid_ratio_InputF32 denominator;
     orpheus_builtin_trapezoid_ratio_InputTrigger tick;
     orpheus_builtin_trapezoid_ratio_OutputF32 out;
+    orpheus_builtin_trapezoid_ratio_InputF32 alpha_slot;
+    orpheus_builtin_trapezoid_ratio_InputF32 epsilon_slot;
+    orpheus_builtin_trapezoid_ratio_InputI32 division_mode_slot;
 } orpheus_builtin_trapezoid_ratio_IO;
 
 static inline int orpheus_builtin_trapezoid_ratio_emit_out(const OrpheusProcessContext* ctx,

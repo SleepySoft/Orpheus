@@ -48,12 +48,16 @@ typedef struct orpheus_builtin_bulk_one_pole_OutputI16 {
 enum {
     ORPHEUS_BUILTIN_BULK_ONE_POLE_INPUT_IN = 0,
     ORPHEUS_BUILTIN_BULK_ONE_POLE_INPUT_UPDATE = 1,
+    ORPHEUS_BUILTIN_BULK_ONE_POLE_INPUT_ALPHA_SLOT = 2,
+    ORPHEUS_BUILTIN_BULK_ONE_POLE_INPUT_ABSOLUTE_INPUT_SLOT = 3,
 };
 #define ORPHEUS_BUILTIN_BULK_ONE_POLE_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_bulk_one_pole_IO {
     orpheus_builtin_bulk_one_pole_InputF32 in;
     orpheus_builtin_bulk_one_pole_InputI32 update;
     orpheus_builtin_bulk_one_pole_OutputF32 out;
+    orpheus_builtin_bulk_one_pole_InputF32 alpha_slot;
+    orpheus_builtin_bulk_one_pole_InputI32 absolute_input_slot;
 } orpheus_builtin_bulk_one_pole_IO;
 
 static inline int orpheus_builtin_bulk_one_pole_emit_out(const OrpheusProcessContext* ctx,

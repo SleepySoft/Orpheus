@@ -55,6 +55,8 @@ typedef struct orpheus_builtin_level_detect_IO {
     uint32_t rms_count;
     orpheus_builtin_level_detect_OutputF32 peak[1];
     uint32_t peak_count;
+    orpheus_builtin_level_detect_InputF32 attack_ms_slot;
+    orpheus_builtin_level_detect_InputF32 release_ms_slot;
 } orpheus_builtin_level_detect_IO;
 
 static inline int orpheus_builtin_level_detect_emit_out(const OrpheusProcessContext* ctx,

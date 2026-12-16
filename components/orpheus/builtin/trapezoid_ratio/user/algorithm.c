@@ -1,5 +1,6 @@
 #include "component_state.h"
 #include "component_api.h"
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -43,8 +44,26 @@ int orpheus_builtin_trapezoid_ratio_algorithm(orpheus_builtin_trapezoid_ratio_St
     if (io->out.buffer && (overlap(io->numerator.samples, io->out.samples, bytes)
         || overlap(io->denominator.samples, io->out.samples, bytes)))
         return ORPHEUS_ERR_INVALID_ARG;
+    /* 图槽：已连接时用槽值替代 alpha / epsilon / division_mode。 */
+    float alpha = s->alpha, epsilon = s->epsilon;
+    int division_mode = s->division_mode;
+    if (io->alpha_slot.buffer) {
+        if (!io->alpha_slot.samples || io->alpha_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        alpha = io->alpha_slot.samples[0];
+        if (!isfinite(alpha) || alpha < 0.0f || alpha > 1.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->epsilon_slot.buffer) {
+        if (!io->epsilon_slot.samples || io->epsilon_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        epsilon = io->epsilon_slot.samples[0];
+        if (!isfinite(epsilon) || epsilon < 0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->division_mode_slot.buffer) {
+        if (!io->division_mode_slot.samples || io->division_mode_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        division_mode = io->division_mode_slot.samples[0];
+        if (division_mode < 0 || division_mode > 1) return ORPHEUS_ERR_INVALID_ARG;
+    }
     const float* inputs[] = {io->numerator.samples, io->denominator.samples};
-    const float factor = (1.0f - s->alpha) * .5f;
+    const float factor = (1.0f - alpha) * .5f;
     for (int32_t h = 0; h < s->batches; ++h) for (size_t i = 0; i < points; ++i) {
         size_t index = h * points + i;
         float smoothed[2];
@@ -52,14 +71,14 @@ int orpheus_builtin_trapezoid_ratio_algorithm(orpheus_builtin_trapezoid_ratio_St
             float* previous = s->algorithm.history + p * points * 2;
             float* last = previous + points;
             float current = inputs[p][index], pair = current + previous[i];
-            volatile float feed = pair * factor, feedback = last[i] * s->alpha;
+            volatile float feed = pair * factor, feedback = last[i] * alpha;
             smoothed[p] = feed + feedback;
             previous[i] = current;
             last[i] = smoothed[p];
         }
-        volatile float denominator = smoothed[1] + s->epsilon;
+        volatile float denominator = smoothed[1] + epsilon;
         if (io->out.buffer) {
-            if (s->division_mode) {
+            if (division_mode) {
                 volatile float reciprocal = 1.0f / denominator;
                 io->out.samples[index] = reciprocal * smoothed[0];
             } else io->out.samples[index] = smoothed[0] / denominator;

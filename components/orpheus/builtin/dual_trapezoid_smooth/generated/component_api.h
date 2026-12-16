@@ -58,6 +58,9 @@ typedef struct orpheus_builtin_dual_trapezoid_smooth_OutputTrigger {
 enum {
     ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_INPUT_IN = 0,
     ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_INPUT_TICK = 1,
+    ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_INPUT_FAST_ALPHA_SLOT = 2,
+    ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_INPUT_SLOW_ALPHA_SLOT = 3,
+    ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_INPUT_INITIAL_SLOT = 4,
 };
 #define ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_DRIVE_FAST UINT32_C(1)
 #define ORPHEUS_BUILTIN_DUAL_TRAPEZOID_SMOOTH_DRIVE_SLOW UINT32_C(2)
@@ -66,6 +69,9 @@ typedef struct orpheus_builtin_dual_trapezoid_smooth_IO {
     orpheus_builtin_dual_trapezoid_smooth_InputTrigger tick;
     orpheus_builtin_dual_trapezoid_smooth_OutputF32 fast;
     orpheus_builtin_dual_trapezoid_smooth_OutputF32 slow;
+    orpheus_builtin_dual_trapezoid_smooth_InputF32 fast_alpha_slot;
+    orpheus_builtin_dual_trapezoid_smooth_InputF32 slow_alpha_slot;
+    orpheus_builtin_dual_trapezoid_smooth_InputF32 initial_slot;
 } orpheus_builtin_dual_trapezoid_smooth_IO;
 
 static inline int orpheus_builtin_dual_trapezoid_smooth_emit_fast(const OrpheusProcessContext* ctx,

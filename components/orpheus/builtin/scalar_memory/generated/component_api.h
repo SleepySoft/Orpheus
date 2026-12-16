@@ -60,6 +60,7 @@ enum {
     ORPHEUS_BUILTIN_SCALAR_MEMORY_INPUT_UPDATE = 1,
     ORPHEUS_BUILTIN_SCALAR_MEMORY_INPUT_INITIAL = 2,
     ORPHEUS_BUILTIN_SCALAR_MEMORY_INPUT_TICK = 3,
+    ORPHEUS_BUILTIN_SCALAR_MEMORY_INPUT_INITIAL_VALUE_SLOT = 4,
 };
 #define ORPHEUS_BUILTIN_SCALAR_MEMORY_DRIVE_OUT UINT32_C(1)
 #define ORPHEUS_BUILTIN_SCALAR_MEMORY_DRIVE_READY UINT32_C(2)
@@ -71,6 +72,7 @@ typedef struct orpheus_builtin_scalar_memory_IO {
     orpheus_builtin_scalar_memory_OutputF32 out;
     orpheus_builtin_scalar_memory_OutputI32 enabled;
     orpheus_builtin_scalar_memory_OutputTrigger ready;
+    orpheus_builtin_scalar_memory_InputF32 initial_value_slot;
 } orpheus_builtin_scalar_memory_IO;
 
 static inline int orpheus_builtin_scalar_memory_emit_out(const OrpheusProcessContext* ctx,

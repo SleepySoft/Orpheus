@@ -18,16 +18,34 @@ int orpheus_builtin_bulk_db_algorithm(orpheus_builtin_bulk_db_State* state,
         return ORPHEUS_ERR_INVALID_ARG;
     const unsigned char* input = (const unsigned char*)io->in.samples;
     unsigned char* output = (unsigned char*)io->out.samples;
-    const float factor = state->quantity ? 20.0f : 10.0f;
+    /* 图槽：已连接时用槽值替代 mode / quantity / epsilon。 */
+    int mode = state->mode, quantity = state->quantity;
+    float epsilon = state->epsilon;
+    if (io->mode_slot.buffer) {
+        if (!io->mode_slot.samples || io->mode_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        mode = io->mode_slot.samples[0];
+        if (mode < 0 || mode > 1) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->quantity_slot.buffer) {
+        if (!io->quantity_slot.samples || io->quantity_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        quantity = io->quantity_slot.samples[0];
+        if (quantity < 0 || quantity > 1) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->epsilon_slot.buffer) {
+        if (!io->epsilon_slot.samples || io->epsilon_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        epsilon = io->epsilon_slot.samples[0];
+        if (!isfinite(epsilon) || epsilon < 0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    const float factor = quantity ? 20.0f : 10.0f;
     for (size_t i = 0; i < count; ++i) {
         float value;
         memcpy(&value, input + i * sizeof(float), sizeof(float));
-        if (state->mode) {
+        if (mode) {
             volatile float exponent = value * 2.30258512f;
             exponent = exponent / factor;
             value = expf(exponent);
         } else {
-            volatile float biased = value + state->epsilon;
+            volatile float biased = value + epsilon;
             value = log10f(biased) * factor;
         }
         memcpy(output + i * sizeof(float), &value, sizeof(float));

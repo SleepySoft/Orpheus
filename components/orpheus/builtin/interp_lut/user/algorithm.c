@@ -66,16 +66,16 @@ int orpheus_builtin_interp_lut_reset(orpheus_builtin_interp_lut_State* s) {
     return ORPHEUS_OK;
 }
 
-static float interpolate(const orpheus_builtin_interp_lut_State* s) {
+static float interpolate(const orpheus_builtin_interp_lut_State* s, float x) {
     uint32_t count=s->algorithm.count;
     const float* axis=s->algorithm.axis;
     const float* table=s->algorithm.table;
-    if (s->x<=axis[0]) return table[0];
-    if (s->x>=axis[count-1]) return table[count-1];
+    if (x<=axis[0]) return table[0];
+    if (x>=axis[count-1]) return table[count-1];
     for (uint32_t i=0;i+1<count;++i) {
-        if (s->x>=axis[i] && s->x<=axis[i+1]) {
+        if (x>=axis[i] && x<=axis[i+1]) {
             float span=axis[i+1]-axis[i];
-            float t=(s->x-axis[i])/span;
+            float t=(x-axis[i])/span;
             return table[i]+t*(table[i+1]-table[i]);
         }
     }
@@ -93,7 +93,14 @@ int orpheus_builtin_interp_lut_algorithm(orpheus_builtin_interp_lut_State* s,
     if (!io->in.buffer || !io->out.buffer || io->in.buffer->frame_count<ctx->frame_count ||
         (io->in.samples!=io->out.samples && overlap(io->in.samples,io->out.samples,bytes)))
         return ORPHEUS_ERR_INVALID_ARG;
-    float value=interpolate(s);
+    /* 图槽：已连接时用槽值替代 x（本次插值输入；读回仍以参数为准）。 */
+    float x=s->x;
+    if (io->x_slot.buffer) {
+        if (!io->x_slot.samples || io->x_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        x=io->x_slot.samples[0];
+        if (!isfinite(x)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    float value=interpolate(s, x);
     if (!isfinite(value)) return ORPHEUS_ERR_PROCESSING;
     s->y=value;
     s->algorithm.hist[s->algorithm.hist_pos]=value;

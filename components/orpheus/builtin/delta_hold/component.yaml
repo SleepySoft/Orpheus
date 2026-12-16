@@ -21,7 +21,9 @@ interfaces:
   out: {direction: output, type: bulk, sample_format: i32, channels: "param:channels", block_size: "param:batches", drive_port_no: 1}
   channels: {name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
   batches: {name: 顺序批次数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  threshold_slot: {name: 严格增量阈值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   threshold: {name: 严格增量阈值, type: float, default: 1.5, update_policy: block_boundary}
+  hold_ticks_slot: {name: 触发后的最多保持批次数槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   hold_ticks: {name: 触发后的最多保持批次数, type: int, default: 18, range: [0, 2147483647], update_policy: block_boundary}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

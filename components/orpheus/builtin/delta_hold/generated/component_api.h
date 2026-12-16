@@ -58,12 +58,16 @@ typedef struct orpheus_builtin_delta_hold_OutputTrigger {
 enum {
     ORPHEUS_BUILTIN_DELTA_HOLD_INPUT_IN = 0,
     ORPHEUS_BUILTIN_DELTA_HOLD_INPUT_TICK = 1,
+    ORPHEUS_BUILTIN_DELTA_HOLD_INPUT_THRESHOLD_SLOT = 2,
+    ORPHEUS_BUILTIN_DELTA_HOLD_INPUT_HOLD_TICKS_SLOT = 3,
 };
 #define ORPHEUS_BUILTIN_DELTA_HOLD_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_delta_hold_IO {
     orpheus_builtin_delta_hold_InputF32 in;
     orpheus_builtin_delta_hold_InputTrigger tick;
     orpheus_builtin_delta_hold_OutputI32 out;
+    orpheus_builtin_delta_hold_InputF32 threshold_slot;
+    orpheus_builtin_delta_hold_InputI32 hold_ticks_slot;
 } orpheus_builtin_delta_hold_IO;
 
 static inline int orpheus_builtin_delta_hold_emit_out(const OrpheusProcessContext* ctx,

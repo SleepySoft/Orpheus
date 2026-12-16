@@ -39,6 +39,51 @@ int orpheus_builtin_loudness_normalizer_algorithm(orpheus_builtin_loudness_norma
         io->out.buffer->frame_count=0;
         return orpheus_builtin_loudness_normalizer_emit_out(ctx,&io->out);
     }
+    /* 图槽：已连接时用槽值替代 target_db / min_gain_db / max_gain_db / gate_db /
+       detector_attack_ms / detector_release_ms / gain_attack_ms / gain_release_ms。 */
+    float target_db=s->target_db,min_gain_db=s->min_gain_db,max_gain_db=s->max_gain_db,
+        gate_db=s->gate_db,detector_attack_ms=s->detector_attack_ms,detector_release_ms=s->detector_release_ms,
+        gain_attack_ms=s->gain_attack_ms,gain_release_ms=s->gain_release_ms;
+    if(io->target_db_slot.buffer) {
+        if(!io->target_db_slot.samples || io->target_db_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        target_db=io->target_db_slot.samples[0];
+        if(!isfinite(target_db)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->min_gain_db_slot.buffer) {
+        if(!io->min_gain_db_slot.samples || io->min_gain_db_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        min_gain_db=io->min_gain_db_slot.samples[0];
+        if(!isfinite(min_gain_db)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->max_gain_db_slot.buffer) {
+        if(!io->max_gain_db_slot.samples || io->max_gain_db_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        max_gain_db=io->max_gain_db_slot.samples[0];
+        if(!isfinite(max_gain_db)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->gate_db_slot.buffer) {
+        if(!io->gate_db_slot.samples || io->gate_db_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        gate_db=io->gate_db_slot.samples[0];
+        if(!isfinite(gate_db)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->detector_attack_ms_slot.buffer) {
+        if(!io->detector_attack_ms_slot.samples || io->detector_attack_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        detector_attack_ms=io->detector_attack_ms_slot.samples[0];
+        if(!isfinite(detector_attack_ms) || detector_attack_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->detector_release_ms_slot.buffer) {
+        if(!io->detector_release_ms_slot.samples || io->detector_release_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        detector_release_ms=io->detector_release_ms_slot.samples[0];
+        if(!isfinite(detector_release_ms) || detector_release_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->gain_attack_ms_slot.buffer) {
+        if(!io->gain_attack_ms_slot.samples || io->gain_attack_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        gain_attack_ms=io->gain_attack_ms_slot.samples[0];
+        if(!isfinite(gain_attack_ms) || gain_attack_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->gain_release_ms_slot.buffer) {
+        if(!io->gain_release_ms_slot.samples || io->gain_release_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        gain_release_ms=io->gain_release_ms_slot.samples[0];
+        if(!isfinite(gain_release_ms) || gain_release_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
     float energy=0;
     for(size_t n=0;n<count;n++) energy+=io->in.samples[n]*io->in.samples[n];
     energy/=(float)count;
@@ -46,21 +91,21 @@ int orpheus_builtin_loudness_normalizer_algorithm(orpheus_builtin_loudness_norma
     if(s->algorithm.detector_energy<=LN_EPSILON && energy>LN_EPSILON) {
         s->algorithm.detector_energy=energy;
     } else {
-        float ms=energy>s->algorithm.detector_energy ? s->detector_attack_ms : s->detector_release_ms;
+        float ms=energy>s->algorithm.detector_energy ? detector_attack_ms : detector_release_ms;
         float coefficient=block_coeff(ms,ctx->frame_count,ctx->sample_rate);
         s->algorithm.detector_energy+=coefficient*(energy-s->algorithm.detector_energy);
     }
     s->input_db=energy_to_db(s->algorithm.detector_energy);
     float desired=s->gain_db;
-    if(block_db>=s->gate_db) {
-        float lower=s->min_gain_db<s->max_gain_db ? s->min_gain_db : s->max_gain_db;
-        float upper=s->min_gain_db<s->max_gain_db ? s->max_gain_db : s->min_gain_db;
-        desired=s->target_db-s->input_db;
+    if(block_db>=gate_db) {
+        float lower=min_gain_db<max_gain_db ? min_gain_db : max_gain_db;
+        float upper=min_gain_db<max_gain_db ? max_gain_db : min_gain_db;
+        desired=target_db-s->input_db;
         if(desired<lower) desired=lower;
         else if(desired>upper) desired=upper;
     }
     float old_db=s->gain_db;
-    float ms=desired<old_db ? s->gain_attack_ms : s->gain_release_ms;
+    float ms=desired<old_db ? gain_attack_ms : gain_release_ms;
     float coefficient=block_coeff(ms,ctx->frame_count,ctx->sample_rate);
     s->gain_db+=coefficient*(desired-s->gain_db);
     s->output_db=s->input_db>LN_FLOOR_DB ? s->input_db+s->gain_db : LN_FLOOR_DB;

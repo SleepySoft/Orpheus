@@ -1,5 +1,6 @@
 #include "component_state.h"
 #include "component_api.h"
+#include <math.h>
 #include <string.h>
 
 int orpheus_builtin_scalar_memory_reset(orpheus_builtin_scalar_memory_State* s) {
@@ -46,9 +47,17 @@ int orpheus_builtin_scalar_memory_algorithm(orpheus_builtin_scalar_memory_State*
     if (io->out.buffer && io->enabled.buffer && overlap(io->out.samples, io->enabled.samples))
         return ORPHEUS_ERR_INVALID_ARG;
     int32_t update = io->update.buffer ? io->update.samples[0] : 1;
+    /* 图槽：已连接时用槽值替代 initial_value（仅作无 initial 端口时的回退）。 */
+    float initial_value = s->initial_value;
+    if (io->initial_value_slot.buffer) {
+        if (!io->initial_value_slot.samples || io->initial_value_slot.buffer->frame_count != 1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        initial_value = io->initial_value_slot.samples[0];
+        if (!isfinite(initial_value)) return ORPHEUS_ERR_INVALID_ARG;
+    }
     float value = s->algorithm.value;
     if (s->write_after_call && !s->algorithm.initialized)
-        value = io->initial.buffer ? io->initial.samples[0] : s->initial_value;
+        value = io->initial.buffer ? io->initial.samples[0] : initial_value;
     if (!s->write_after_call && update) {
         if (!ready(io->in.buffer)) return ORPHEUS_ERR_INVALID_ARG;
         memcpy(&value, io->in.buffer->data, sizeof(value));

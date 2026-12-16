@@ -60,6 +60,10 @@ enum {
     ORPHEUS_BUILTIN_SCALAR_MATH_INPUT_B = 1,
     ORPHEUS_BUILTIN_SCALAR_MATH_INPUT_C = 2,
     ORPHEUS_BUILTIN_SCALAR_MATH_INPUT_TICK = 3,
+    ORPHEUS_BUILTIN_SCALAR_MATH_INPUT_OPERATION_SLOT = 4,
+    ORPHEUS_BUILTIN_SCALAR_MATH_INPUT_A_DEFAULT_SLOT = 5,
+    ORPHEUS_BUILTIN_SCALAR_MATH_INPUT_B_DEFAULT_SLOT = 6,
+    ORPHEUS_BUILTIN_SCALAR_MATH_INPUT_C_DEFAULT_SLOT = 7,
 };
 #define ORPHEUS_BUILTIN_SCALAR_MATH_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_scalar_math_IO {
@@ -68,6 +72,10 @@ typedef struct orpheus_builtin_scalar_math_IO {
     orpheus_builtin_scalar_math_InputF32 c;
     orpheus_builtin_scalar_math_InputTrigger tick;
     orpheus_builtin_scalar_math_OutputF32 out;
+    orpheus_builtin_scalar_math_InputI32 operation_slot;
+    orpheus_builtin_scalar_math_InputF32 a_default_slot;
+    orpheus_builtin_scalar_math_InputF32 b_default_slot;
+    orpheus_builtin_scalar_math_InputF32 c_default_slot;
 } orpheus_builtin_scalar_math_IO;
 
 static inline int orpheus_builtin_scalar_math_emit_out(const OrpheusProcessContext* ctx,

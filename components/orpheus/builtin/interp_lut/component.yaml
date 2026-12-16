@@ -38,6 +38,7 @@ interfaces:
     capacity: 8192
     readback: false
     update_policy: restart_required
+  x_slot: {name: 输入值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   x:
     name: 输入值
     type: float

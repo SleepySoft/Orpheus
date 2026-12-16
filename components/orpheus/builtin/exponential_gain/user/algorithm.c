@@ -55,24 +55,48 @@ int orpheus_builtin_exponential_gain_algorithm(orpheus_builtin_exponential_gain_
         (in && (!in->data || in->channels != (uint32_t)s->channels || in->frame_capacity < frames)) ||
         (out && (!out->data || out->channels != (uint32_t)s->channels || out->frame_capacity < frames)))
         return ORPHEUS_ERR_INVALID_ARG;
+    /* 图槽：已连接时用槽值替代 target_gain / ramp_coefficient / remaining_blocks。
+       remaining_blocks 槽连接时倒计数值由图持有（每块从槽值开始，不回写状态）。 */
+    float target_gain = s->target_gain, ramp_coefficient = s->ramp_coefficient,
+          remaining_blocks = s->remaining_blocks;
+    bool remaining_from_slot = false;
+    if (io->target_gain_slot.buffer) {
+        if (!io->target_gain_slot.samples || io->target_gain_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        target_gain = io->target_gain_slot.samples[0];
+        if (!isfinite(target_gain) || target_gain < 0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->ramp_coefficient_slot.buffer) {
+        if (!io->ramp_coefficient_slot.samples || io->ramp_coefficient_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        ramp_coefficient = io->ramp_coefficient_slot.samples[0];
+        if (!isfinite(ramp_coefficient) || ramp_coefficient < 0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->remaining_blocks_slot.buffer) {
+        if (!io->remaining_blocks_slot.samples || io->remaining_blocks_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        remaining_blocks = io->remaining_blocks_slot.samples[0];
+        if (!isfinite(remaining_blocks) || remaining_blocks < 0.0f ||
+            remaining_blocks > 16777216.0f || floorf(remaining_blocks) != remaining_blocks)
+            return ORPHEUS_ERR_INVALID_ARG;
+        remaining_from_slot = true;
+    }
     if (!frames) return orpheus_builtin_exponential_gain_emit_out(ctx, &io->out);
     float current = fmaxf(s->current_gain, s->min_gain);
-    bool ramping = fabsf(s->target_gain - current) > s->snap_threshold && s->remaining_blocks > 0.0f;
+    bool ramping = fabsf(target_gain - current) > s->snap_threshold && remaining_blocks > 0.0f;
     if (ramping) {
-        s->remaining_blocks -= 1.0f;
-        if (s->algorithm.load_initial || s->target_gain - s->algorithm.delayed_target != 0.0f)
-            s->algorithm.filter_state = s->ramp_coefficient * current;
+        remaining_blocks -= 1.0f;
+        if (!remaining_from_slot) s->remaining_blocks = remaining_blocks;
+        if (s->algorithm.load_initial || target_gain - s->algorithm.delayed_target != 0.0f)
+            s->algorithm.filter_state = ramp_coefficient * current;
     }
     for (uint32_t n = 0; n < frames; ++n) {
-        float gain = ramping ? s->algorithm.filter_state : s->target_gain;
-        if (ramping) s->algorithm.filter_state = 0.0f - (-s->ramp_coefficient) * gain;
+        float gain = ramping ? s->algorithm.filter_state : target_gain;
+        if (ramping) s->algorithm.filter_state = 0.0f - (-ramp_coefficient) * gain;
         if (out)
             for (uint32_t c = 0; c < (uint32_t)s->channels; ++c)
                 io->out.samples[n * s->channels + c] = (in ? io->in.samples[n * s->channels + c] : 0.0f) * gain;
         s->current_gain = gain;
     }
     if (ramping) {
-        s->algorithm.delayed_target = s->target_gain;
+        s->algorithm.delayed_target = target_gain;
         s->algorithm.load_initial = false;
     }
     if (out) out->frame_count = frames;
