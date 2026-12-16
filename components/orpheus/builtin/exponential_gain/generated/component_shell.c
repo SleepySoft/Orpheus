@@ -18,13 +18,14 @@ static const OrpheusParameter params[] = {
     {.id="initial_gain", .name="初始增益", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=1.000000000e+00f}, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .readback=true, .persistent=true, .affects_signature=false},
     {.id="min_gain", .name="指数起点下限", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=4.731512600e-07f}, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .readback=true, .persistent=true, .affects_signature=false},
     {.id="snap_threshold", .name="目标吸附阈值", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=1.000000000e-09f}, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .readback=true, .persistent=true, .affects_signature=false},
+    {.id="remaining", .name="剩余块数", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=0.000000000e+00f}, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="块", .readback=true, .persistent=false, .affects_signature=false},
     {.id="current_gain", .name="当前增益", .type=ORPHEUS_VALUE_FLOAT, .default_value={.type=ORPHEUS_VALUE_FLOAT, .value.f32=1.000000000e+00f}, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .readback=true, .persistent=false, .affects_signature=false},
 };
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.exponential_gain", .version="1.0.0", .abi_version=7,
     .ports=ports, .port_count=5,
-    .params=params, .param_count=8,
+    .params=params, .param_count=9,
     .state_size=sizeof(orpheus_builtin_exponential_gain_State), .alignment=_Alignof(orpheus_builtin_exponential_gain_State),
     .scratch_size=0, .latency_samples=0,
     .realtime_safe=true, .supports_inplace=true
@@ -39,6 +40,7 @@ typedef struct orpheus_builtin_exponential_gain_Parameters {
     float initial_gain;
     float min_gain;
     float snap_threshold;
+    float remaining;
     float current_gain;
 } orpheus_builtin_exponential_gain_Parameters;
 static void snapshot_parameters(const orpheus_builtin_exponential_gain_State* s, orpheus_builtin_exponential_gain_Parameters* p) {
@@ -50,6 +52,7 @@ static void snapshot_parameters(const orpheus_builtin_exponential_gain_State* s,
     p->initial_gain=s->initial_gain;
     p->min_gain=s->min_gain;
     p->snap_threshold=s->snap_threshold;
+    p->remaining=s->remaining;
     p->current_gain=s->current_gain;
 }
 static void commit_parameters(orpheus_builtin_exponential_gain_State* s, const orpheus_builtin_exponential_gain_Parameters* p) {
@@ -61,6 +64,7 @@ static void commit_parameters(orpheus_builtin_exponential_gain_State* s, const o
     s->initial_gain=p->initial_gain;
     s->min_gain=p->min_gain;
     s->snap_threshold=p->snap_threshold;
+    s->remaining=p->remaining;
     s->current_gain=p->current_gain;
 }
 static void default_parameters(orpheus_builtin_exponential_gain_Parameters* p) {
@@ -72,6 +76,7 @@ static void default_parameters(orpheus_builtin_exponential_gain_Parameters* p) {
     p->initial_gain=1.000000000e+00f;
     p->min_gain=4.731512600e-07f;
     p->snap_threshold=1.000000000e-09f;
+    p->remaining=0.000000000e+00f;
     p->current_gain=1.000000000e+00f;
 }
 static int update_parameter(orpheus_builtin_exponential_gain_Parameters* p, const char* key, const OrpheusValue* value) {
@@ -119,6 +124,12 @@ static int update_parameter(orpheus_builtin_exponential_gain_Parameters* p, cons
         p->snap_threshold=value->value.f32;
         return ORPHEUS_OK;
     }
+    if (strcmp(key, "remaining") == 0) {
+        if (value->type!=ORPHEUS_VALUE_FLOAT) return ORPHEUS_ERR_INVALID_ARG;
+        if (!isfinite(value->value.f32)) return ORPHEUS_ERR_INVALID_ARG;
+        p->remaining=value->value.f32;
+        return ORPHEUS_OK;
+    }
     if (strcmp(key, "current_gain") == 0) {
         if (value->type!=ORPHEUS_VALUE_FLOAT) return ORPHEUS_ERR_INVALID_ARG;
         if (!isfinite(value->value.f32)) return ORPHEUS_ERR_INVALID_ARG;
@@ -150,6 +161,9 @@ static int parameter_value(const orpheus_builtin_exponential_gain_Parameters* p,
     if (strcmp(key, "snap_threshold")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->snap_threshold; return ORPHEUS_OK;
     }
+    if (strcmp(key, "remaining")==0) {
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->remaining; return ORPHEUS_OK;
+    }
     if (strcmp(key, "current_gain")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=p->current_gain; return ORPHEUS_OK;
     }
@@ -158,6 +172,7 @@ static int parameter_value(const orpheus_builtin_exponential_gain_Parameters* p,
 static int set_parameter(void* state, const char* key, const OrpheusValue* value) {
     orpheus_builtin_exponential_gain_State* s=(orpheus_builtin_exponential_gain_State*)state;
     if (!s || !s->_orpheus_alive || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
+    if (strcmp(key, "remaining")==0) return ORPHEUS_ERR_UNSUPPORTED;
     if (strcmp(key, "current_gain")==0) return ORPHEUS_ERR_UNSUPPORTED;
     orpheus_builtin_exponential_gain_Parameters before, candidate; snapshot_parameters(s, &before); candidate=before;
     int result=update_parameter(&candidate, key, value);
@@ -196,6 +211,9 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
     }
     if (strcmp(key, "snap_threshold")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->snap_threshold; return ORPHEUS_OK;
+    }
+    if (strcmp(key, "remaining")==0) {
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->remaining; return ORPHEUS_OK;
     }
     if (strcmp(key, "current_gain")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->current_gain; return ORPHEUS_OK;
@@ -279,6 +297,8 @@ static int register_slots(void* state, const OrpheusRegistry* reg) {
     if (ORPHEUS_REG_SLOT(reg, s, min_gain, ORPHEUS_SLOT_SETTING, "min_gain", "指数起点下限", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, snap_threshold, ORPHEUS_SLOT_SETTING, "snap_threshold", "目标吸附阈值", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT)==ORPHEUS_SLOT_ID_INVALID)
+        return ORPHEUS_ERR_PROCESSING;
+    if (ORPHEUS_REG_SLOT(reg, s, remaining, ORPHEUS_SLOT_PROBE, "remaining", "剩余块数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="块", .flags=ORPHEUS_SLOT_READBACK)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, current_gain, ORPHEUS_SLOT_PROBE, "current_gain", "当前增益", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

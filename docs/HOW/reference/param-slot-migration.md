@@ -77,3 +77,27 @@
 迁移后默认图的 `plan.node_configs[node]["input_ports"]` 会多出 `<p>_slot`，
 相关测试断言需改为"首口为音频口、其余均为 `*_slot`"
 （见 `test_variable_ports.py`、`test_common_components_interfaces.py` 的改法）。
+
+## 设计回顾（2026-12-16，对照控制组件家族设计）
+
+按"参数无状态、执行靠 trigger、状态靠 probe 观测、setter 仅为工程入口"四条决议
+复查全部已迁移组件，结论：
+
+1. **观测类参数已正确声明 probe，无需调整**。loudness_normalizer/loudness_gain_control
+   的 input_db/output_db、level_detect 的 level/rms_db/peak_db、limiter 的
+   active_mask/gain、n_way_mux 的 select_pos 等均为 `kind: probe, access: read,
+   persistent: false`——与决议一致。
+2. **exponential_gain.remaining_blocks 是唯一"参数即状态"违规，已拆分**。
+   参数保留为设置入口（含槽，槽路径不回写），新增 `remaining` 探针（kind: probe）
+   每块写入实际倒计时，UI/控制链改从探针观测；参数读回不再假装反映倒计时。
+   这是决议③的首次落地范例。
+3. **设置即执行族（暂以"每块守卫"承接，长期应迁 trigger 端口）**：
+   limiter 的 parameter_set/disabled（仅 feedback 模式）、gain_ramper 的
+   gain_db/freeze（模式互斥）、interp_lut 的 y 载入等。当前槽路径逐块复制 setter
+   守卫，语义正确但"每块重复执行一次性命令"的模型不自然。schema 已有
+   `kind: command`（一次性命令）标签，后续配合 trigger 端口化时启用；
+   UI 参数面板可按 kind 分类呈现（schema 描述已预留此意图）。
+4. **剩余 5 个未迁移参数不属于标量槽家族，另行立项**：
+   delay_line/pool_delay 的 delays_i32、fir_bank 的 filter_indices_i32（i32 数组，
+   需 shape 化槽口设计）、bulk_relay 的 values（CSV 字符串槽不支持）、
+   gain 的 gain_linear（update_policy=smoothed，槽值语义需先定义"绕过平滑"的契约）。

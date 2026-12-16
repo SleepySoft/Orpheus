@@ -76,6 +76,17 @@ interfaces:
     type: float
     default: 1.0e-9
     update_policy: restart_required
+  remaining:
+    name: 剩余块数
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    unit: 块
+    readback: true
+    control_source: true
+    readonly: true
+    persistent: false
   current_gain:
     name: 当前增益
     type: float

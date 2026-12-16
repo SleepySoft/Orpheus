@@ -99,6 +99,8 @@ int orpheus_builtin_exponential_gain_algorithm(orpheus_builtin_exponential_gain_
         s->algorithm.delayed_target = target_gain;
         s->algorithm.load_initial = false;
     }
+    /* 倒计时观测镜像：探针 remaining 反映实际剩余（槽连接时参数读回不反映，见组件说明）。 */
+    s->remaining = remaining_blocks;
     if (out) out->frame_count = frames;
     return orpheus_builtin_exponential_gain_emit_out(ctx, &io->out);
 }

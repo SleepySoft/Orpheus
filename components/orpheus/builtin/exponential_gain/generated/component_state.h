@@ -10,6 +10,7 @@ typedef struct orpheus_builtin_exponential_gain_State {
     float initial_gain;
     float min_gain;
     float snap_threshold;
+    float remaining;
     float current_gain;
 #if defined(__cplusplus)
     alignas(8) bool _orpheus_alive;
