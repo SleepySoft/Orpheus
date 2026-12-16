@@ -45,6 +45,7 @@ cd ui; npm run test:e2e            # Playwright：真实后端 + 浏览器核心
 7. **ABI v2 状态结构体公开**：新组件（或迁移组件）状态结构体必须放进 `include/` 头文件并在 manifest 声明 `state_type`（生成器按类型拼接 `g_arena`）；`create` 使用 `config->state_block` 下发的内存块，`destroy` 不再 `free`。
 8. **可寻址槽用一行宏注册**：`ORPHEUS_REG_SLOT` / `ORPHEUS_REG_ARRAY` 注册 SETTING/PROBE/BULK 等槽（key 与 manifest 参数 id 对齐）；标量槽由 Runtime 直读直写，数组槽回退 `get_parameter` 回调。详见 `references/abi-v2-registration.md`。
 9. **生成路径三件事**：MSVC 生成工程必须 `/utf-8`（中文 STRING 字面量否则编译错）；float/int 参数按 manifest 类型下发（字符串会被 prepare 忽略）；节点 id 会清洗为合法 C 标识符（含 `.`），用户命名别用特殊字符。
+10. **组件文档纪律**：凡需要外部配合才能正确工作的行为（如依赖外部 tick 驱动才推进、需要上游先交付再触发、前置端口/控制链依赖），以及一切不符合直觉的行为（同拍多入口的结算顺序、首拍只登记不上报、某值既是"未开始"又是"刚完成"、计时中重入被忽略等），必须在组件 README 的"参数如何理解与常见错误"一节写明，不能只在代码注释里。新组件/改语义时用 `build/write_component_readmes.py`（NOTES 字典按组件名登记三段叙述）重新生成 README。
 
 ## ABI v2：资源槽注册（2026-08-06 落地）
 
