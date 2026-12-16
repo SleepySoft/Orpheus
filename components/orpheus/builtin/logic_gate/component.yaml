@@ -1,0 +1,22 @@
+id: orpheus.builtin.logic_gate
+name: 逻辑门
+category: 控制
+order: 30
+palette_level: common
+description: >-
+  i32 门控逻辑运算：0与、1或、2异或、3与非、4或非、5非（仅取 a）。
+  非零视为真；输出归一为 i32 的 0 或 1。任一入口交付即重算并发出 out；
+  未交付的入口用 a_default/b_default。NULL 输出仍交付。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, reset]}
+interfaces:
+  a: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, process: true}
+  b: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, process: true}
+  out: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 1}
+  operation: {name: 运算(0与/1或/2异或/3与非/4或非/5非), type: int, default: 0, range: [0, 5], update_policy: block_boundary, readback: true}
+  a_default: {name: 未交付a的值, type: int, default: 0, update_policy: block_boundary, readback: true}
+  b_default: {name: 未交付b的值, type: int, default: 0, update_policy: block_boundary, readback: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

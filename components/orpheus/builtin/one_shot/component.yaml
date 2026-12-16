@@ -1,0 +1,24 @@
+id: orpheus.builtin.one_shot
+name: 单发延时
+category: 控制
+order: 22
+palette_level: common
+description: >-
+  start 触发后延时 delay 个 tick 在 out 发一次触发；delay=0 时同拍即发。
+  计时期间再次收到 start 不重触发（保持首次请求）；reset 立即取消。
+  repeat=true 时发完后自动按 delay 重新装填，形成周期单发。
+  同一次调用多个入口同时交付时按 reset > start > tick 结算。
+  纯触发输出，不带载荷、不推进时间线。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, reset]}
+interfaces:
+  tick: {direction: input, type: trigger, process: true}
+  start: {direction: input, type: trigger, process: true}
+  reset: {direction: input, type: trigger, process: true, optional: true}
+  out: {direction: output, type: trigger, drive_port_no: 1}
+  delay: {name: 延时(步), type: int, default: 1, range: [0, 2147483647], update_policy: block_boundary, readback: true}
+  repeat: {name: 自动重装载, type: bool, default: false, update_policy: block_boundary, readback: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

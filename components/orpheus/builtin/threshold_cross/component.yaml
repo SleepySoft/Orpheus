@@ -1,0 +1,24 @@
+id: orpheus.builtin.threshold_cross
+name: 阈值越限
+category: 控制
+order: 12
+palette_level: common
+description: >-
+  施密特比较器：每个 tick 采样 in（f32）。低于 threshold-hysteresis 为低电平，
+  高于 threshold 为高电平，中间保持原电平。mode=0 上升沿发触发，1 下降沿发触发，
+  2 双向。首个 tick 只按 in 初始化电平、不上报。level 输出持续 i32 门（1 高 0 低）。
+  纯触发输出，不带载荷、不推进时间线。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, reset]}
+interfaces:
+  tick: {direction: input, type: trigger, process: true}
+  in: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest}
+  out: {direction: output, type: trigger, drive_port_no: 1}
+  level: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
+  threshold: {name: 阈值, type: float, default: 0.5, update_policy: block_boundary, readback: true}
+  hysteresis: {name: 滞回, type: float, default: 0.0, update_policy: block_boundary, readback: true}
+  mode: {name: 边沿模式, type: int, default: 2, range: [0, 2], update_policy: restart_required}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

@@ -29,17 +29,17 @@
 | 组件 | 语义 | 状态 |
 |---|---|---|
 | `edge_detect` | i32 门控上升沿/下降沿/任意变化 → 触发 | **试点已实现** |
-| `changed` | f32/i32 本块与上块不同 → 触发（"发现更新"的图级表达） | 规划 |
-| `threshold_cross` | f32 越限比较（含滞回参数）→ 触发 + 持续 i32 门 | 规划 |
+| `changed` | f32 按位比较（含 NaN 载荷）本块与上块不同 → 触发 | **已实现** |
+| `threshold_cross` | f32 施密特比较（滞回）→ 触发 + 持续 i32 门 level | **已实现** |
 
 ### 第二层：触发 → 触发（时序形状）
 
 | 组件 | 语义 | 状态 |
 |---|---|---|
 | `timer` | start 装入时长、tick 逐块倒计时、归零发一次触发、reset 中止；`remaining` 输出观测 | **试点已实现** |
-| `trigger_counter` | 计数触发，到 N / 模 M 发触发（trigger_divider 泛化） | 规划 |
-| `one_shot` | 收到触发 → N 块后发一次 | 规划 |
-| `logic_gate` | i32 门控 AND/OR/XOR/NOT | 规划 |
+| `trigger_counter` | 计数到 target 发触发，wrap 循环或停靶，count 输出观测 | **已实现** |
+| `one_shot` | start 后 delay 步发一次（delay=0 同拍），repeat 周期单发 | **已实现** |
+| `logic_gate` | i32 门控 与/或/异或/与非/或非/非，输出归一 0/1 | **已实现** |
 
 ### 第三层：触发 ↔ 数据
 
