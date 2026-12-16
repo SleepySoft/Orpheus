@@ -23,7 +23,17 @@ An intuitive, easily extensible audio processing framework based on visual progr
 
 ## Orpheus的特性
 
-我在设计Orpheus的时候充分考虑了教学以及商业应用上的特性，从一开始我就将其视为商业软件的挑战者。而且更cool的是，它并非是一个“工业风”的项目，它完全可以作为音频爱好者的玩具，融入日常的使用中。
+这并不是一个单纯的Demo和玩具。我在设计Orpheus的时候充分考虑了教学以及商业应用上的特性，从一开始我就将其视为商业软件的挑战者。
+
+- 调试仿真
+- 专业音频组件：Big6、FIR/IIR、NLMS、FFT、功率谱、......
+- 分平台代码生成
+- 连续内存、无动态内存分配设计
+- 统一编码的参数与资源ID
+- 调音接口
+- ......
+
+而且更cool的是，它并非是一个“工业风”的项目，它完全可以作为音频爱好者的玩具，融入日常的使用中。
 
 
 ### 现代的界面设计
@@ -37,7 +47,7 @@ An intuitive, easily extensible audio processing framework based on visual progr
 
 ### 学习友好设计
 
-所有组件都有说明文档，点击其右上角“!”标记即可打开。
+所有组件都有说明文档，点击其右上角“</>”标记即可打开。
 
 ![ui](docs/img_ui_components_detail.png)
 
