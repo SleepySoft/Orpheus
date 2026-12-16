@@ -8,6 +8,9 @@ import { commandFields, mergeTrace, sourceBindings, sourcePick, stepReason, stop
 
 jest.mock('./api', () => ({
   debugStatus: jest.fn(), debugOpen: jest.fn(), debugCommand: jest.fn(), debugClose: jest.fn(),
+  // 打开调试走后台任务（startProjectJob + getJob 轮询）；实现在 beforeEach 里挂，
+  // 并委托给 debugOpen，以便既有断言仍校验打开调试收到的字段。
+  startProjectJob: jest.fn(), getJob: jest.fn(),
   errorDetail: (error) => error.message,
 }));
 
@@ -93,12 +96,20 @@ describe('波形工作台', () => {
   const region = (name) => el.querySelector(`section[aria-label="${name}"]`);
   const stop = () => el.querySelector('[aria-label="当前停点"]').textContent;
   const wave = (name) => [...region(name).querySelectorAll('svg .dbg-signal')].map((path) => path.getAttribute('d'));
+  let openPromise = null;
   beforeEach(() => {
     global.IS_REACT_ACT_ENVIRONMENT = true;
     jest.useFakeTimers();
     jest.resetAllMocks();
     api.debugStatus.mockResolvedValue(paused);
     api.debugCommand.mockResolvedValue(paused);
+    // 打开调试的 job 桩：任务立即完成，结果即 debugOpen 的返回值。
+    api.startProjectJob.mockImplementation((name, _operation, fields = {}) => {
+      openPromise = api.debugOpen(name, fields);
+      return openPromise.then(() => ({ job_id: 'job-test', title: '打开调试' }));
+    });
+    api.getJob.mockImplementation(async () => ({ id: 'job-test', state: 'done', steps: [],
+      progress: null, error: null, result: await openPromise }));
     el = document.createElement('div');
     document.body.appendChild(el);
     root = createRoot(el);
@@ -293,6 +304,8 @@ describe('波形工作台', () => {
     expect(button('建立合成调试会话').closest('details').open).toBe(false);
     await click('调试原输入');
     expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'device', capture_seconds: 5, waveforms_only: true });
+    // job 轮询有 500ms 间隔（假时钟需手动推进），推进后会话状态才被接受
+    await act(async () => { jest.advanceTimersByTime(600); });
     const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
     try {
       await click('启动设备调试');
@@ -312,6 +325,7 @@ describe('波形工作台', () => {
     expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', {
       source: 'graph', component_node: 'gain', project_revision: 'A', waveforms_only: true,
     });
+    await act(async () => { jest.advanceTimersByTime(600); });
 
     expect(button('启动原输入调试')).toBeDefined();
     expect(api.debugCommand).not.toHaveBeenCalled();
@@ -344,6 +358,7 @@ describe('波形工作台', () => {
     expect(el.textContent).not.toContain('录波设置');
     await click('调试原输入');
     expect(api.debugOpen).toHaveBeenCalledWith('Test/Nested', { source: 'graph', waveforms_only: true });
+    await act(async () => { jest.advanceTimersByTime(600); });
     await click('启动原输入调试');
     expect(api.debugCommand).toHaveBeenCalledWith('Test/Nested', expect.objectContaining({ op: 'start' }));
   });

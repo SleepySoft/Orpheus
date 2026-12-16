@@ -12,6 +12,8 @@ export default function useDebugSession(project, canEdit, onClose) {
   const [busy, setBusy] = useState('');
   const [failure, setFailure] = useState('');
   const [stale, setStale] = useState('');
+  // 打开调试是耗时任务（构建组件/宿主），走后台 job 轮询并暴露当前步骤
+  const [openingStep, setOpeningStep] = useState('');
   const session = useRef(null);
   const latest = useRef(null);
   const mutation = useRef('');
@@ -71,6 +73,22 @@ export default function useDebugSession(project, canEdit, onClose) {
     return () => clearInterval(timer);
   }, [canEdit, active, refresh]);
 
+  async function openWithJob(fields) {
+    setOpeningStep('准备中…');
+    try {
+      const { job_id, title } = await api.startProjectJob(project, 'debug-open', fields);
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        const job = await api.getJob(job_id);
+        setOpeningStep(`${title}：${job.steps[job.steps.length - 1] || '准备中…'}`);
+        if (job.state === 'done') return job.result;
+        if (job.state === 'error') throw new Error(job.error || `${title}失败`);
+      }
+    } finally {
+      setOpeningStep('');
+    }
+  }
+
   async function send(op, fields = {}) {
     if (!canEdit || mutation.current || !snapshot) return false;
     const closing = op === 'close';
@@ -101,7 +119,7 @@ export default function useDebugSession(project, canEdit, onClose) {
           state = fresh;
         }
       }
-      const result = opening ? await api.debugOpen(project, fields)
+      const result = opening ? await openWithJob(fields)
         : closing ? await api.debugClose(project, snapshot.session_id)
           : await api.debugCommand(project, commandFields(state, op, fields, commandId.current));
       if (ticket !== version.current) return false;
@@ -130,5 +148,5 @@ export default function useDebugSession(project, canEdit, onClose) {
     }
   }
 
-  return { s: snapshot, active, busy, failure, stale, refresh, send };
+  return { s: snapshot, active, busy, failure, stale, refresh, send, openingStep };
 }

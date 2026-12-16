@@ -48,7 +48,7 @@ from orpheus_core.server.component_resources import resource_files, read_resourc
 from orpheus_core.build_state import build_lock, BuildStateError
 from orpheus_core.component_lifecycle import component_status, validate_component, regenerate_component
 from orpheus_core.server.debug_session import DebugSessionManager, debug_owner
-from orpheus_core.server.edit_lease import install_edit_lease
+from orpheus_core.server.edit_lease import EDIT_HEADER, install_edit_lease
 from orpheus_core.server.bridge_process_session import ProcessBridgeSession
 from orpheus_core.server.session_manager import RuntimeSessionManager
 from orpheus_core.subgraph import flatten_project
@@ -417,7 +417,7 @@ def create_app(project_root: Path, *,
             if info.manifest.get("execution", {}).get("none"):
                 continue
             status = component_status(info, project_builder)
-            if not status["can_generate"] or status["generation"]["current"]:
+            if not status.get("can_generate") or status["generation"]["current"]:
                 continue
             regenerate_component(info)
             installed = registry.get(cid)
@@ -812,14 +812,19 @@ def create_app(project_root: Path, *,
                     ("id", "title", "operation", "state", "steps", "progress", "error", "result")}
 
     @app.post("/api/projects/{name:project_name}/jobs")
-    def start_project_job(name: str, body: dict):
+    def start_project_job(name: str, body: dict, request: Request):
         """启动耗时工程操作的后台任务，立即返回 job_id 供轮询。
 
         operation：build-components（编译工程所用组件）/ components-generate
-        （一键刷新生成区）/ generate（生成独立 C 工程）。后台线程持有构建锁，
-        同一时间只允许一个构建类任务（build_lock 非阻塞，冲突即报错）。"""
-        operation = (body or {}).get("operation")
-        if operation not in {"build-components", "components-generate", "generate"}:
+        （一键刷新生成区）/ generate（生成独立 C 工程）/ run（动态运行）/
+        run-generated（生成并编译运行）/ debug-open（打开调试会话）/
+        rt-start（本地实时宿主）。后台线程持有构建锁，同一时间只允许一个
+        构建类任务（build_lock 非阻塞，冲突即报错）。参数随 body 透传：
+        run 用 pace，debug-open 用调试字段，rt-start 用 target/port/baud。"""
+        body = body or {}
+        operation = body.get("operation")
+        if operation not in {"build-components", "components-generate", "generate",
+                             "run", "run-generated", "debug-open", "rt-start"}:
             raise HTTPException(400, f"未知任务类型：{operation}")
         try:
             rec = manager.get(name)
@@ -827,7 +832,8 @@ def create_app(project_root: Path, *,
             raise HTTPException(exc.status_code, exc.message) from exc
         job_id = uuid.uuid4().hex
         titles = {"build-components": "构建组件", "components-generate": "生成组件代码",
-                  "generate": "生成独立 C 工程"}
+                  "generate": "生成独立 C 工程", "run": "运行", "run-generated": "生成并编译运行",
+                  "debug-open": "打开调试", "rt-start": "启动实时宿主"}
         with _jobs_lock:
             _jobs[job_id] = {"id": job_id, "title": titles[operation], "operation": operation,
                              "state": "running", "steps": [], "progress": None,
@@ -860,7 +866,7 @@ def create_app(project_root: Path, *,
                               "message": (f"已自动生成 {len(regenerated)} 个组件的代码"
                                           + (f"；{len(skipped_legacy)} 个旧格式组件不支持生成："
                                              + "、".join(skipped_legacy) if skipped_legacy else ""))}
-                else:  # generate
+                elif operation == "generate":
                     _job_step(job_id, "编译执行计划…")
                     plan, _ = compile_record(rec, backend="generated")
                     _job_step(job_id, "生成 C 代码…")
@@ -877,6 +883,37 @@ def create_app(project_root: Path, *,
                         "ignored_nodes": plan.ignored_nodes,
                         "warnings": plan.warnings,
                     }
+                else:  # run / run-generated / debug-open / rt-start
+                    debug.check_run(name)
+                    on_progress = lambda msg, progress=None: _job_step(job_id, msg, progress)
+                    if operation == "run":
+                        result = execute_run(name, rec, bool(body.get("pace")), on_progress)
+                    elif operation == "run-generated":
+                        result = execute_run_generated(name, rec, on_progress)
+                    elif operation == "debug-open":
+                        fields = {k: v for k, v in body.items() if k != "operation"}
+                        owner = request.headers.get(EDIT_HEADER) or f"job-{job_id}"
+                        result = debug.open(
+                            name, owner, fields, ensure_target_built,
+                            lambda r, p, _on=on_progress: ensure_components_built(r, p, on_progress=_on))
+                    else:  # rt-start（本地目标；串口/tcp/pipe 不构建组件，走原同步端点）
+                        plan, plan_path = compile_record(rec, backend="dynamic")
+                        require_single_source_host(plan)
+                        suffix = ".exe" if sys.platform == "win32" else ""
+                        rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
+                        _job_step(job_id, "构建实时宿主所需组件…")
+                        ensure_components_built(rec, plan, on_progress=on_progress)
+                        try:
+                            session = start_process_bridge(
+                                name, rec,
+                                [str(rt_exe), str(plan_path), str(root / "build" / "components"),
+                                 str(plan.sample_rate), str(plan.block_size)],
+                                plan, "dynamic-local",
+                            )
+                        except RuntimeError as exc:
+                            raise HTTPException(status_code=409, detail=str(exc)) from exc
+                        result = {"status": "started", "pid": session.proc.pid,
+                                 "log_path": "logs/dynamic-local.log"}
                 _job_post(job_id, state="done", result=result)
             except HTTPException as exc:
                 _job_post(job_id, state="error", error=exc.detail)
@@ -1242,16 +1279,13 @@ def create_app(project_root: Path, *,
             "id_map": plan.id_map,
         }
 
-    @app.post("/api/projects/{name:project_name}/run")
-    def run_project(name: str, pace: bool = False) -> dict[str, Any]:
+    def execute_run(name: str, rec, pace: bool, on_progress=None) -> dict[str, Any]:
         """Base-host run: dispatch by graph IO. Graphs with device components run
         as a realtime session; pure file graphs run the offline host.
-        pace=true：离线图按真实时长播放（会话方式运行，探针流式上报）。"""
-        try:
-            rec = manager.get(name)
-        except ProjectError as exc:
-            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        debug.check_run(name)
+        pace=true：离线图按真实时长播放（会话方式运行，探针流式上报）。
+        on_progress(message, progress=None)：构建/运行阶段回报。"""
+        if on_progress:
+            on_progress("分析工程与编译执行计划…")
         flat = flattened_project(rec)
         active_flat, _ = GraphCompiler(rec.project.registry or registry).prepare_debug_project(flat)
         has_device = any(n.component in DEVICE_COMPONENTS for n in active_flat.graph.nodes.values())
@@ -1266,7 +1300,9 @@ def create_app(project_root: Path, *,
         if has_device:
             suffix = ".exe" if sys.platform == "win32" else ""
             rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
-            built = ensure_components_built(rec, plan)
+            if on_progress:
+                on_progress("构建设备宿主所需组件…")
+            built = ensure_components_built(rec, plan, on_progress=on_progress)
             try:
                 session = start_process_bridge(
                     name, rec,
@@ -1284,7 +1320,9 @@ def create_app(project_root: Path, *,
         if pace:
             # 主动推进 + 墙钟 pacing：处理线程与标准 Bridge Endpoint 并行。
             rt_exe = ensure_runtime_built()
-            built = ensure_components_built(rec, plan)
+            if on_progress:
+                on_progress("构建 paced 运行所需组件…")
+            built = ensure_components_built(rec, plan, on_progress=on_progress)
             (rec.directory / "outputs").mkdir(exist_ok=True)
             session = start_process_bridge(
                 name, rec,
@@ -1300,15 +1338,21 @@ def create_app(project_root: Path, *,
                     "warnings": plan.warnings}
 
         exe = ensure_runtime_built()
-        built = ensure_components_built(rec, plan)
+        if on_progress:
+            on_progress("构建离线运行所需组件…")
+        built = ensure_components_built(rec, plan, on_progress=on_progress)
         project_dir = rec.directory
         (project_dir / "outputs").mkdir(exist_ok=True)
+        if on_progress:
+            on_progress(f"执行图（{plan.duration_frames} 帧）…")
         try:
             result, fault_snapshot, batch_probes = run_bridge_batch(rec,
                 [str(exe), str(plan_path), str(root / "build" / "components"), "--bridge-stdio"],
                 plan, "dynamic-batch")
         except RuntimeError as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
+        if on_progress:
+            on_progress("运行结束，收集产物…")
 
         outputs = sorted(
             p.relative_to(project_dir).as_posix()
@@ -1340,14 +1384,19 @@ def create_app(project_root: Path, *,
             "fault_query_error": fault_snapshot["fault_query_error"],
         }
 
-    @app.post("/api/projects/{name:project_name}/run_generated")
-    def run_generated_project(name: str) -> dict[str, Any]:
-        """Codegen run: generate a standalone C project, build it statically, run it."""
+    @app.post("/api/projects/{name:project_name}/run")
+    def run_project(name: str, pace: bool = False) -> dict[str, Any]:
         try:
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         debug.check_run(name)
+        return execute_run(name, rec, pace)
+
+    def execute_run_generated(name: str, rec, on_progress=None) -> dict[str, Any]:
+        """Codegen run: generate a standalone C project, build it statically, run it."""
+        if on_progress:
+            on_progress("编译执行计划并生成 C 工程…")
         plan, gen_dir = generate_record(rec)
         require_single_source_host(plan)
 
@@ -1360,11 +1409,15 @@ def create_app(project_root: Path, *,
                 if line.startswith("CMAKE_C_COMPILER:") and "=" in line:
                     configure_args.append(f"-DCMAKE_C_COMPILER={line.split('=', 1)[1]}")
 
+        if on_progress:
+            on_progress("配置生成工程（cmake configure）…")
         configure = run_cmake_with_msvc_env(
             configure_args, cwd=rec.directory, build_dir=root / "build",
         )
         if configure.returncode != 0:
             raise HTTPException(status_code=500, detail=f"generated configure failed:\n{configure.stderr}")
+        if on_progress:
+            on_progress("静态编译生成工程（cmake --build）…")
         build = run_cmake_with_msvc_env(
             ["cmake", "--build", str(build_dir)], cwd=rec.directory, build_dir=root / "build",
         )
@@ -1425,6 +1478,8 @@ def create_app(project_root: Path, *,
 
         project_dir = rec.directory
         (project_dir / "outputs").mkdir(exist_ok=True)
+        if on_progress:
+            on_progress(f"执行生成程序（{blocks} 块）…")
         try:
             result, fault_snapshot, batch_probes = run_bridge_batch(rec,
                 [str(exe), str(blocks), "--bridge-stdio", "--bridge-batch"], plan, "generated-batch")
@@ -1462,6 +1517,15 @@ def create_app(project_root: Path, *,
             "generated_path": str(gen_dir.relative_to(rec.directory)),
             "download_url": f"{_project_url(name)}/generated/archive",
         }
+
+    @app.post("/api/projects/{name:project_name}/run_generated")
+    def run_generated_project(name: str) -> dict[str, Any]:
+        try:
+            rec = manager.get(name)
+        except ProjectError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        debug.check_run(name)
+        return execute_run_generated(name, rec)
 
     @app.post("/api/projects/{name:project_name}/generate")
     def generate_project(name: str) -> dict[str, Any]:

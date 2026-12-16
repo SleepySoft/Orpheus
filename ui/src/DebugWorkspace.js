@@ -236,7 +236,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, re
 
 export default function DebugWorkspace({ project, canEdit, onClose, graph, recordingDock }) {
   const [compact, setCompact] = useState(false);
-  const { s, active, busy, failure, stale, refresh, send } = useDebugSession(project, canEdit, onClose);
+  const { s, active, busy, failure, stale, refresh, send, openingStep } = useDebugSession(project, canEdit, onClose);
   const pick = graph?.pick;
   const lastPick = useRef(pick);
   useEffect(() => {
@@ -264,7 +264,7 @@ export default function DebugWorkspace({ project, canEdit, onClose, graph, recor
     <div className="dbg-body" hidden={compact && !(s?.session_id && canEdit)}>
       {graph?.changed && !s?.session_id && <div role="alert">磁盘版本已变化，请退出并重新加载工程。</div>}
       {!canEdit ? <p role="alert">编辑权已失效。</p> : <>
-        {busy && <div role="status">正在等待调试宿主确认</div>}
+        {busy && <div role="status">{openingStep || '正在等待调试宿主确认'}</div>}
         {(failure || stale) && <div role="alert">{failure} {stale}</div>}
         {!s ? !stale && <p role="status">正在确认会话…</p> : s.session_id ?
           <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph, recordingDock }} /> :

@@ -752,7 +752,7 @@ def test_old_host_has_static_config_but_no_invented_capture(rig):
             {"name": "frequency_hz", "label": "驱动频率", "value": 1500, "unit": "Hz"},
         ]
         selector = nodes["select_ch0"]
-        assert selector["inputs"] == ["a", "b", "base"]
+        assert selector["inputs"] == ["a", "b", "base", "enabled_slot"]
         settings = {p["name"]: p["value"] for p in selector["config"]}
         assert settings["channels_a"] == 30 and settings["enabled"] is True
         assert "indices" not in settings and selector["config_truncated"]

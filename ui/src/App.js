@@ -1857,8 +1857,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const [buildingComponents, setBuildingComponents] = useState(false);
   // 后台任务进度（构建/生成等）：{title, text, done, total}
   const [jobProgress, setJobProgress] = useState(null);
-  const runProjectJob = useCallback(async (operation, onTick) => {
-    const { job_id, title } = await api.startProjectJob(current, operation);
+  const runProjectJob = useCallback(async (operation, onTick, extra) => {
+    const { job_id, title } = await api.startProjectJob(current, operation, extra);
     for (;;) {
       await new Promise((resolve) => setTimeout(resolve, 500));
       const job = await api.getJob(job_id);
@@ -1982,7 +1982,15 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     }
     setStatus('运行中…');
     try {
-      const r = await api.runProject(current, paceRun);
+      const { result: r } = await runProjectJob('run', (job) => {
+        const [done, total] = job.progress || [];
+        setJobProgress({
+          title: job.title,
+          text: job.steps[job.steps.length - 1] || '准备中…',
+          done, total,
+        });
+        setStatus(`${job.title}：${job.steps[job.steps.length - 1] || '准备中…'}${total ? `（${done}/${total}）` : ''}`);
+      }, { pace: paceRun });
       const ignoredSuffix = (r.ignored_nodes?.length
         ? `，调试旁路跳过 ${r.ignored_nodes.length} 个节点`
         : '') + (r.warnings?.length ? '，警告：含未实现占位模块' : '');
@@ -2031,15 +2039,23 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     } catch (e) {
       setStatus('运行失败');
       setLog({ title: '运行错误', lines: [api.errorDetail(e)] });
-    }
-  }, [current, ensureSaved, paceRun, rtTarget, serialBaud]);
+    } finally { setJobProgress(null); }
+  }, [current, ensureSaved, paceRun, rtTarget, serialBaud, runProjectJob]);
 
   const doRunGenerated = useCallback(async () => {
     if (!current) return;
     await ensureSaved();
     setStatus('生成代码并构建中…');
     try {
-      const r = await api.runGenerated(current);
+      const { result: r } = await runProjectJob('run-generated', (job) => {
+        const [done, total] = job.progress || [];
+        setJobProgress({
+          title: job.title,
+          text: job.steps[job.steps.length - 1] || '准备中…',
+          done, total,
+        });
+        setStatus(`${job.title}：${job.steps[job.steps.length - 1] || '准备中…'}${total ? `（${done}/${total}）` : ''}`);
+      });
       const ignoredSuffix = (r.ignored_nodes?.length
         ? `，调试旁路跳过 ${r.ignored_nodes.length} 个节点`
         : '') + (r.warnings?.length ? '，警告：含未实现占位模块' : '');
@@ -2073,8 +2089,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     } catch (e) {
       setStatus('编译后运行失败');
       setLog({ title: '编译后运行错误', lines: [api.errorDetail(e)] });
-    }
-  }, [current, ensureSaved]);
+    } finally { setJobProgress(null); }
+  }, [current, ensureSaved, runProjectJob]);
 
   const doGenerate = useCallback(async () => {
     if (!current || jobProgress) return;
