@@ -166,7 +166,9 @@ def test_optional_ports_preserve_default_graphs(compiler, component):
         "out": Node(id="out", component="orpheus.builtin.probe_rms", params={"channels": 2}),
     }, [conn("source:out", "node:in"), conn("node:out", "out:in")])
     plan = compiler.compile(project)
-    assert plan.node_configs["node"]["input_ports"] == ["in"]
+    # 参数槽端口（如 gain_db_slot）是可选口，不计入默认音频连线预期
+    assert plan.node_configs["node"]["input_ports"][0] == "in"
+    assert all(p.endswith("_slot") for p in plan.node_configs["node"]["input_ports"][1:])
     assert plan.node_configs["node"]["output_ports"] == ["out"]
 
 
