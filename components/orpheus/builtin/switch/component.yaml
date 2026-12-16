@@ -15,6 +15,7 @@ algorithm:
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
+  enable_slot: {name: 使能槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   enable:
     name: 使能
     type: float

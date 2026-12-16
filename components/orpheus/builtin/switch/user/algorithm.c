@@ -27,7 +27,13 @@ int orpheus_builtin_switch_algorithm(orpheus_builtin_switch_State* s,
     size_t count = (size_t)ctx->frame_count * s->channels, bytes = count * sizeof(float);
     uintptr_t x = (uintptr_t)io->in.samples, y = (uintptr_t)io->out.samples;
     if (x != y && (x >= y ? x - y < bytes : y - x < bytes)) return ORPHEUS_ERR_INVALID_ARG;
-    float target = s->enable >= 0.5f ? 1.0f : 0.0f;
+    float enable = s->enable;
+    if (io->enable_slot.buffer) {
+        if (!io->enable_slot.samples || io->enable_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        enable = io->enable_slot.samples[0];
+        if (!isfinite(enable)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    float target = enable >= 0.5f ? 1.0f : 0.0f;
     for (size_t i = 0; i < count; ++i) {
         s->algorithm.gain += s->algorithm.smoothing_coeff * (target - s->algorithm.gain);
         io->out.samples[i] = io->in.samples[i] * s->algorithm.gain;

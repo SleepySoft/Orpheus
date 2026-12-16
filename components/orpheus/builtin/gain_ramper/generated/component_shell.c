@@ -14,6 +14,8 @@ static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="gain", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_CONTROL, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=true, .channels_param=NULL},
+    {.id="gain_db_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
+    {.id="freeze_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_I32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -34,7 +36,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.gain_ramper", .version="1.4.0", .abi_version=7,
-    .ports=ports, .port_count=3,
+    .ports=ports, .port_count=5,
     .params=params, .param_count=13,
     .state_size=sizeof(orpheus_builtin_gain_ramper_State), .alignment=_Alignof(orpheus_builtin_gain_ramper_State),
     .scratch_size=0, .latency_samples=0,
@@ -509,6 +511,8 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         return ORPHEUS_ERR_INVALID_ARG;
     io.gain_count=(uint32_t)_orpheus_count_gain;
     _orpheus_output_count+=io.gain_count;
+    _orpheus_input_count+=1;
+    _orpheus_input_count+=1;
     if (ctx->input_count!=_orpheus_input_count || ctx->output_count!=_orpheus_output_count)
         return ORPHEUS_ERR_INVALID_ARG;
     if (ctx->trigger_input!=UINT32_MAX && ctx->trigger_input>=_orpheus_input_count)
@@ -521,6 +525,32 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
         return ORPHEUS_ERR_INVALID_ARG;
     io.in.samples=io.in.buffer ? (const float*)io.in.buffer->data : NULL;
+    _orpheus_input_slot+=1;
+    double _orpheus_payload_gain_db_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_gain_db_slot) || _orpheus_payload_gain_db_slot < 1
+            || _orpheus_payload_gain_db_slot > UINT32_MAX || _orpheus_payload_gain_db_slot != (uint32_t)_orpheus_payload_gain_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gain_db_slot.input_index=_orpheus_input_slot;
+    io.gain_db_slot.buffer=(ctx->inputs && ctx->input_count > (_orpheus_input_slot)) ? ctx->inputs[_orpheus_input_slot] : NULL;
+    if (!valid_buffer(io.gain_db_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.gain_db_slot.samples=io.gain_db_slot.buffer ? (const float*)io.gain_db_slot.buffer->data : NULL;
+    if (io.gain_db_slot.buffer && io.gain_db_slot.buffer->frame_count != (uint32_t)_orpheus_payload_gain_db_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    _orpheus_input_slot+=1;
+    double _orpheus_payload_freeze_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_freeze_slot) || _orpheus_payload_freeze_slot < 1
+            || _orpheus_payload_freeze_slot > UINT32_MAX || _orpheus_payload_freeze_slot != (uint32_t)_orpheus_payload_freeze_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.freeze_slot.input_index=_orpheus_input_slot;
+    io.freeze_slot.buffer=(ctx->inputs && ctx->input_count > (_orpheus_input_slot)) ? ctx->inputs[_orpheus_input_slot] : NULL;
+    if (!valid_buffer(io.freeze_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_I32, sizeof(int32_t), _Alignof(int32_t)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.freeze_slot.samples=io.freeze_slot.buffer ? (const int32_t*)io.freeze_slot.buffer->data : NULL;
+    if (io.freeze_slot.buffer && io.freeze_slot.buffer->frame_count != (uint32_t)_orpheus_payload_freeze_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
     _orpheus_input_slot+=1;
     uint32_t _orpheus_output_slot=0;
     io.out.active=true;

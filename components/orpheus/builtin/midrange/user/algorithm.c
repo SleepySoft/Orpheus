@@ -62,6 +62,14 @@ int orpheus_builtin_midrange_get_parameter(orpheus_builtin_midrange_State* s, co
 
 int orpheus_builtin_midrange_algorithm(orpheus_builtin_midrange_State* s, orpheus_builtin_midrange_IO* io, const OrpheusProcessContext* ctx) {
     if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
+    float target_boost = s->algorithm.target_boost;
+    if (io->gain_db_slot.buffer) {
+        if (!io->gain_db_slot.samples || io->gain_db_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        const float gain_db = io->gain_db_slot.samples[0];
+        /* bypass_only 时仅允许 0 dB，与 set_parameter 的守卫一致。 */
+        if (!isfinite(gain_db) || (s->algorithm.bypass_only && gain_db != 0.0f)) return ORPHEUS_ERR_INVALID_ARG;
+        target_boost = powf(10.0f, gain_db / 20.0f) - 1.0f;
+    }
     if (s->algorithm.bypass_only) {
         if (ctx->frame_count)
             memmove(io->out.samples, io->in.samples, (size_t)ctx->frame_count * s->channels * sizeof(float));
@@ -70,7 +78,7 @@ int orpheus_builtin_midrange_algorithm(orpheus_builtin_midrange_State* s, orpheu
     }
     float b0 = s->algorithm.b0, a1 = s->algorithm.a1, a2 = s->algorithm.a2;
     for (uint32_t n = 0; n < ctx->frame_count; ++n) {
-        s->algorithm.boost += s->algorithm.smoothing_coeff * (s->algorithm.target_boost - s->algorithm.boost);
+        s->algorithm.boost += s->algorithm.smoothing_coeff * (target_boost - s->algorithm.boost);
         for (uint32_t c = 0; c < (uint32_t)s->channels; ++c) {
             float x = io->in.samples[n * s->channels + c];
             float filt = b0 * x + s->algorithm.z1[c];

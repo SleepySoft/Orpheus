@@ -23,12 +23,14 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
     drive_divide: 1
+  limit_slot: {name: 上限槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   limit:
     name: 上限
     type: float
     default: 0.5
     range: [0.01, 1.0]
     update_policy: smoothed
+  soft_slot: {name: 软饱和槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   soft:
     name: 软饱和
     type: float

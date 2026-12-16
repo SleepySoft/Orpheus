@@ -4,6 +4,8 @@
 /* input_index、drive_port_no、active 由壳填写，算法不得改写。
    count 组仅 [0, <接口名>_count) 有效；零上界数组保留一个无效占位。 */
 
+/* 非音频载荷按 block_size，缺省继承 ctx；不改写 Task 量子。 */
+
 typedef struct orpheus_builtin_mixer_InputF32 {
     const OrpheusBuffer* buffer;
     const float* samples;
@@ -46,12 +48,16 @@ typedef struct orpheus_builtin_mixer_OutputI16 {
 enum {
     ORPHEUS_BUILTIN_MIXER_INPUT_IN0 = 0,
     ORPHEUS_BUILTIN_MIXER_INPUT_IN1 = 1,
+    ORPHEUS_BUILTIN_MIXER_INPUT_GAIN0_SLOT = 2,
+    ORPHEUS_BUILTIN_MIXER_INPUT_GAIN1_SLOT = 3,
 };
 #define ORPHEUS_BUILTIN_MIXER_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_mixer_IO {
     orpheus_builtin_mixer_InputF32 in0;
     orpheus_builtin_mixer_InputF32 in1;
     orpheus_builtin_mixer_OutputF32 out;
+    orpheus_builtin_mixer_InputF32 gain0_slot;
+    orpheus_builtin_mixer_InputF32 gain1_slot;
 } orpheus_builtin_mixer_IO;
 
 static inline int orpheus_builtin_mixer_emit_out(const OrpheusProcessContext* ctx,

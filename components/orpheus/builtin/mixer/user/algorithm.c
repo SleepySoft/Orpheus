@@ -43,11 +43,24 @@ int orpheus_builtin_mixer_algorithm(orpheus_builtin_mixer_State* s,
         uintptr_t in = (uintptr_t)inputs[port];
         if (in >= out ? in - out < bytes : out - in < bytes) return ORPHEUS_ERR_INVALID_ARG;
     }
+    float target_gain[2] = {s->algorithm.target_gain_linear[0], s->algorithm.target_gain_linear[1]};
+    if (io->gain0_slot.buffer) {
+        if (!io->gain0_slot.samples || io->gain0_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        const float g0 = io->gain0_slot.samples[0];
+        if (!isfinite(g0)) return ORPHEUS_ERR_INVALID_ARG;
+        target_gain[0] = db_to_linear(g0);
+    }
+    if (io->gain1_slot.buffer) {
+        if (!io->gain1_slot.samples || io->gain1_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        const float g1 = io->gain1_slot.samples[0];
+        if (!isfinite(g1)) return ORPHEUS_ERR_INVALID_ARG;
+        target_gain[1] = db_to_linear(g1);
+    }
     for (size_t i = 0; i < count; ++i) {
         s->algorithm.gain_linear[0] += 1.0f *
-            (s->algorithm.target_gain_linear[0] - s->algorithm.gain_linear[0]);
+            (target_gain[0] - s->algorithm.gain_linear[0]);
         s->algorithm.gain_linear[1] += 1.0f *
-            (s->algorithm.target_gain_linear[1] - s->algorithm.gain_linear[1]);
+            (target_gain[1] - s->algorithm.gain_linear[1]);
         io->out.samples[i] = io->in0.samples[i] * s->algorithm.gain_linear[0]
             + io->in1.samples[i] * s->algorithm.gain_linear[1];
     }

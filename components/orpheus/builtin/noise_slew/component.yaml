@@ -15,7 +15,9 @@ algorithm:
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
+  rise_rate_slot: {name: 上升速率槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   rise_rate: {name: 上升速率, type: float, default: 1.0, range: [0.0001, 100.0], unit: "/s", update_policy: smoothed}
+  fall_rate_slot: {name: 下降速率槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   fall_rate: {name: 下降速率, type: float, default: 1.0, range: [0.0001, 100.0], unit: "/s", update_policy: smoothed}
   channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
 memory: {state_size: 0, scratch_size: 0, alignment: 8}

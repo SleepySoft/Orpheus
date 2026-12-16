@@ -69,6 +69,20 @@ int orpheus_builtin_sine_mod_algorithm(orpheus_builtin_sine_mod_State* s,
     size_t count = (size_t)ctx->frame_count * s->channels, bytes = count * sizeof(float);
     uintptr_t x = (uintptr_t)io->in.samples, y = (uintptr_t)io->out.samples;
     if (x != y && (x >= y ? x - y < bytes : y - x < bytes)) return ORPHEUS_ERR_INVALID_ARG;
+    /* 图槽：已连接时用槽值替代 freq_hz / depth（仅模式 0 使用深度与相位步进）。 */
+    float depth = s->depth;
+    float phase_inc = s->algorithm.phase_inc;
+    if (io->depth_slot.buffer) {
+        if (!io->depth_slot.samples || io->depth_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        depth = io->depth_slot.samples[0];
+        if (!isfinite(depth)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->freq_hz_slot.buffer) {
+        if (!io->freq_hz_slot.samples || io->freq_hz_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        const float freq_hz = io->freq_hz_slot.samples[0];
+        if (!isfinite(freq_hz) || freq_hz < 0.0f) return ORPHEUS_ERR_INVALID_ARG;
+        phase_inc = phase_increment(freq_hz, s->algorithm.sample_rate);
+    }
     if (s->modulation_mode == 1) {
         for (uint32_t n = 0; n < ctx->frame_count; ++n) {
             float carrier = s->algorithm.carrier_table[s->algorithm.table_index];
@@ -79,12 +93,12 @@ int orpheus_builtin_sine_mod_algorithm(orpheus_builtin_sine_mod_State* s,
             if (++s->algorithm.table_index == (unsigned)s->table_length) s->algorithm.table_index = 0;
         }
     } else {
-        float depth = s->depth < 0.0f ? 0.0f : s->depth > 1.0f ? 1.0f : s->depth;
+        depth = depth < 0.0f ? 0.0f : depth > 1.0f ? 1.0f : depth;
         for (size_t i = 0; i < count; ++i) {
             float mod = 1.0f + depth * sinf(s->algorithm.phase);
             if (mod < 0.0f) mod = 0.0f;
             io->out.samples[i] = io->in.samples[i] * mod;
-            s->algorithm.phase += s->algorithm.phase_inc;
+            s->algorithm.phase += phase_inc;
             if (s->algorithm.phase >= TWO_PI) s->algorithm.phase -= TWO_PI;
         }
     }

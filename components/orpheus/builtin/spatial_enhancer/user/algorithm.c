@@ -64,13 +64,30 @@ int orpheus_builtin_spatial_enhancer_algorithm(orpheus_builtin_spatial_enhancer_
     uintptr_t x = (uintptr_t)io->in.samples, y = (uintptr_t)io->out.samples;
     if (x >= y ? x - y < bytes : y - x < bytes) return ORPHEUS_ERR_INVALID_ARG;
     orpheus_builtin_spatial_enhancer_AlgorithmState* a = &s->algorithm;
+    /* 图槽：已连接时用槽值替代 width / air / mono_mix。air 不可用时仅允许 0，与 set_parameter 守卫一致。 */
+    float width = s->width, air = s->air, mono_mix = s->mono_mix;
+    if (io->width_slot.buffer) {
+        if (!io->width_slot.samples || io->width_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        width = io->width_slot.samples[0];
+        if (!isfinite(width)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->air_slot.buffer) {
+        if (!io->air_slot.samples || io->air_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        air = io->air_slot.samples[0];
+        if (!isfinite(air) || (a->air_unavailable && air != 0.0f)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->mono_mix_slot.buffer) {
+        if (!io->mono_mix_slot.samples || io->mono_mix_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        mono_mix = io->mono_mix_slot.samples[0];
+        if (!isfinite(mono_mix)) return ORPHEUS_ERR_INVALID_ARG;
+    }
     for (uint32_t n = 0; n < ctx->frame_count; ++n) {
         float left = io->in.samples[n * 2], right = io->in.samples[n * 2 + 1];
         float mid = (left + right) * 0.5f;
         float side = (left - right) * 0.5f;
-        a->width_smoothed += a->mono_coeff * (s->width - a->width_smoothed);
-        a->air_smoothed += a->mono_coeff * (s->air - a->air_smoothed);
-        a->mono_mix_smoothed += a->mono_coeff * (s->mono_mix - a->mono_mix_smoothed);
+        a->width_smoothed += a->mono_coeff * (width - a->width_smoothed);
+        a->air_smoothed += a->mono_coeff * (air - a->air_smoothed);
+        a->mono_mix_smoothed += a->mono_coeff * (mono_mix - a->mono_mix_smoothed);
         float side_hp = side;
         if (!a->air_unavailable) {
             float hp = a->hp_gain * (side - a->hp_prev_side) + a->hp_fb * a->hp_prev_out;

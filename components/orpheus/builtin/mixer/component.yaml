@@ -16,6 +16,7 @@ interfaces:
   in0: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   in1: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
+  gain0_slot: {name: 增益 0槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   gain0:
     name: 增益 0
     type: float
@@ -23,6 +24,7 @@ interfaces:
     range: [-96.0, 24.0]
     unit: dB
     update_policy: smoothed
+  gain1_slot: {name: 增益 1槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   gain1:
     name: 增益 1
     type: float

@@ -15,6 +15,7 @@ algorithm:
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
+  width_slot: {name: 展宽度槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   width:
     name: 展宽度
     type: float
@@ -22,6 +23,7 @@ interfaces:
     range: [0.0, 4.0]
     update_policy: smoothed
     widget: slider
+  air_slot: {name: 清亮感槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   air:
     name: 清亮感
     type: float
@@ -29,6 +31,7 @@ interfaces:
     range: [0.0, 1.0]
     update_policy: smoothed
     widget: slider
+  mono_mix_slot: {name: 单声兼容槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   mono_mix:
     name: 单声兼容
     type: float

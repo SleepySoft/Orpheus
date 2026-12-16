@@ -36,9 +36,16 @@ int orpheus_builtin_treble_get_parameter(orpheus_builtin_treble_State* s, const 
 
 int orpheus_builtin_treble_algorithm(orpheus_builtin_treble_State* s, orpheus_builtin_treble_IO* io, const OrpheusProcessContext* ctx) {
     if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
+    float target_boost = s->algorithm.target_boost;
+    if (io->gain_db_slot.buffer) {
+        if (!io->gain_db_slot.samples || io->gain_db_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        const float gain_db = io->gain_db_slot.samples[0];
+        if (!isfinite(gain_db)) return ORPHEUS_ERR_INVALID_ARG;
+        target_boost = powf(10.0f, gain_db / 20.0f) - 1.0f;
+    }
     float b0 = 1.0f - s->algorithm.a1;
     for (uint32_t n = 0; n < ctx->frame_count; ++n) {
-        s->algorithm.boost += s->algorithm.smoothing_coeff * (s->algorithm.target_boost - s->algorithm.boost);
+        s->algorithm.boost += s->algorithm.smoothing_coeff * (target_boost - s->algorithm.boost);
         for (uint32_t c = 0; c < (uint32_t)s->channels; ++c) {
             float x = io->in.samples[n * s->channels + c];
             float lpf = b0 * x + s->algorithm.a1 * s->algorithm.z[c];

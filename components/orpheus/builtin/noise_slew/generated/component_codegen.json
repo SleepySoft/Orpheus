@@ -1,8 +1,8 @@
 {
-  "configuration_sha256": "00478409437818cc6943e64e0ca7fa67264f9bc7d31d2b49bf8904e3f5e2dbf5",
+  "configuration_sha256": "ad860d6f469cddadf7fccd5766877e2dbaec7610a8b75d62512ee2633a5d4399",
   "files": {
-    "component_api.h": "7d903fc67c94d952cce1aa72f394414128e802462503a091f62406417bb8f754",
-    "component_shell.c": "0168fa5e6f2fb43f16b47900410f81c4d0cb05e53072526889c49b3c85656f7c",
+    "component_api.h": "29c7434e46bf8b5d746a118297ce0a64856898674a45ceba868f8e0dfa510ee5",
+    "component_shell.c": "d9d2831f546791aa6d0896d35e74b8d448405003a1bd6f0374f32e531fc92f75",
     "component_sources.cmake": "396ececfdef8638d495b23e7a4ddd1a2bf6c1bc245fc6e9ddce4dc511e1a6871",
     "component_state.h": "fddb12d3064743944b2c956a92bc4fadf5d1da08f1f20992862a6fe4f7914c97"
   },

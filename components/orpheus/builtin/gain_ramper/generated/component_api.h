@@ -52,6 +52,8 @@ typedef struct orpheus_builtin_gain_ramper_IO {
     orpheus_builtin_gain_ramper_OutputF32 out;
     orpheus_builtin_gain_ramper_OutputF32 gain[1];
     uint32_t gain_count;
+    orpheus_builtin_gain_ramper_InputF32 gain_db_slot;
+    orpheus_builtin_gain_ramper_InputI32 freeze_slot;
 } orpheus_builtin_gain_ramper_IO;
 
 static inline int orpheus_builtin_gain_ramper_emit_out(const OrpheusProcessContext* ctx,

@@ -63,12 +63,9 @@ int orpheus_builtin_gain_ramper_prepare(orpheus_builtin_gain_ramper_State* s,con
     return ORPHEUS_OK;
 }
 
-int orpheus_builtin_gain_ramper_set_parameter(orpheus_builtin_gain_ramper_State* s,
-    const char* key,const OrpheusValue* value) {
-    if(!strcmp(key,"freeze")) return s->execution_mode ? ORPHEUS_OK : ORPHEUS_ERR_UNSUPPORTED;
-    if(strcmp(key,"gain_db")) return ORPHEUS_ERR_NOT_FOUND;
-    if(s->execution_mode) return ORPHEUS_ERR_UNSUPPORTED;
-    float target=fmaxf(powf(10.0f,value->value.f32/20.0f),GR_SILENT_GAIN);
+/* 隐式 ramp 模式下应用新的 dB 目标：更新每个 ramper 的目标与斜坡系数。 */
+static int apply_gain_db(orpheus_builtin_gain_ramper_State* s,float gain_db) {
+    float target=fmaxf(powf(10.0f,gain_db/20.0f),GR_SILENT_GAIN);
     for(int32_t i=0;i<s->num_rampers;i++) {
         RamperSlot* r=&s->algorithm.rampers[i];
         r->targetGain=target;
@@ -85,6 +82,14 @@ int orpheus_builtin_gain_ramper_set_parameter(orpheus_builtin_gain_ramper_State*
         }
     }
     return ORPHEUS_OK;
+}
+
+int orpheus_builtin_gain_ramper_set_parameter(orpheus_builtin_gain_ramper_State* s,
+    const char* key,const OrpheusValue* value) {
+    if(!strcmp(key,"freeze")) return s->execution_mode ? ORPHEUS_OK : ORPHEUS_ERR_UNSUPPORTED;
+    if(strcmp(key,"gain_db")) return ORPHEUS_ERR_NOT_FOUND;
+    if(s->execution_mode) return ORPHEUS_ERR_UNSUPPORTED;
+    return apply_gain_db(s,value->value.f32);
 }
 
 static bool overlap(const void* a,size_t na,const void* b,size_t nb) {
@@ -115,11 +120,29 @@ int orpheus_builtin_gain_ramper_algorithm(orpheus_builtin_gain_ramper_State* s,
         if(s->algorithm.chanMap[c]<(s->execution_mode==2 ? -2 : -1) ||
             s->algorithm.chanMap[c]>=s->num_rampers) return ORPHEUS_ERR_INVALID_ARG;
     if(s->execution_mode && !ctx->frame_count) return ORPHEUS_OK;
+    /* 图槽：gain_db 槽仅隐式 ramp 模式（execution_mode==0）支持，与 setter 语义一致；
+       freeze 槽为 i32 布尔，仅显式模式使用。 */
+    bool freeze = s->freeze;
+    if (io->freeze_slot.buffer) {
+        if (s->execution_mode==0 || !io->freeze_slot.samples || io->freeze_slot.buffer->frame_count != 1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        const int32_t v = io->freeze_slot.samples[0];
+        if (v != 0 && v != 1) return ORPHEUS_ERR_INVALID_ARG;
+        freeze = v != 0;
+    }
+    if (io->gain_db_slot.buffer) {
+        if (s->execution_mode!=0 || !io->gain_db_slot.samples || io->gain_db_slot.buffer->frame_count != 1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        const float gain_db = io->gain_db_slot.samples[0];
+        if (!isfinite(gain_db) || gain_db < -96.0f || gain_db > 24.0f) return ORPHEUS_ERR_INVALID_ARG;
+        int rc = apply_gain_db(s, gain_db);
+        if (rc) return rc;
+    }
     if(s->execution_mode) {
         float gains[GR_MAX_RAMPERS],starts[GR_MAX_RAMPERS],coefficients[GR_MAX_RAMPERS];
         for(int32_t r=0;r<s->num_rampers;r++) {
             gains[r]=s->algorithm.current_gains[r];coefficients[r]=1;
-            if(!s->freeze) {
+            if(!freeze) {
                 if(!s->algorithm.remaining_blocks[r]) gains[r]=s->algorithm.target_gains[r];
                 else {
                     coefficients[r]=s->algorithm.coefficients[r];

@@ -23,8 +23,10 @@ def test_common_component_uses_interfaces_and_generated_shell(name):
     definition = normalize_component_definition(raw)
     assert definition["sources"] == ["generated/component_shell.c", "user/algorithm.c"]
     assert definition["state_type"] == f"orpheus_builtin_{name}_State"
-    assert [port["id"] for port in definition["ports"]] == ["in", "out"]
-    inlet, outlet = definition["ports"]
+    port_ids = [port["id"] for port in definition["ports"]]
+    assert port_ids[:2] == ["in", "out"]
+    assert all(pid.endswith("_slot") for pid in port_ids[2:])
+    inlet, outlet = definition["ports"][:2]
     assert inlet["process"] and inlet["channels"] == "param:channels"
     assert outlet["drive_port_no"] == 1 and outlet["drive_divide"] == 1
     assert outlet["channels"] == "param:channels"

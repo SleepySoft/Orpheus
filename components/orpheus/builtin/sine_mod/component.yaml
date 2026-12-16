@@ -15,6 +15,7 @@ algorithm:
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
+  freq_hz_slot: {name: 调制频率槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   freq_hz:
     name: 调制频率
     type: float
@@ -22,6 +23,7 @@ interfaces:
     range: [0.01, 20000.0]
     unit: Hz
     update_policy: smoothed
+  depth_slot: {name: 调制深度槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   depth:
     name: 调制深度
     type: float

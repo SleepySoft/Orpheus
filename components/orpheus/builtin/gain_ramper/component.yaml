@@ -16,6 +16,7 @@ interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
   gain: {direction: output, type: control, sample_format: f32, channels: 1, block_size: 1, count: "param:gain_output", optional: true, drive_port_no: 2}
+  gain_db_slot: {name: 增益槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   gain_db: {name: 目标增益, type: float, default: 0.0, range: [-96.0, 24.0], unit: dB, update_policy: smoothed, readback: true}
   ramp_ms: {name: 斜坡时间, type: float, default: 30.0, range: [0.0, 5000.0], unit: ms, update_policy: restart_required}
   channels: {name: 通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
@@ -58,6 +59,7 @@ interfaces:
     shape: [param:num_rampers]
     update_policy: restart_required
     bulk: {sample_format: i32, capacity: 32, storage: algorithm.remaining_blocks, double_bank: true}
+  freeze_slot: {name: 冻结槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   freeze: {name: 冻结显式包络, type: bool, default: false, persistent: true, readback: true, update_policy: block_boundary}
   gain_output: {name: 输出块末通道增益, type: int, default: 0, range: [0, 1], update_policy: restart_required, affects_signature: true}
   gain_channel: {name: 观测通道（从0起）, type: int, default: 0, range: [0, 63], update_policy: restart_required}

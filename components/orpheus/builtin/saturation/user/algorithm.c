@@ -27,8 +27,19 @@ int orpheus_builtin_saturation_set_parameter(orpheus_builtin_saturation_State* s
 int orpheus_builtin_saturation_algorithm(orpheus_builtin_saturation_State* s,
         orpheus_builtin_saturation_IO* io, const OrpheusProcessContext* ctx) {
     if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
-    float limit = s->limit > 0.0f ? s->limit : 0.001f;
-    float soft = s->soft < 0.0f ? 0.0f : (s->soft > 1.0f ? 1.0f : s->soft);
+    float limit_param = s->limit, soft_param = s->soft;
+    if (io->limit_slot.buffer) {
+        if (!io->limit_slot.samples || io->limit_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        limit_param = io->limit_slot.samples[0];
+        if (!isfinite(limit_param)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if (io->soft_slot.buffer) {
+        if (!io->soft_slot.samples || io->soft_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        soft_param = io->soft_slot.samples[0];
+        if (!isfinite(soft_param)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    float limit = limit_param > 0.0f ? limit_param : 0.001f;
+    float soft = soft_param < 0.0f ? 0.0f : (soft_param > 1.0f ? 1.0f : soft_param);
     for (uint32_t i = 0; i < ctx->frame_count * (uint32_t)s->channels; ++i) {
         float x = io->in.samples[i];
         float hard = x > limit ? limit : (x < -limit ? -limit : x);
