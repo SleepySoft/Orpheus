@@ -1855,21 +1855,42 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }, [doc, views, subsMeta, persistDocument]);
 
   const [buildingComponents, setBuildingComponents] = useState(false);
+  // 后台任务进度（构建/生成等）：{title, text, done, total}
+  const [jobProgress, setJobProgress] = useState(null);
+  const runProjectJob = useCallback(async (operation, onTick) => {
+    const { job_id, title } = await api.startProjectJob(current, operation);
+    for (;;) {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      const job = await api.getJob(job_id);
+      if (onTick) onTick(job);
+      if (job.state === 'done') return { title, result: job.result };
+      if (job.state === 'error') throw new Error(`${title}失败：${job.error}`);
+    }
+  }, [current]);
   const doBuildComponents = useCallback(async () => {
-    if (!current || buildingComponents || !canEditRef.current) return;
+    if (!current || buildingComponents || jobProgress || !canEditRef.current) return;
     setBuildingComponents(true);
+    setLogCollapsed(false);
+    setBottomTab('console');
     try {
       await ensureSaved();
       if (dirtyRef.current) throw new Error('工程尚未保存，请处理保存失败或外部变更后重试');
-      setStatus('正在检查内容哈希并构建所用组件…');
-      const result = await api.buildProjectComponents(current);
+      const { result } = await runProjectJob('build-components', (job) => {
+        const [done, total] = job.progress || [];
+        setJobProgress({
+          title: job.title,
+          text: job.steps[job.steps.length - 1] || '准备中…',
+          done, total,
+        });
+        setStatus(`${job.title}：${job.steps[job.steps.length - 1] || '准备中…'}${total ? `（${done}/${total}）` : ''}`);
+      });
       setStatus(result.message);
-      setLog({ title: '组件构建结果', lines: [result.message, ...result.built] });
+      setLog({ title: '组件构建结果', lines: [result.message, ...(result.built || []), ...(result.warnings || [])] });
     } catch (error) {
       setStatus(`组件构建失败：${api.errorDetail(error)}`);
       setLog({ title: '组件构建错误', lines: [api.errorDetail(error)] });
-    } finally { setBuildingComponents(false); }
-  }, [current, buildingComponents, ensureSaved]);
+    } finally { setBuildingComponents(false); setJobProgress(null); }
+  }, [current, buildingComponents, jobProgress, runProjectJob, ensureSaved]);
 
   const doCompile = useCallback(async () => {
     if (!current) return;
@@ -2056,16 +2077,21 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }, [current, ensureSaved]);
 
   const doGenerate = useCallback(async () => {
-    if (!current) return;
+    if (!current || jobProgress) return;
     await ensureSaved();
-    setStatus('生成独立 C 工程中…');
+    setLogCollapsed(false);
+    setBottomTab('console');
     try {
-      const r = await api.generateProject(current);
+      const { result: r } = await runProjectJob('generate', (job) => {
+        setJobProgress({ title: job.title, text: job.steps[job.steps.length - 1] || '准备中…' });
+        setStatus(`${job.title}：${job.steps[job.steps.length - 1] || '准备中…'}`);
+      });
       setStatus(`已生成独立 C 工程：${r.generated_dir}${r.ignored_nodes?.length ? `（调试旁路跳过 ${r.ignored_nodes.length} 个节点）` : ''}${r.warnings?.length ? '，警告：含未实现占位模块' : ''}`);
       setGeneratedInfo({
         path: r.generated_path,
         url: api.downloadGeneratedUrl(current),
       });
+      setBottomTab('outputs');
       setLog({
         title: '生成结果',
         lines: [
@@ -2079,8 +2105,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     } catch (e) {
       setStatus(`生成失败: ${api.errorDetail(e)}`);
       setLog({ title: '生成错误', lines: [api.errorDetail(e)] });
-    }
-  }, [current, ensureSaved]);
+    } finally { setJobProgress(null); }
+  }, [current, jobProgress, runProjectJob, ensureSaved]);
 
   const doRtStop = useCallback(async () => {
     if (!current) return;
@@ -2812,7 +2838,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
         initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
         onClose={() => setNodeReading(null)} />}
-      {!debug && (logs.length > 0 || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || buildingComponents || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
+      {!debug && (logs.length > 0 || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || jobProgress || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div
             className="bottombar-header"
@@ -2832,10 +2858,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               >
                 产物{(outputs.length > 0 || generatedInfo) ? ` (${outputs.length + (generatedInfo ? 1 : 0)})` : ''}
               </button>
-              {(buildingComponents || rt.running) && (
+              {(jobProgress || rt.running) && (
                 <span className="bottombar-activity">
                   <span className="bottombar-spinner" />
-                  {buildingComponents ? '构建组件中…' : '运行中…'}
+                  {jobProgress
+                    ? `${jobProgress.title}：${jobProgress.text}${jobProgress.total ? `（${jobProgress.done}/${jobProgress.total}）` : ''}`
+                    : '运行中…'}
                 </span>
               )}
             </div>

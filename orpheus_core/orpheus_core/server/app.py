@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import threading
 import subprocess
 import sys
 import tempfile
@@ -426,8 +427,11 @@ def create_app(project_root: Path, *,
             regenerated.append(cid)
         return regenerated
 
-    def ensure_components_built(rec: ProjectRecord, plan: ExecutionPlan) -> list[str]:
-        """按内容哈希检查所有实际选中源码，已有 DLL 不等于最新。"""
+    def ensure_components_built(rec: ProjectRecord, plan: ExecutionPlan,
+                                on_progress=None) -> list[str]:
+        """按内容哈希检查所有实际选中源码，已有 DLL 不等于最新。
+
+        on_progress(message, progress=None)：耗时阶段回报；progress 为 (done, total)。"""
         built = []
         project_builder = ComponentBuilder(root, root / "build", rec.project.registry or registry)
         try:
@@ -459,9 +463,16 @@ def create_app(project_root: Path, *,
                          if not component_status(project_builder.registry.get(cid), project_builder)["build"]["current"]]
                 if dirty:
                     require_build_idle()
-                for cid in dirty:
+                if on_progress:
+                    on_progress(f"检查完成：{len(dirty)}/{len(component_ids)} 个组件需要编译",
+                                (0, len(dirty)))
+                for index, cid in enumerate(dirty, start=1):
+                    if on_progress:
+                        on_progress(f"编译组件 {cid}", (index - 1, len(dirty)))
                     project_builder.build_component(cid)
                     built.append(cid)
+                    if on_progress:
+                        on_progress(f"编译完成 {cid}", (index, len(dirty)))
                 if not declarations_unchanged() or any(
                     not component_status(project_builder.registry.get(cid), project_builder)["build"]["current"]
                     for cid in component_ids
@@ -760,6 +771,122 @@ def create_app(project_root: Path, *,
                 "message": (f"已自动生成 {len(regenerated)} 个组件的代码"
                             + (f"；{len(skipped_legacy)} 个旧格式组件不支持生成："
                                + "、".join(skipped_legacy) if skipped_legacy else ""))}
+
+    # ------------------------------------------------- 任务进度（后台执行 + 轮询）
+    _jobs: dict[str, dict] = {}
+    _jobs_lock = threading.Lock()
+
+    def _job_post(job_id: str, **fields) -> None:
+        with _jobs_lock:
+            job = _jobs.get(job_id)
+            if job is not None:
+                job.update(fields)
+
+    def _job_step(job_id: str, message: str, progress=None) -> None:
+        with _jobs_lock:
+            job = _jobs.get(job_id)
+            if job is None:
+                return
+            steps = job.setdefault("steps", [])
+            steps.append(message)
+            if len(steps) > 200:
+                del steps[:-200]
+            if progress is not None:
+                job["progress"] = progress
+
+    def _job_gc() -> None:
+        with _jobs_lock:
+            stale = [jid for jid, job in _jobs.items()
+                     if time.time() - job.get("created", 0) > 1800]
+            for jid in stale:
+                del _jobs[jid]
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str):
+        """轮询后台任务进度：state ∈ running/done/error，progress 为 (done, total)。"""
+        with _jobs_lock:
+            job = _jobs.get(job_id)
+            if job is None:
+                raise HTTPException(404, "任务不存在或已过期")
+            return {k: job.get(k) for k in
+                    ("id", "title", "operation", "state", "steps", "progress", "error", "result")}
+
+    @app.post("/api/projects/{name:project_name}/jobs")
+    def start_project_job(name: str, body: dict):
+        """启动耗时工程操作的后台任务，立即返回 job_id 供轮询。
+
+        operation：build-components（编译工程所用组件）/ components-generate
+        （一键刷新生成区）/ generate（生成独立 C 工程）。后台线程持有构建锁，
+        同一时间只允许一个构建类任务（build_lock 非阻塞，冲突即报错）。"""
+        operation = (body or {}).get("operation")
+        if operation not in {"build-components", "components-generate", "generate"}:
+            raise HTTPException(400, f"未知任务类型：{operation}")
+        try:
+            rec = manager.get(name)
+        except ProjectError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        job_id = uuid.uuid4().hex
+        titles = {"build-components": "构建组件", "components-generate": "生成组件代码",
+                  "generate": "生成独立 C 工程"}
+        with _jobs_lock:
+            _jobs[job_id] = {"id": job_id, "title": titles[operation], "operation": operation,
+                             "state": "running", "steps": [], "progress": None,
+                             "error": None, "result": None, "created": time.time()}
+
+        def worker():
+            try:
+                if operation == "build-components":
+                    _job_step(job_id, "编译执行计划…")
+                    plan, _ = compile_record(rec, backend="dynamic")
+                    _job_step(job_id, "执行计划完成，检查组件…")
+                    built = ensure_components_built(
+                        rec, plan,
+                        on_progress=lambda msg, progress=None: _job_step(job_id, msg, progress))
+                    result = {"built": built, "count": len(built),
+                              "message": f"构建完成：更新 {len(built)} 个组件；其余内容哈希未变",
+                              "warnings": plan.warnings}
+                elif operation == "components-generate":
+                    plan, _ = compile_record(rec, backend="dynamic")
+                    project_builder = ComponentBuilder(root, root / "build", rec.project.registry or registry)
+                    component_ids = sorted(cid for cid, implementation in plan.implementations.items()
+                                           if implementation["kind"] == "source")
+                    skipped_legacy = [cid for cid in component_ids
+                                      if (info := project_builder.registry.get(cid)) is not None
+                                      and info.package_type == "source" and "interfaces" not in info.manifest]
+                    with build_lock(root / "build"):
+                        regenerated = ensure_components_generated(rec, plan, project_builder)
+                    result = {"regenerated": regenerated, "count": len(regenerated),
+                              "skipped_legacy": skipped_legacy,
+                              "message": (f"已自动生成 {len(regenerated)} 个组件的代码"
+                                          + (f"；{len(skipped_legacy)} 个旧格式组件不支持生成："
+                                             + "、".join(skipped_legacy) if skipped_legacy else ""))}
+                else:  # generate
+                    _job_step(job_id, "编译执行计划…")
+                    plan, _ = compile_record(rec, backend="generated")
+                    _job_step(job_id, "生成 C 代码…")
+                    gen_dir = rec.directory / "generated"
+                    CodeGenerator(rec.project.registry or registry, root).generate(plan, gen_dir)
+                    tick = int((plan.schedule or {}).get("tick", 0)) or plan.block_size
+                    result = {
+                        "status": "ok",
+                        "generated_dir": str(gen_dir),
+                        "generated_path": str(gen_dir.relative_to(rec.directory)),
+                        "download_url": f"{_project_url(name)}/generated/archive",
+                        "blocks_default": plan.duration_frames > 0
+                        and (plan.duration_frames + tick - 1) // tick or 1000,
+                        "ignored_nodes": plan.ignored_nodes,
+                        "warnings": plan.warnings,
+                    }
+                _job_post(job_id, state="done", result=result)
+            except HTTPException as exc:
+                _job_post(job_id, state="error", error=exc.detail)
+            except Exception as exc:  # noqa: BLE001 — 后台线程统一转为任务失败
+                _job_post(job_id, state="error", error=str(exc))
+            finally:
+                _job_gc()
+
+        threading.Thread(target=worker, daemon=True, name=f"orpheus-job-{operation}").start()
+        return {"job_id": job_id, "title": titles[operation]}
 
     @app.get("/api/components/{component_id}/readme")
     def get_component_readme(component_id: str) -> FileResponse:

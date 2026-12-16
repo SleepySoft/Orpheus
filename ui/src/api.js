@@ -82,6 +82,9 @@ export const getComponentLifecycle = (id, project = null) => unwrap(api.get(comp
 export const runComponentAction = (id, project, operation, hash) =>
   unwrap(api.post(`${componentLifecyclePath(id, project)}/${operation}`, { expected_hash: hash }));
 export const buildProjectComponents = (name) => unwrap(api.post(`${projectPath(name)}/build-components`));
+export const startProjectJob = (name, operation) =>
+  unwrap(api.post(`${projectPath(name)}/jobs`, { operation }));
+export const getJob = (jobId) => unwrap(api.get(`/jobs/${jobId}`));
 export const deleteComponent = (id) => unwrap(api.delete(`/components/${id}`));
 export const promoteComponent = (id) => unwrap(api.post(`/components/${id}/promote`));
 export const listProjects = (config) => unwrap(api.get('/projects', config));
