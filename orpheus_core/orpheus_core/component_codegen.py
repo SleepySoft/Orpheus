@@ -36,6 +36,12 @@ def _hash(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _hash_text(data: bytes) -> str:
+    """文本内容哈希：行尾规范化后计算，避免 autocrlf 检出 CRLF 造成
+    的所有权清单/配置哈希漂移（生成器输出恒为 LF）。"""
+    return _hash(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n"))
+
+
 def _read_configuration(path: Path) -> bytes:
     try:
         return path.read_bytes()
@@ -1075,7 +1081,7 @@ def _owned_manifest(directory: Path):
             _error("生成区存在不属于本工具的文件，拒绝替换", "ownership_error")
         for name, digest in manifest["files"].items():
             path = directory / name
-            if path.is_symlink() or not path.is_file() or _hash(path.read_bytes()) != digest:
+            if path.is_symlink() or not path.is_file() or _hash_text(path.read_bytes()) != digest:
                 _error(f"生成区文件被修改或不是普通文件：{name}", "ownership_error")
         return manifest
     except (OSError, ValueError, KeyError, TypeError) as exc:
@@ -1091,10 +1097,10 @@ def assert_component_generated_current(path: Path) -> None:
     manifest = _owned_manifest(path.parent / "generated")
     if _read_configuration(path) != original:
         _error("配置在检查期间发生变化，请重试", "configuration_changed")
-    if manifest is None or manifest.get("configuration_sha256") != _hash(original):
+    if manifest is None or manifest.get("configuration_sha256") != _hash_text(original):
         _error("组件配置已变化或尚未生成，请在组件资源浏览器点击「生成组件代码」（或执行 generate_component）", "stale_generated")
     generated, _ = _render(definition)
-    if manifest["files"] != {name: _hash(content.encode("utf-8")) for name, content in generated.items()}:
+    if manifest["files"] != {name: _hash_text(content.encode("utf-8")) for name, content in generated.items()}:
         _error("生成器输出已变化，请在组件资源浏览器点击「生成组件代码」", "stale_generated")
 
 
@@ -1131,8 +1137,8 @@ def generate_component(path: Path) -> list[Path]:
         target = root / relative
         if target.is_symlink() or target.parent.is_symlink() or (target.exists() and not target.is_file()):
             _error(f"用户文件路径不是普通文件：{relative}", "ownership_error")
-    manifest = {"tool": TOOL_ID, "configuration_sha256": _hash(original),
-                "files": {name: _hash(content.encode("utf-8")) for name, content in generated.items()}}
+    manifest = {"tool": TOOL_ID, "configuration_sha256": _hash_text(original),
+                "files": {name: _hash_text(content.encode("utf-8")) for name, content in generated.items()}}
     generated[MANIFEST] = json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n"
     lock = root / ".component_codegen.lock"
     try:
