@@ -55,6 +55,7 @@ interfaces:
     readback: true
     update_policy: block_boundary
     description: 初始全零；int32数组，逐项0到池容量。允许池地址重叠，不自动整理旧历史
+  enabled_slot: {name: 启用延迟（停用冻结历史并走干声）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   enabled:
     name: 启用延迟（停用冻结历史并走干声）
     type: bool

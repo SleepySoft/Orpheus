@@ -4,6 +4,8 @@
 /* input_index、drive_port_no、active 由壳填写，算法不得改写。
    count 组仅 [0, <接口名>_count) 有效；零上界数组保留一个无效占位。 */
 
+/* 非音频载荷按 block_size，缺省继承 ctx；不改写 Task 量子。 */
+
 typedef struct orpheus_builtin_pool_delay_InputF32 {
     const OrpheusBuffer* buffer;
     const float* samples;
@@ -45,11 +47,13 @@ typedef struct orpheus_builtin_pool_delay_OutputI16 {
 
 enum {
     ORPHEUS_BUILTIN_POOL_DELAY_INPUT_IN = 0,
+    ORPHEUS_BUILTIN_POOL_DELAY_INPUT_ENABLED_SLOT = 1,
 };
 #define ORPHEUS_BUILTIN_POOL_DELAY_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_pool_delay_IO {
     orpheus_builtin_pool_delay_InputF32 in;
     orpheus_builtin_pool_delay_OutputF32 out;
+    orpheus_builtin_pool_delay_InputI32 enabled_slot;
 } orpheus_builtin_pool_delay_IO;
 
 static inline int orpheus_builtin_pool_delay_emit_out(const OrpheusProcessContext* ctx,

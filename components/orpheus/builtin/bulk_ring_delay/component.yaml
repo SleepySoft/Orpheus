@@ -22,6 +22,7 @@ interfaces:
   bins: {name: 每批向量行数, type: int, default: 129, range: [1, 65536], update_policy: restart_required, affects_signature: true}
   batches: {name: 顺序批次数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
   capacity_elements: {name: 每通道环形容量（不小于bins）, type: int, default: 2193, range: [1, 1048576], update_policy: restart_required}
+  delay_elements_slot: {name: 环形读取偏移槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   delay_elements: {name: 环形读取偏移, type: int, default: 0, range: [0, 2147483647], update_policy: block_boundary}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

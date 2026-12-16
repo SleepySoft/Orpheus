@@ -30,6 +30,7 @@ interfaces:
     range: [0.0, 5000.0]
     unit: ms
     update_policy: restart_required
+  mix_slot: {name: 混合比槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   mix:
     name: 混合比
     type: float

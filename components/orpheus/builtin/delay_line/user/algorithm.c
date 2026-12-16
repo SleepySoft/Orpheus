@@ -107,8 +107,16 @@ int orpheus_builtin_delay_line_algorithm(orpheus_builtin_delay_line_State* s,
     if (!s->algorithm.buffer || !io->in.buffer || !io->out.buffer ||
         io->in.buffer->frame_count<ctx->frame_count) return ORPHEUS_ERR_INVALID_ARG;
     uint32_t channels=(uint32_t)s->channels, delays[64];
+    /* 图槽：已连接时用槽值替代 delay_samples（标量延迟路径，范围与 validate 一致）。 */
+    int32_t delay_samples=s->delay_samples;
+    if (io->delay_samples_slot.buffer) {
+        if (!io->delay_samples_slot.samples || io->delay_samples_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        delay_samples=io->delay_samples_slot.samples[0];
+        if (delay_samples<0 || delay_samples>s->max_delay_samples) return ORPHEUS_ERR_INVALID_ARG;
+    }
     for (uint32_t c=0;c<channels;++c) {
-        if (s->delay_samples>=0) delays[c]=(uint32_t)s->delay_samples;
+        if (delay_samples>=0) delays[c]=(uint32_t)delay_samples;
         else if (s->delay_vector_mode) {
             if (s->delays_i32[c]<0 || s->delays_i32[c]>s->max_delay_samples) return ORPHEUS_ERR_INVALID_ARG;
             delays[c]=(uint32_t)s->delays_i32[c];

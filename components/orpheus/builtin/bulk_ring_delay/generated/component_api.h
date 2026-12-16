@@ -58,12 +58,14 @@ typedef struct orpheus_builtin_bulk_ring_delay_OutputTrigger {
 enum {
     ORPHEUS_BUILTIN_BULK_RING_DELAY_INPUT_IN = 0,
     ORPHEUS_BUILTIN_BULK_RING_DELAY_INPUT_TICK = 1,
+    ORPHEUS_BUILTIN_BULK_RING_DELAY_INPUT_DELAY_ELEMENTS_SLOT = 2,
 };
 #define ORPHEUS_BUILTIN_BULK_RING_DELAY_DRIVE_OUT UINT32_C(1)
 typedef struct orpheus_builtin_bulk_ring_delay_IO {
     orpheus_builtin_bulk_ring_delay_InputF32 in;
     orpheus_builtin_bulk_ring_delay_InputTrigger tick;
     orpheus_builtin_bulk_ring_delay_OutputF32 out;
+    orpheus_builtin_bulk_ring_delay_InputI32 delay_elements_slot;
 } orpheus_builtin_bulk_ring_delay_IO;
 
 static inline int orpheus_builtin_bulk_ring_delay_emit_out(const OrpheusProcessContext* ctx,

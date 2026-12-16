@@ -53,6 +53,13 @@ int orpheus_builtin_delay_algorithm(orpheus_builtin_delay_State* s, orpheus_buil
         io->in.buffer->frame_count < frames) return ORPHEUS_ERR_INVALID_ARG;
     uint32_t ch = (uint32_t)s->channels;
     const uint32_t distance = s->algorithm.delay_samples * ch;
+    /* 图槽：已连接时用槽值替代 mix（本次平滑目标）。 */
+    float mix_param = s->mix;
+    if (io->mix_slot.buffer) {
+        if (!io->mix_slot.samples || io->mix_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
+        mix_param = io->mix_slot.samples[0];
+        if (!isfinite(mix_param)) return ORPHEUS_ERR_INVALID_ARG;
+    }
     for (uint32_t n = 0; n < frames; ++n) {
         uint32_t idx = s->algorithm.write_pos >= distance
             ? s->algorithm.write_pos - distance
@@ -62,7 +69,7 @@ int orpheus_builtin_delay_algorithm(orpheus_builtin_delay_State* s, orpheus_buil
             /* 零延迟先写后读，保留逐样本、逐通道的混合平滑顺序。 */
             s->algorithm.buffer[s->algorithm.write_pos + c] = x;
             float delayed = s->algorithm.buffer[idx + c];
-            s->algorithm.mix_smoothed += s->algorithm.mix_coeff * (s->mix - s->algorithm.mix_smoothed);
+            s->algorithm.mix_smoothed += s->algorithm.mix_coeff * (mix_param - s->algorithm.mix_smoothed);
             float m = s->algorithm.mix_smoothed;
             io->out.samples[(size_t)n * ch + c] = (1.0f - m) * x + m * delayed;
         }

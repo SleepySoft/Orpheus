@@ -6,6 +6,7 @@ static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=((double)(0) * (double)(0)), .is_variable=true, .channels_param="channels"},
     {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=((double)(0) * (double)(0)), .is_variable=true, .channels_param="channels"},
+    {.id="delay_elements_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_I32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -18,7 +19,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.bulk_ring_delay", .version="1.1.0", .abi_version=7,
-    .ports=ports, .port_count=3,
+    .ports=ports, .port_count=4,
     .params=params, .param_count=5,
     .state_size=sizeof(orpheus_builtin_bulk_ring_delay_State), .alignment=_Alignof(orpheus_builtin_bulk_ring_delay_State),
     .scratch_size=0, .latency_samples=0,
@@ -222,6 +223,18 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         return ORPHEUS_ERR_INVALID_ARG;
     io.tick.delivery=ctx->trigger_input==(1) ? ctx->delivery : NULL;
     if (io.tick.delivery && io.tick.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
+    double _orpheus_payload_delay_elements_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_delay_elements_slot) || _orpheus_payload_delay_elements_slot < 1
+            || _orpheus_payload_delay_elements_slot > UINT32_MAX || _orpheus_payload_delay_elements_slot != (uint32_t)_orpheus_payload_delay_elements_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.delay_elements_slot.input_index=2;
+    io.delay_elements_slot.buffer=(ctx->inputs && ctx->input_count > (2)) ? ctx->inputs[2] : NULL;
+    if (!valid_buffer(io.delay_elements_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_I32, sizeof(int32_t), _Alignof(int32_t)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.delay_elements_slot.samples=io.delay_elements_slot.buffer ? (const int32_t*)io.delay_elements_slot.buffer->data : NULL;
+    if (io.delay_elements_slot.buffer && io.delay_elements_slot.buffer->frame_count != (uint32_t)_orpheus_payload_delay_elements_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
     if (s->bins < 1 || s->bins > 65536) return ORPHEUS_ERR_INVALID_ARG;
     if (s->batches < 1 || s->batches > 64) return ORPHEUS_ERR_INVALID_ARG;
     double _orpheus_payload_out=(double)(((double)(s->bins) * (double)(s->batches)));

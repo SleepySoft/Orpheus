@@ -140,7 +140,16 @@ int orpheus_builtin_fir_bank_algorithm(orpheus_builtin_fir_bank_State* s,
     if (overlap(io->out.samples,bytes,&s->algorithm,sizeof(s->algorithm)) ||
         overlap(io->out.samples,bytes,s->algorithm.history,history_bytes))
         return ORPHEUS_ERR_INVALID_ARG;
-    if (!s->processing_enabled) memset(io->out.samples,0,bytes);
+    /* 图槽：已连接时用槽值替代 processing_enabled（0/1）。 */
+    int processing_enabled=s->processing_enabled;
+    if (io->processing_enabled_slot.buffer) {
+        if (!io->processing_enabled_slot.samples || io->processing_enabled_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        const int32_t v=io->processing_enabled_slot.samples[0];
+        if (v!=0 && v!=1) return ORPHEUS_ERR_INVALID_ARG;
+        processing_enabled=v;
+    }
+    if (!processing_enabled) memset(io->out.samples,0,bytes);
     else {
         if (!io->in.buffer || io->in.buffer->frame_count<ctx->frame_count ||
             (io->in.samples!=io->out.samples && overlap(io->in.samples,bytes,io->out.samples,bytes)) ||

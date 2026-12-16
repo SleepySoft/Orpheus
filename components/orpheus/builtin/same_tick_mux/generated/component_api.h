@@ -4,6 +4,8 @@
 /* input_index、drive_port_no、active 由壳填写，算法不得改写。
    count 组仅 [0, <接口名>_count) 有效；零上界数组保留一个无效占位。 */
 
+/* 非音频载荷按 block_size，缺省继承 ctx；不改写 Task 量子。 */
+
 typedef struct orpheus_builtin_same_tick_mux_InputF32 {
     const OrpheusBuffer* buffer;
     const float* samples;
@@ -59,6 +61,7 @@ typedef struct orpheus_builtin_same_tick_mux_IO {
     uint32_t in_count;
     orpheus_builtin_same_tick_mux_InputTrigger tick;
     orpheus_builtin_same_tick_mux_OutputF32 out;
+    orpheus_builtin_same_tick_mux_InputI32 select_slot;
 } orpheus_builtin_same_tick_mux_IO;
 
 static inline int orpheus_builtin_same_tick_mux_emit_out(const OrpheusProcessContext* ctx,

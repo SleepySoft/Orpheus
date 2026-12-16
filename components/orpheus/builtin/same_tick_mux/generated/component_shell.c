@@ -6,6 +6,7 @@ static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="tick", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="select_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_I32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -19,7 +20,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.same_tick_mux", .version="1.0.0", .abi_version=7,
-    .ports=ports, .port_count=3,
+    .ports=ports, .port_count=4,
     .params=params, .param_count=6,
     .state_size=sizeof(orpheus_builtin_same_tick_mux_State), .alignment=_Alignof(orpheus_builtin_same_tick_mux_State),
     .scratch_size=0, .latency_samples=0,
@@ -227,6 +228,7 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
     _orpheus_input_count+=io.in_count;
     _orpheus_input_count+=1;
     _orpheus_output_count+=1;
+    _orpheus_input_count+=1;
     if (ctx->input_count!=_orpheus_input_count || ctx->output_count!=_orpheus_output_count)
         return ORPHEUS_ERR_INVALID_ARG;
     if (ctx->trigger_input!=UINT32_MAX && ctx->trigger_input>=_orpheus_input_count)
@@ -253,6 +255,19 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         return ORPHEUS_ERR_INVALID_ARG;
     io.tick.delivery=ctx->trigger_input==(_orpheus_input_slot) ? ctx->delivery : NULL;
     if (io.tick.delivery && io.tick.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
+    _orpheus_input_slot+=1;
+    double _orpheus_payload_select_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_select_slot) || _orpheus_payload_select_slot < 1
+            || _orpheus_payload_select_slot > UINT32_MAX || _orpheus_payload_select_slot != (uint32_t)_orpheus_payload_select_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.select_slot.input_index=_orpheus_input_slot;
+    io.select_slot.buffer=(ctx->inputs && ctx->input_count > (_orpheus_input_slot)) ? ctx->inputs[_orpheus_input_slot] : NULL;
+    if (!valid_buffer(io.select_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_I32, sizeof(int32_t), _Alignof(int32_t)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.select_slot.samples=io.select_slot.buffer ? (const int32_t*)io.select_slot.buffer->data : NULL;
+    if (io.select_slot.buffer && io.select_slot.buffer->frame_count != (uint32_t)_orpheus_payload_select_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
     _orpheus_input_slot+=1;
     uint32_t _orpheus_output_slot=0;
     double _orpheus_payload_out=(double)(s->frames);

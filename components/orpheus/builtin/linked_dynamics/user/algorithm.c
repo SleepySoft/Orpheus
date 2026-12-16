@@ -42,12 +42,13 @@ static float peak_of(const float* samples, int channels) {
     return peak;
 }
 
-/* 同一帧共享一个增益；检测用侧链，前视约束永远用压缩后的主信号。 */
+/* 同一帧共享一个增益；检测用侧链，前视约束永远用压缩后的主信号。
+   threshold_db / ratio 经参数传入以支持图槽覆盖。 */
 static void enqueue(LinkedState* s, const float* frame, float detector,
-                    float attack, float release) {
+                    float attack, float release, float threshold_db, float ratio) {
     LinkedDelay* d = &s->algorithm;
-    float over = detector > 0.0f ? 20.0f * log10f(detector) - s->threshold_db : 0.0f;
-    float target = over > 0.0f ? over * (1.0f - 1.0f / s->ratio) : 0.0f;
+    float over = detector > 0.0f ? 20.0f * log10f(detector) - threshold_db : 0.0f;
+    float target = over > 0.0f ? over * (1.0f - 1.0f / ratio) : 0.0f;
     float step = target > d->envelope_db ? attack : release;
     d->envelope_db += step * (target - d->envelope_db);
     float gain = powf(10.0f, -d->envelope_db / 20.0f);
@@ -122,9 +123,37 @@ int orpheus_builtin_linked_dynamics_algorithm(LinkedState* s,
         d->key_frame != ctx->frame_index || d->key_valid != ctx->valid_frames))
         return ORPHEUS_ERR_INVALID_ARG;
     d->key_frames = 0;
-    float attack = step_for(s->attack_ms, d->sample_rate);
-    float release = step_for(s->release_ms, d->sample_rate);
-    float recovery = step_for(s->peak_release_ms, d->sample_rate);
+    /* 图槽：已连接时用槽值替代 threshold_db / ratio / attack_ms / release_ms / peak_release_ms。 */
+    float threshold_db=s->threshold_db,ratio=s->ratio;
+    if(io->threshold_db_slot.buffer) {
+        if(!io->threshold_db_slot.samples || io->threshold_db_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        threshold_db=io->threshold_db_slot.samples[0];
+        if(!isfinite(threshold_db)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->ratio_slot.buffer) {
+        if(!io->ratio_slot.samples || io->ratio_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        ratio=io->ratio_slot.samples[0];
+        if(!isfinite(ratio) || ratio<1.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    float attack_ms=s->attack_ms,release_ms=s->release_ms,peak_release_ms=s->peak_release_ms;
+    if(io->attack_ms_slot.buffer) {
+        if(!io->attack_ms_slot.samples || io->attack_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        attack_ms=io->attack_ms_slot.samples[0];
+        if(!isfinite(attack_ms) || attack_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->release_ms_slot.buffer) {
+        if(!io->release_ms_slot.samples || io->release_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        release_ms=io->release_ms_slot.samples[0];
+        if(!isfinite(release_ms) || release_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->peak_release_ms_slot.buffer) {
+        if(!io->peak_release_ms_slot.samples || io->peak_release_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        peak_release_ms=io->peak_release_ms_slot.samples[0];
+        if(!isfinite(peak_release_ms) || peak_release_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    float attack = step_for(attack_ms, d->sample_rate);
+    float release = step_for(release_ms, d->sample_rate);
+    float recovery = step_for(peak_release_ms, d->sample_rate);
     float total_db = 0.0f, peak_db = 0.0f;
     for (uint32_t n = 0; n < ctx->frame_count; ++n) {
         size_t pos = (size_t)n * s->channels;
@@ -143,7 +172,7 @@ int orpheus_builtin_linked_dynamics_algorithm(LinkedState* s,
         float combined = d->compression_db[d->head] + gr;
         if (gr > peak_db) peak_db = gr;
         if (combined > total_db) total_db = combined;
-        enqueue(s, main, detector, attack, release);
+        enqueue(s, main, detector, attack, release, threshold_db, ratio);
     }
     s->gain_reduction_db = total_db;
     s->peak_reduction_db = peak_db;

@@ -45,6 +45,14 @@ int orpheus_builtin_bulk_ring_delay_algorithm(orpheus_builtin_bulk_ring_delay_St
         if (input >= output ? input - output < bytes : output - input < bytes)
             return ORPHEUS_ERR_INVALID_ARG;
     }
+    /* 图槽：已连接时用槽值替代 delay_elements（读游标偏移，取模容量）。 */
+    int32_t delay_elements = s->delay_elements;
+    if (io->delay_elements_slot.buffer) {
+        if (!io->delay_elements_slot.samples || io->delay_elements_slot.buffer->frame_count != 1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        delay_elements = io->delay_elements_slot.samples[0];
+        if (delay_elements < 0) return ORPHEUS_ERR_INVALID_ARG;
+    }
     for (int32_t h = 0; h < s->batches; ++h) {
         size_t first = s->capacity_elements - s->algorithm.cursor;
         if (first > (size_t)s->bins) first = s->bins;
@@ -54,7 +62,7 @@ int orpheus_builtin_bulk_ring_delay_algorithm(orpheus_builtin_bulk_ring_delay_St
             (s->bins - first) * row);
         if (io->out.buffer) {
             uint32_t read = (s->algorithm.cursor + s->capacity_elements
-                - (uint32_t)s->delay_elements % s->capacity_elements) % s->capacity_elements;
+                - (uint32_t)delay_elements % s->capacity_elements) % s->capacity_elements;
             size_t head = s->capacity_elements - read;
             if (head > (size_t)s->bins) head = s->bins;
             float* output = io->out.samples + (size_t)h * s->bins * s->channels;

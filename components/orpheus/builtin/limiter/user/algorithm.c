@@ -115,14 +115,50 @@ int orpheus_builtin_limiter_algorithm(orpheus_builtin_limiter_State* s,
        (io->in.samples!=io->out.samples && overlap(io->in.samples,bytes,io->out.samples,bytes)))
         return ORPHEUS_ERR_INVALID_ARG;
     uint32_t channels=(uint32_t)s->channels,frames=ctx->frame_count;
+    /* 图槽：已连接时用槽值替代 threshold_db / attack_ms / release_ms /
+       parameter_set / disabled，模式守卫与 set_parameter 一致：
+       parameter_set/disabled 仅 feedback 模式；threshold/attack/release 不支持 feedback 模式。 */
+    float threshold_db=s->threshold_db,attack_ms=s->attack_ms,release_ms=s->release_ms;
+    int parameter_set=s->parameter_set,disabled=s->disabled;
+    if(io->threshold_db_slot.buffer) {
+        if(s->algorithm.mode==2 || !io->threshold_db_slot.samples || io->threshold_db_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        threshold_db=io->threshold_db_slot.samples[0];
+        if(!isfinite(threshold_db)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->attack_ms_slot.buffer) {
+        if(s->algorithm.mode==2 || !io->attack_ms_slot.samples || io->attack_ms_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        attack_ms=io->attack_ms_slot.samples[0];
+        if(!isfinite(attack_ms) || attack_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->release_ms_slot.buffer) {
+        if(s->algorithm.mode==2 || !io->release_ms_slot.samples || io->release_ms_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        release_ms=io->release_ms_slot.samples[0];
+        if(!isfinite(release_ms) || release_ms<0.0f) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->parameter_set_slot.buffer) {
+        if(s->algorithm.mode!=2 || !io->parameter_set_slot.samples || io->parameter_set_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        parameter_set=io->parameter_set_slot.samples[0];
+        if(parameter_set<1 || parameter_set>2) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    if(io->disabled_slot.buffer) {
+        if(s->algorithm.mode!=2 || !io->disabled_slot.samples || io->disabled_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        const int32_t v=io->disabled_slot.samples[0];
+        if(v!=0 && v!=1) return ORPHEUS_ERR_INVALID_ARG;
+        disabled=v;
+    }
     if(s->algorithm.mode==2) {
-        if(s->parameter_set<1 || s->parameter_set>2) return ORPHEUS_ERR_INVALID_ARG;
+        if(parameter_set<1 || parameter_set>2) return ORPHEUS_ERR_INVALID_ARG;
         if(frames) {
-            if(s->disabled) {
+            if(disabled) {
                 if(io->out.samples!=io->in.samples) memcpy(io->out.samples,io->in.samples,bytes);
                 s->active_mask=0;
             } else {
-                unsigned base=(unsigned)(s->parameter_set-1)*channels;
+                unsigned base=(unsigned)(parameter_set-1)*channels;
                 for(unsigned c=0;c<channels;c++) {
                     unsigned i=base+c;
                     if(!isfinite(s->algorithm.feedback_attack[i]) || !isfinite(s->algorithm.feedback_release[i]) ||
@@ -150,11 +186,15 @@ int orpheus_builtin_limiter_algorithm(orpheus_builtin_limiter_State* s,
             }
         }
     } else {
-        s->algorithm.threshold_linear=powf(10.0f,s->threshold_db/20.0f);
+        s->algorithm.threshold_linear=powf(10.0f,threshold_db/20.0f);
+        /* 共享模式的槽值按需现场折算系数（以实际采样率为准）。 */
+        float attack_coeff=s->algorithm.attack_coeff,release_coeff=s->algorithm.release_coeff;
+        if(io->attack_ms_slot.buffer) attack_coeff=ms_to_coeff(attack_ms,ctx->sample_rate);
+        if(io->release_ms_slot.buffer) release_coeff=ms_to_coeff(release_ms,ctx->sample_rate);
         if(!s->algorithm.mode) {
             for(size_t n=0;n<count;n++) {
                 float x=io->in.samples[n],magnitude=x>=0 ? x : -x;
-                float coefficient=magnitude>s->algorithm.env[0] ? s->algorithm.attack_coeff : s->algorithm.release_coeff;
+                float coefficient=magnitude>s->algorithm.env[0] ? attack_coeff : release_coeff;
                 s->algorithm.env[0]+=coefficient*(magnitude-s->algorithm.env[0]);
                 float gain=s->algorithm.env[0]>s->algorithm.threshold_linear && s->algorithm.env[0]>0 ?
                     s->algorithm.threshold_linear/s->algorithm.env[0] : 1;

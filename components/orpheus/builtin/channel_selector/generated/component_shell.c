@@ -11,6 +11,7 @@ static const OrpheusPort ports[] = {
     {.id="b", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels_b"},
     {.id="base", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels_out"},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels_out"},
+    {.id="enabled_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_I32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -28,7 +29,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.channel_selector", .version="1.2.0", .abi_version=7,
-    .ports=ports, .port_count=4,
+    .ports=ports, .port_count=5,
     .params=params, .param_count=10,
     .state_size=sizeof(orpheus_builtin_channel_selector_State), .alignment=_Alignof(orpheus_builtin_channel_selector_State),
     .scratch_size=0, .latency_samples=0,
@@ -358,6 +359,18 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
         return ORPHEUS_ERR_INVALID_ARG;
     io.base.samples=io.base.buffer ? (const float*)io.base.buffer->data : NULL;
+    double _orpheus_payload_enabled_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_enabled_slot) || _orpheus_payload_enabled_slot < 1
+            || _orpheus_payload_enabled_slot > UINT32_MAX || _orpheus_payload_enabled_slot != (uint32_t)_orpheus_payload_enabled_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.enabled_slot.input_index=3;
+    io.enabled_slot.buffer=(ctx->inputs && ctx->input_count > (3)) ? ctx->inputs[3] : NULL;
+    if (!valid_buffer(io.enabled_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_I32, sizeof(int32_t), _Alignof(int32_t)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.enabled_slot.samples=io.enabled_slot.buffer ? (const int32_t*)io.enabled_slot.buffer->data : NULL;
+    if (io.enabled_slot.buffer && io.enabled_slot.buffer->frame_count != (uint32_t)_orpheus_payload_enabled_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
     io.out.active=true;
     io.out.drive_port_no=1u;
     io.out.buffer=(ctx->outputs && ctx->output_count > (0)) ? ctx->outputs[0] : NULL;

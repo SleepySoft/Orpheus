@@ -16,6 +16,7 @@ interfaces:
   channels: {name: 每路通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
   frames: {name: 每拍帧数, type: int, default: 32, range: [1, 65536], update_policy: restart_required, affects_signature: true}
   base: {name: 启动基准路（从 1 起）, type: int, default: 1, range: [1, 32], update_policy: restart_required}
+  select_slot: {name: 请求路（从 1 起）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   select: {name: 请求路（从 1 起）, type: int, default: 1, range: [1, 32], update_policy: block_boundary, persistent: true, readback: true}
   ramp_ms: {name: 交叉淡化时长（0 为硬切）, type: float, default: 20, range: [0, 1000], unit: ms, update_policy: restart_required}
 memory: {alignment: 8}

@@ -46,7 +46,22 @@ int orpheus_builtin_n_way_mux_algorithm(orpheus_builtin_n_way_mux_State* s,
             overlap(io->in[i].samples,bytes,io->out.samples,bytes) ||
             overlap(io->in[i].samples,bytes,s,sizeof(*s)))) return ORPHEUS_ERR_INVALID_ARG;
     }
-    float target=(float)(s->select-1),pos=s->select_pos;
+    /* 图槽：已连接时用槽值替代 select / select_index（语义与 normalize 一致：
+       select_index 优先，select 按路数钳位）。 */
+    int32_t selected=s->select;
+    if (io->select_index_slot.buffer) {
+        if (!io->select_index_slot.samples || io->select_index_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        const int32_t idx=io->select_index_slot.samples[0];
+        selected=idx<0 ? 1 : idx>=s->inputs ? s->inputs : idx+1;
+    } else if (io->select_slot.buffer) {
+        if (!io->select_slot.samples || io->select_slot.buffer->frame_count!=1)
+            return ORPHEUS_ERR_INVALID_ARG;
+        selected=io->select_slot.samples[0];
+    }
+    if (selected<1) selected=1;
+    if (selected>s->inputs) selected=s->inputs;
+    float target=(float)(selected-1),pos=s->select_pos;
     if (s->algorithm.ramp_step>=32.0f) pos=target;
     if (pos==target) {
         s->select_pos=pos;

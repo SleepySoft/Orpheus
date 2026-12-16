@@ -80,7 +80,14 @@ int orpheus_builtin_same_tick_mux_algorithm(orpheus_builtin_same_tick_mux_State*
     uint32_t current = new_epoch ? (uint32_t)(s->base - 1) : a->current;
     uint32_t remaining = new_epoch ? 0 : a->remaining;
     uint32_t target = remaining ? a->target : current;
-    const uint32_t requested = (uint32_t)(s->select - 1);
+    /* 图槽：已连接时用槽值替代 select（1..inputs，与 validate 一致）。 */
+    int32_t select_param=s->select;
+    if (io->select_slot.buffer) {
+        if (!io->select_slot.samples || io->select_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        select_param=io->select_slot.samples[0];
+        if (select_param<1 || select_param>s->inputs) return ORPHEUS_ERR_INVALID_ARG;
+    }
+    const uint32_t requested = (uint32_t)(select_param - 1);
     if (!remaining && requested != current && ready(&a->candidates[requested], delivery)) {
         target = requested;
         remaining = a->ramp_samples;

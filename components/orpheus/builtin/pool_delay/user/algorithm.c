@@ -56,7 +56,15 @@ int orpheus_builtin_pool_delay_algorithm(orpheus_builtin_pool_delay_State* s,
         overlap(io->in.samples,bytes,s->algorithm.buffer,pool_bytes) ||
         overlap(io->out.samples,bytes,s->algorithm.buffer,pool_bytes)) return ORPHEUS_ERR_INVALID_ARG;
     uint32_t capacity=(uint32_t)s->pool_size_samples,channels=(uint32_t)s->channels,frames=ctx->frame_count;
-    if (!s->enabled) {
+    /* 图槽：已连接时用槽值替代 enabled（i32 布尔）。 */
+    int enabled=s->enabled;
+    if (io->enabled_slot.buffer) {
+        if (!io->enabled_slot.samples || io->enabled_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        const int32_t v=io->enabled_slot.samples[0];
+        if (v!=0 && v!=1) return ORPHEUS_ERR_INVALID_ARG;
+        enabled=v;
+    }
+    if (!enabled) {
         if (bytes) memcpy(io->out.samples,io->in.samples,bytes);
     } else {
         for (uint32_t c=0;c<channels;++c)

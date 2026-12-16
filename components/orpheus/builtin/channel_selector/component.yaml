@@ -41,6 +41,7 @@ interfaces:
     description: 空CSV全1；非空严格要求channels_out个有限值。不应用增益时逐字节拷贝选中输入
     bulk: {sample_format: f32, capacity: 64, storage: algorithm.gains, double_bank: true}
   accumulate: {name: 叠加到基底输入, type: bool, default: false, update_policy: restart_required}
+  enabled_slot: {name: 选择分支使能槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   enabled: {name: 选择分支使能, type: bool, default: true, update_policy: block_boundary, persistent: true, readback: true, bindable: true}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: false, realtime_safe: true}

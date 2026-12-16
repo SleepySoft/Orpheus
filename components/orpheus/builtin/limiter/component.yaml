@@ -30,6 +30,7 @@ interfaces:
     widget: select
     options: [shared, per_channel, feedback]
     update_policy: restart_required
+  threshold_db_slot: {name: 阈值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   threshold_db:
     name: 阈值
     type: float
@@ -37,6 +38,7 @@ interfaces:
     range: [-96.0, 24.0]
     unit: dB
     update_policy: smoothed
+  attack_ms_slot: {name: 启动时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   attack_ms:
     name: 启动时间
     type: float
@@ -44,6 +46,7 @@ interfaces:
     range: [0.1, 1000.0]
     unit: ms
     update_policy: smoothed
+  release_ms_slot: {name: 释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   release_ms:
     name: 释放时间
     type: float
@@ -86,7 +89,9 @@ interfaces:
     range: [1, 32]
     update_policy: restart_required
     affects_signature: true
+  parameter_set_slot: {name: 反馈参数组槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   parameter_set: {name: 反馈参数组, type: int, default: 1, range: [1, 2], persistent: true, readback: true, update_policy: block_boundary}
+  disabled_slot: {name: 反馈限幅旁路槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   disabled: {name: 反馈限幅旁路, type: bool, default: false, persistent: true, readback: true, update_policy: block_boundary}
   feedback_attack:
     name: 反馈启动系数（两组）

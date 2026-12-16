@@ -13,6 +13,7 @@ _Static_assert(_Generic(&(((orpheus_builtin_delay_line_State*)0)->delays_i32), i
 static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=true, .channels_param="channels"},
+    {.id="delay_samples_slot", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_I32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
 };
 
 static const OrpheusParameter params[] = {
@@ -27,7 +28,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.delay_line", .version="1.3.0", .abi_version=7,
-    .ports=ports, .port_count=2,
+    .ports=ports, .port_count=3,
     .params=params, .param_count=7,
     .state_size=sizeof(orpheus_builtin_delay_line_State), .alignment=_Alignof(orpheus_builtin_delay_line_State),
     .scratch_size=0, .latency_samples=0,
@@ -358,6 +359,18 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
         return ORPHEUS_ERR_INVALID_ARG;
     io.in.samples=io.in.buffer ? (const float*)io.in.buffer->data : NULL;
+    double _orpheus_payload_delay_samples_slot=(double)(1);
+    if (!isfinite(_orpheus_payload_delay_samples_slot) || _orpheus_payload_delay_samples_slot < 1
+            || _orpheus_payload_delay_samples_slot > UINT32_MAX || _orpheus_payload_delay_samples_slot != (uint32_t)_orpheus_payload_delay_samples_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.delay_samples_slot.input_index=1;
+    io.delay_samples_slot.buffer=(ctx->inputs && ctx->input_count > (1)) ? ctx->inputs[1] : NULL;
+    if (!valid_buffer(io.delay_samples_slot.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_I32, sizeof(int32_t), _Alignof(int32_t)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.delay_samples_slot.samples=io.delay_samples_slot.buffer ? (const int32_t*)io.delay_samples_slot.buffer->data : NULL;
+    if (io.delay_samples_slot.buffer && io.delay_samples_slot.buffer->frame_count != (uint32_t)_orpheus_payload_delay_samples_slot)
+        return ORPHEUS_ERR_INVALID_ARG;
     io.out.active=true;
     io.out.drive_port_no=1u;
     io.out.buffer=(ctx->outputs && ctx->output_count > (0)) ? ctx->outputs[0] : NULL;

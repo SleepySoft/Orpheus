@@ -94,9 +94,17 @@ int orpheus_builtin_channel_selector_algorithm(orpheus_builtin_channel_selector_
         if (inputs[i] && overlap(inputs[i]->data, (size_t)frames * inputs[i]->channels * sizeof(float),
             io->out.samples, bytes)) return ORPHEUS_ERR_INVALID_ARG;
     int64_t total = (int64_t)s->channels_a + s->channels_b;
+    /* 图槽：已连接时用槽值替代 enabled（i32 布尔）。 */
+    int enabled=s->enabled;
+    if (io->enabled_slot.buffer) {
+        if (!io->enabled_slot.samples || io->enabled_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
+        const int32_t v=io->enabled_slot.samples[0];
+        if (v!=0 && v!=1) return ORPHEUS_ERR_INVALID_ARG;
+        enabled=v;
+    }
     /* 先排查全部实际读取的支路再写首样本。未选中或禁用的支路无需等齐。 */
     if (s->accumulate && short_input[2]) return ORPHEUS_ERR_INVALID_ARG;
-    if (s->enabled && (short_input[0] || short_input[1])) {
+    if (enabled && (short_input[0] || short_input[1])) {
         for (int32_t c = 0; c < s->channels_out; ++c) {
             int64_t index = selected_index(s, c, total);
             if (index >= 0 && index < total && short_input[index < s->channels_a ? 0 : 1])
@@ -105,7 +113,7 @@ int orpheus_builtin_channel_selector_algorithm(orpheus_builtin_channel_selector_
     }
     for (int32_t c = 0; c < s->channels_out; ++c) {
         int64_t index = selected_index(s, c, total);
-        const OrpheusBuffer* input = !s->enabled || index < 0 || index >= total
+        const OrpheusBuffer* input = !enabled || index < 0 || index >= total
             ? NULL : index < s->channels_a ? io->a.buffer : io->b.buffer;
         uint32_t channel = index < s->channels_a ? (uint32_t)index : (uint32_t)(index - s->channels_a);
         for (uint32_t n = 0; n < frames; ++n) {

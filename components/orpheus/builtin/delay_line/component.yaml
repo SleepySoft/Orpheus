@@ -60,6 +60,7 @@ interfaces:
       storage: algorithm.delays_samples
       double_bank: true
       auto_register: false
+  delay_samples_slot: {name: 公共延迟样本数（-1使用逐通道配置）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   delay_samples:
     name: 公共延迟样本数（-1使用逐通道配置）
     type: int
