@@ -403,7 +403,13 @@ def _validate(raw):
         _fail("组件声明必须是映射")
     unknown = set(raw) - _TOP
     if unknown:
-        _fail(f"不允许的顶层字段：{', '.join(sorted(map(str, unknown)))}；只能以 interfaces 声明接口")
+        legacy = {"ports", "parameters", "sources", "state_type"} & unknown
+        hint = ""
+        if legacy:
+            hint = ("（检测到 abi_version 6 旧格式字段，代码生成需要迁移到 interfaces 格式："
+                    "ports/parameters 归入 interfaces 输入输出接口，sources 归入 build，"
+                    "state_type 由 generated/ 状态结构替代；参考 components/orpheus/builtin 任一组件）")
+        _fail(f"不允许的顶层字段：{', '.join(sorted(map(str, unknown)))}；只能以 interfaces 声明接口{hint}")
     for key in ("id", "name", "version", "interfaces"):
         if key not in raw:
             _fail("缺少必需字段", key)

@@ -152,6 +152,70 @@ def scan(ctx: click.Context) -> None:
 
 
 @cli.command()
+@click.argument("paths", nargs=-1, type=click.Path(exists=True, path_type=Path))
+@click.option("--check", is_flag=True, help="只报告过期/缺失的生成区，不重新生成")
+@click.pass_context
+def regen(ctx: click.Context, paths: tuple[Path, ...], check: bool) -> None:
+    """检查并批量刷新组件代码生成区。
+
+    扫描给定路径（缺省为内置组件库 + workspace）下全部 component.yaml，
+    对生成区过期/缺失的 interfaces 格式组件重新生成；旧格式组件列出为
+    不支持。加 --check 只报告不写入。"""
+    from orpheus_core.component_codegen import check_generated, generate_component
+
+    root = ctx.obj["project_root"]
+    scan_roots = [Path(p) for p in paths] or [root / "components", root / "workspace"]
+    manifests = []
+    for scan_root in scan_roots:
+        candidates = [scan_root] if scan_root.is_file() else sorted(scan_root.rglob("component.yaml"))
+        manifests.extend(p for p in candidates if p.is_file())
+    if not manifests:
+        raise click.ClickException("未找到任何 component.yaml")
+
+    registry = Registry([root / "components"])
+    registry.scan()
+    stale, fresh, legacy, failed = [], 0, [], []
+    for manifest_path in manifests:
+        try:
+            info = registry.add_manifest(manifest_path, replace=True)
+        except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+            failed.append((str(manifest_path), str(exc).splitlines()[0][:160]))
+            continue
+        if info.package_type != "source":
+            continue
+        if "interfaces" not in info.manifest:
+            legacy.append(info.id)
+            continue
+        if info.manifest.get("execution", {}).get("none"):
+            continue
+        try:
+            check_generated(manifest_path)
+            fresh += 1
+            continue
+        except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+            pass
+        if check:
+            stale.append(info.id)
+            continue
+        try:
+            generate_component(manifest_path)
+            stale.append(info.id)
+        except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+            failed.append((info.id, str(exc).splitlines()[0][:160]))
+
+    action = "需生成" if check else "已重新生成"
+    for cid in stale:
+        click.echo(f"{action}: {cid}")
+    if legacy:
+        click.echo("旧格式不支持生成（需迁移 interfaces）：" + "、".join(legacy))
+    for path, error in failed:
+        click.echo(f"失败: {path}: {error}")
+    click.echo(f"合计：最新 {fresh}，{action} {len(stale)}，旧格式 {len(legacy)}，失败 {len(failed)}")
+    if failed:
+        raise SystemExit(1)
+
+
+@cli.command()
 @click.argument("project_file", type=click.Path(exists=True, path_type=Path))
 @click.option("--json", "as_json", is_flag=True, help="输出机器可读 TODO 清单")
 @click.option("--all", "include_done", is_flag=True, help="包含已完成 TODO")

@@ -399,6 +399,33 @@ def create_app(project_root: Path, *,
         if names:
             raise HTTPException(409, "请先停止持有动态库的运行会话，再构建组件：" + "、".join(names))
 
+    def ensure_components_generated(rec: ProjectRecord, plan: ExecutionPlan,
+                                    project_builder: ComponentBuilder) -> list[str]:
+        """构建/运行前自动刷新生成区过期或缺失的源码组件。
+
+        生成区由代码生成器全权拥有，重新生成是确定性的、不触碰用户文件；
+        声明校验不过的组件跳过（留给构建阶段报清晰错误）。返回自动生成的
+        组件 ID 列表。"""
+        regenerated = []
+        component_ids = sorted(cid for cid, implementation in plan.implementations.items()
+                               if implementation["kind"] == "source")
+        for cid in component_ids:
+            info = project_builder.registry.get(cid)
+            if info is None or info.package_type != "source" or "interfaces" not in info.manifest:
+                continue
+            if info.manifest.get("execution", {}).get("none"):
+                continue
+            status = component_status(info, project_builder)
+            if not status["can_generate"] or status["generation"]["current"]:
+                continue
+            regenerate_component(info)
+            installed = registry.get(cid)
+            if installed and installed.manifest_path.resolve() == info.manifest_path.resolve():
+                registry.add_manifest(info.manifest_path, replace=True)
+            manager.invalidate_cached_projects()
+            regenerated.append(cid)
+        return regenerated
+
     def ensure_components_built(rec: ProjectRecord, plan: ExecutionPlan) -> list[str]:
         """按内容哈希检查所有实际选中源码，已有 DLL 不等于最新。"""
         built = []
@@ -413,6 +440,11 @@ def create_app(project_root: Path, *,
                     raise BuildError("工程或组件声明在编译计划后发生变化，请重新检查后构建")
                 component_ids = sorted(cid for cid, implementation in plan.implementations.items()
                                        if implementation["kind"] == "source")
+                auto_regenerated = ensure_components_generated(rec, plan, project_builder)
+                if auto_regenerated:
+                    plan.warnings.append(
+                        "以下组件的代码生成区已过期或缺失，已自动生成："
+                        + "、".join(auto_regenerated))
                 for cid in component_ids:
                     info = project_builder.registry.get(cid)
                     fresh = validate_component(info)
@@ -700,6 +732,34 @@ def create_app(project_root: Path, *,
         plan, _ = compile_record(rec, backend="dynamic")
         built = ensure_components_built(rec, plan)
         return {"built": built, "count": len(built), "message": f"构建完成：更新 {len(built)} 个组件；其余内容哈希未变"}
+
+    @app.post("/api/projects/{name:project_name}/components/generate")
+    def generate_project_components(name: str):
+        """一键检查并刷新增译图选中的源码组件代码生成区（不编译）。
+
+        只处理生成区过期/缺失且声明校验通过的组件；旧格式（无 interfaces）
+        组件不支持生成，原样跳过并在结果中列出。"""
+        try:
+            rec = manager.get(name)
+        except ProjectError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        plan, _ = compile_record(rec, backend="dynamic")
+        project_builder = ComponentBuilder(root, root / "build", rec.project.registry or registry)
+        component_ids = sorted(cid for cid, implementation in plan.implementations.items()
+                               if implementation["kind"] == "source")
+        skipped_legacy = [cid for cid in component_ids
+                        if (info := project_builder.registry.get(cid)) is not None
+                        and info.package_type == "source" and "interfaces" not in info.manifest]
+        try:
+            with build_lock(root / "build"):
+                regenerated = ensure_components_generated(rec, plan, project_builder)
+        except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError) as exc:
+            raise HTTPException(400, f"组件代码生成失败:{exc}") from exc
+        return {"regenerated": regenerated, "count": len(regenerated),
+                "skipped_legacy": skipped_legacy,
+                "message": (f"已自动生成 {len(regenerated)} 个组件的代码"
+                            + (f"；{len(skipped_legacy)} 个旧格式组件不支持生成："
+                               + "、".join(skipped_legacy) if skipped_legacy else ""))}
 
     @app.get("/api/components/{component_id}/readme")
     def get_component_readme(component_id: str) -> FileResponse:

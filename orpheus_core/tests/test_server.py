@@ -35,7 +35,7 @@ def test_health_and_components(client):
     assert len(comps) >= 14
     by_id = {c["id"]: c for c in comps}
     gain = by_id["orpheus.builtin.gain"]
-    assert {p["id"] for p in gain["ports"]} == {"in", "out"}
+    assert {p["id"] for p in gain["ports"]} == {"in", "out", "gain_db_slot"}
     assert any(p["id"] == "gain_db" for p in gain["parameters"])
 
 
