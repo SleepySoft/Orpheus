@@ -244,7 +244,17 @@ function Editor() {
   });
   const distillFileRef = useRef(null);
   const [status, setStatus] = useState('未连接后端');
-  const [log, setLog] = useState(null);
+  const [logs, setLogs] = useState([]); // 控制台历史：[{id, title, lines, time}]
+  const logSeq = useRef(0);
+  // setLog 保留原有调用形态：传条目追加到控制台历史；传 null 清空历史。
+  const setLog = useCallback((entry) => {
+    if (entry === null) { setLogs([]); return; }
+    logSeq.current += 1;
+    setLogs((prev) => [...prev.slice(-49), { ...entry, id: logSeq.current, time: new Date() }]);
+    setBottomTab('console');
+    setLogCollapsed(false);
+  }, []);
+  const [bottomTab, setBottomTab] = useState('console'); // console | outputs
   const [outputs, setOutputs] = useState([]);
   const [generatedInfo, setGeneratedInfo] = useState(null); // {path, url} 生成工程位置与下载链接
   const [idMap, setIdMap] = useState([]); // 编译响应携带的数据点 ID 表（0x ID / 用途/形式/类型）
@@ -2802,14 +2812,34 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
         initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
         onClose={() => setNodeReading(null)} />}
-      {!debug && (log || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
+      {!debug && (logs.length > 0 || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || buildingComponents || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div
             className="bottombar-header"
             onMouseDown={onLogDragStart}
             title="拖拽调整高度"
           >
-            <span className="bottombar-title">日志与产物（拖拽此栏调整高度）</span>
+            <div className="bottombar-tabs" onMouseDown={(e) => e.stopPropagation()}>
+              <button
+                className={`bottombar-tab ${bottomTab === 'console' ? 'active' : ''}`}
+                onClick={() => { setBottomTab('console'); setLogCollapsed(false); }}
+              >
+                控制台{logs.length > 0 ? ` (${logs.length})` : ''}
+              </button>
+              <button
+                className={`bottombar-tab ${bottomTab === 'outputs' ? 'active' : ''}`}
+                onClick={() => { setBottomTab('outputs'); setLogCollapsed(false); }}
+              >
+                产物{(outputs.length > 0 || generatedInfo) ? ` (${outputs.length + (generatedInfo ? 1 : 0)})` : ''}
+              </button>
+              {(buildingComponents || rt.running) && (
+                <span className="bottombar-activity">
+                  <span className="bottombar-spinner" />
+                  {buildingComponents ? '构建组件中…' : '运行中…'}
+                </span>
+              )}
+            </div>
+            <span className="bottombar-title" />
             <button
               className="bottombar-toggle"
               onMouseDown={(e) => e.stopPropagation()}
@@ -2818,9 +2848,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               {logCollapsed ? '展开 ▲' : '收起 ▼'}
             </button>
           </div>
-          {!logCollapsed && (
+          {!logCollapsed && bottomTab === 'console' && (
             <div className="bottombar-body" style={{ height: logHeight }}>
-              {(rt.running || rt.logs.length > 0 || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
+              {(buildingComponents || rt.running || rt.logs.length > 0 || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
                 <div className="log">
                   <strong>实时日志</strong>
                   <RuntimeFaultPanel labelFor={(fault) => faultInstanceLabel(views, fault.node)} connected={rt.running} startFailed={rt.endpointFaulted} supported={rt.faultSupported} ready={rt.faultReady} error={rt.faultError} faults={rt.faults} finalComplete={rt.faultFinalComplete} finalError={rt.faultFinalError}
@@ -2856,14 +2886,26 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                   <pre>{rt.logs.slice(-100).join('\n') || '（等待日志…）'}</pre>
                 </div>
               )}
-              {log && (
-                <div className="log">
-                  <strong>{log.title}</strong>
-                  {log.lines.map((line, i) => (
+              {logs.map((entry) => (
+                <div className="log" key={entry.id}>
+                  <div className="log-entry-header">
+                    <strong>{entry.title}</strong>
+                    <span className="muted log-entry-time">{entry.time.toLocaleTimeString()}</span>
+                  </div>
+                  {entry.lines.map((line, i) => (
                     <pre key={i}>{line}</pre>
                   ))}
                 </div>
+              ))}
+              {logs.length > 0 && (
+                <div className="log-entry-footer">
+                  <button className="bottombar-tab" onClick={() => setLogs([])}>清空控制台</button>
+                </div>
               )}
+            </div>
+          )}
+          {!logCollapsed && bottomTab === 'outputs' && (
+            <div className="bottombar-body" style={{ height: logHeight }}>
               {outputs.length > 0 && (
                 <div className="outputs">
                   <strong>产物</strong>
@@ -2888,6 +2930,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                   </div>
                 </div>
               )}
+              {outputs.length === 0 && !generatedInfo && <div className="muted" style={{ padding: 8 }}>暂无产物；运行离线图后在此查看输出文件。</div>}
             </div>
           )}
         </div>
