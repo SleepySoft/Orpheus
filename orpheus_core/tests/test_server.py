@@ -992,13 +992,15 @@ def test_wav_out_sample_rate_auto_follows_input(client):
         pdir = ROOT / "workspace" / name
         shutil.copy2(ROOT / "examples" / "test_input.wav", pdir / "test_input.wav")
         doc = client.get(f"/api/projects/{name}").json()
+        doc["flow_mode"] = "task_sequence"
         doc["graph"] = {
             "nodes": [
                 {"id": "wav_in", "component": "orpheus.builtin.wav_in",
                  "params": {"file_path": "test_input.wav", "channels": 2},
                  "position": {"x": 0, "y": 0}},
                 {"id": "rs", "component": "orpheus.builtin.resample",
-                 "params": {"factor": 2, "channels": 2},
+                 "params": {"factor": 2, "channels": 2,
+                            "input_frames": 128, "output_frames": 64},
                  "position": {"x": 200, "y": 0}},
                 {"id": "wav_out", "component": "orpheus.builtin.wav_out",
                  "params": {"file_path": "outputs/out.wav", "channels": 2},
@@ -1006,6 +1008,7 @@ def test_wav_out_sample_rate_auto_follows_input(client):
             ],
             "connections": [
                 {"from": "wav_in:out", "to": "rs:in"},
+                {"from": "wav_in:tick", "to": "rs:tick"},
                 {"from": "rs:out", "to": "wav_out:in"},
             ],
         }
