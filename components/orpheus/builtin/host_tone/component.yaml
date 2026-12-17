@@ -1,0 +1,62 @@
+id: orpheus.builtin.host_tone
+name: 宿主音频正弦源
+category: 输入与输出
+order: 51
+palette_level: common
+description: host_audio 的离线替代源：同一 Task tick 驱动下按频率/幅度交付多通道正弦，
+  端口签名与 host_audio 完全一致，经 alter 组在无宿主喂数时（如离线批量运行）顶替宿主输入。
+  有上游连线时直通上游并同步正弦相位。
+version: 1.0.0
+abi_version: 7
+package_type: source
+platforms: [win]
+algorithm:
+  lifecycle: [prepare, reset]
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_format: f32
+    channels: "param:channels"
+    optional: true
+    process: true
+  out:
+    direction: output
+    type: audio
+    sample_format: f32
+    channels: "param:channels"
+    drive_port_no: 1
+  tick:
+    name: 处理触发
+    direction: input
+    type: trigger
+    process: true
+  channels:
+    name: 通道数
+    type: int
+    default: 2
+    range: [1, 64]
+    update_policy: restart_required
+    affects_signature: true
+  frequency:
+    name: 频率
+    type: float
+    default: 440.0
+    range: [0.1, 20000.0]
+    unit: Hz
+    update_policy: restart_required
+  amplitude:
+    name: 幅度
+    type: float
+    default: 0.5
+    range: [0.0, 1.0]
+    update_policy: block_boundary
+    readback: true
+memory:
+  state_size: 0
+  scratch_size: 0
+  alignment: 8
+execution:
+  latency_samples: 0
+  supports_inplace: false
+  realtime_safe: true

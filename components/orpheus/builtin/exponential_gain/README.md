@@ -75,6 +75,7 @@ python scripts\generate_component.py components\orpheus\builtin\exponential_gain
 | `min_gain` | 指数起点下限 / float | 4.7315126e-07 | 以声明与算法校验为准 | 重新准备后生效 |
 | `snap_threshold` | 目标吸附阈值 / float | 1e-09 | 以声明与算法校验为准 | 重新准备后生效 |
 | `current_gain` | 当前增益 / float | 1.0 | 以声明与算法校验为准 | 块边界更新；只读；可作控制源；可读回 |
+| `remaining` | 剩余块数 / float | 0.0 | 单位 块 | 只读探针；可作控制源；可读回 |
 
 ### 与相近组件的选择
 
