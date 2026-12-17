@@ -265,7 +265,8 @@ struct Record {
             c.source = driver ? (buffer ? "delivery" : "trigger") : buffer ? "bound" : "unbound";
             c.timed = driver;
             OrpheusBuffer host{};
-            if (!driver && !buffer && cfg.component == "orpheus.builtin.host_audio" &&
+            if (!driver && !buffer &&
+                (cfg.component == "orpheus.builtin.host_audio" || cfg.component == "orpheus.builtin.host_tone") &&
                 cfg.host_ports.size() == 1) {
                 const HostPortConfig& hp = cfg.host_ports.front();
                 if (hp.port == c.port && !hp.connected && hp.access == "write") {

@@ -34,6 +34,8 @@ _SAFE_COMPONENTS = frozenset("orpheus.builtin." + name for name in (
 ).split())
 _TASK_SOURCE = "orpheus.builtin.task_source"
 _HOST_AUDIO = "orpheus.builtin.host_audio"
+_HOST_TONE = "orpheus.builtin.host_tone"
+_HOST_FEEDABLE = (_HOST_AUDIO, _HOST_TONE)
 _FIFO = "orpheus.builtin.audio_reblock_fifo"
 _SIGNAL_SOURCE = "orpheus.builtin.signal_gen"
 _DEBUG_SLOT_DEFAULTS = {
@@ -44,7 +46,7 @@ _DEBUG_SLOT_DEFAULTS = {
 }
 _DEVICE_COMPONENTS = {"orpheus.builtin.device_in", "orpheus.builtin.device_out"}
 _REPLAY_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS
-                      | {_TASK_SOURCE, _HOST_AUDIO, _FIFO})
+                      | {_TASK_SOURCE, _HOST_AUDIO, _HOST_TONE, _FIFO})
 _GRAPH_COMPONENTS = (_SAFE_COMPONENTS - _DEVICE_COMPONENTS) | {
     _SIGNAL_SOURCE, "orpheus.builtin.parameter_source", "orpheus.builtin.slot_gain",
     "orpheus.builtin.audio_sample",
@@ -162,10 +164,10 @@ def _replay_inputs(plan: ExecutionPlan) -> list[dict]:
                     or cfg["output_port_block_sizes"].get("out") != 32
                     or cfg["output_port_sample_formats"].get("out") != "f32"):
                 raise HTTPException(400, "同拍 FIFO 需要唯一上游音频输入 in")
-        if cfg["component"] != _HOST_AUDIO:
+        if cfg["component"] not in _HOST_FEEDABLE:
             continue
         params = cfg["params"]
-        writing = _integer(params.get("mode"), "mode", 0, 1) == 0
+        writing = _integer(params.get("mode"), "mode", 0, 1) == 0 if "mode" in params else True
         channels = _integer(params.get("channels"), "channels", 1, 32)
         binding = {
             "port": "in" if writing else "out", "slot": "samples",
@@ -288,7 +290,7 @@ def _compile(root: Path, project: Project, registry, seconds: int,
     for node, cfg in plan.node_configs.items():
         cid = cfg["component"]
         if (cid not in allowed or plan.implementations.get(cid) != {"kind": "source"}
-                or (cfg.get("host_ports") and cid != _HOST_AUDIO)):
+                or (cfg.get("host_ports") and cid not in _HOST_FEEDABLE)):
             raise HTTPException(400, f"节点 {node} 不在可隔离调试的内置组件范围内：{cid}")
         if (cfg["sample_rate"] != plan.sample_rate or cfg["frames"] != plan.block_size
                 or cfg["period"] != 1 or cfg["divisor"] != 1):

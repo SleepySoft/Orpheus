@@ -19,12 +19,16 @@ bool cleared(Runtime& graph, const std::string& id, const char* key) {
 }
 
 const HostPortConfig& binding(const NodeConfig& node, bool input) {
-    check(node.component == "orpheus.builtin.host_audio" && node.host_ports.size() == 1 &&
-          node.params.at("ready") == "false" && node.params.at("valid") == "false" &&
-          node.params.at("missing_blocks") == "0" &&
+    // host_tone 与 host_audio 输入态同形（in/tick、samples、ready、write），可作回放输入；
+    // 正弦兜底没有 mode/valid 参数，且只能当输入，不能替代宿主输出端。
+    const bool tone = node.component == "orpheus.builtin.host_tone";
+    check((node.component == "orpheus.builtin.host_audio" || tone) && node.host_ports.size() == 1 &&
+          (!tone || input) &&
+          node.params.at("ready") == "false" && node.params.at("missing_blocks") == "0" &&
+          (tone || (node.params.at("valid") == "false" &&
+                    node.params.at("mode") == (input ? "0" : "1"))) &&
           node.input_ports == std::vector<std::string>{"in", "tick"} &&
-          node.output_ports == std::vector<std::string>{"out"} &&
-          node.params.at("mode") == (input ? "0" : "1"), "宿主音频方向或端口不匹配");
+          node.output_ports == std::vector<std::string>{"out"}, "宿主音频方向或端口不匹配");
     const auto& hp = node.host_ports.front();
     check(!hp.connected && hp.port == (input ? "in" : "out") && hp.slot == "samples" &&
           hp.status == (input ? "ready" : "valid") && hp.access == (input ? "write" : "read") &&

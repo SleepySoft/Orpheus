@@ -6,6 +6,11 @@ typedef struct orpheus_builtin_host_tone_State {
     int32_t channels;
     float frequency;
     float amplitude;
+    float offset;
+    bool ready;
+    int32_t missing_blocks;
+    char audio_storage[1];
+    uint32_t _orpheus_config_frames;
 #if defined(__cplusplus)
     alignas(8) bool _orpheus_alive;
 #else
@@ -25,6 +30,8 @@ int orpheus_builtin_host_tone_algorithm(orpheus_builtin_host_tone_State* state, 
    reset 入口可更新运行状态；未声明时清空 algorithm（有 destroy 时先收尾）。 */
 int orpheus_builtin_host_tone_prepare(orpheus_builtin_host_tone_State* state, const OrpheusConfig* config);
 int orpheus_builtin_host_tone_reset(orpheus_builtin_host_tone_State* state);
+int orpheus_builtin_host_tone_set_parameter(orpheus_builtin_host_tone_State* state, const char* key, const OrpheusValue* value);
+int orpheus_builtin_host_tone_register_audio_storage(orpheus_builtin_host_tone_State* state, const OrpheusRegistry* reg);
 #if defined(__cplusplus)
 }
 #endif

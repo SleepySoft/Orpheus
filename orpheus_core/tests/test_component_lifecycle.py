@@ -179,7 +179,9 @@ def test_batch_rechecks_earlier_components_after_later_builds(api, monkeypatch):
         return library
     monkeypatch.setattr(ComponentBuilder, "build_component", fake_build)
     first = client.post("/api/projects/batch/build-components", headers=headers)
-    assert first.status_code == 400 and "构建期间发生变化" in first.json()["detail"]
+    # 构建期间 late edit 必须拒绝；声明级变化与组件仍脏分别报各自诊断。
+    assert first.status_code == 400 and any(
+        text in first.json()["detail"] for text in ("构建期间发生变化", "仍无最新构建产物"))
     second = client.post("/api/projects/batch/build-components", headers=headers)
     assert second.status_code == 200, second.text
     assert second.json()["built"] == [CID]

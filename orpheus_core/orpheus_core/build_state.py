@@ -132,8 +132,10 @@ def inputs(info, project_root, build_dir):
         for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
             key = line.split(":", 1)[0]
             # 包括链接参数和用户自定义 option；排除切换导入包产生的位置缓存。
+            # MAKEFILES 计数随每次 configure 的组件集合抖动，与编译结果无关，排除以免全量误重建。
             if ("=" in line and ":" in line and not line.startswith(("#", "//"))
                     and key != "ORPHEUS_EXTRA_COMPONENT_DIRS"
+                    and key != "CMAKE_NUMBER_OF_MAKEFILES"
                     and not key.endswith(("_SOURCE_DIR", "_BINARY_DIR", "_IS_TOP_LEVEL"))):
                 toolchain[key] = line.split("=", 1)[1]
         for key in ("CMAKE_C_COMPILER", "CMAKE_CXX_COMPILER", "CMAKE_TOOLCHAIN_FILE"):

@@ -37,11 +37,22 @@ export default function useEditLease() {
     if (!heldToken) return undefined;
     let active = true;
     let renewing = false;
+    let reacquiring = false;
     const token = heldToken;
+    // 令牌过期（常见于后台标签页定时器被浏览器节流）时，先无抢占重取；
+    // 只有工作区已被其它页面持有或服务器持续不可达才放弃编辑权。
     const check = () => {
-      if (active && !api.getEditToken()) lose('编辑权已过期，未保存内容仍保留，请接管并刷新。');
+      if (!active || api.getEditToken() || reacquiring) return;
+      reacquiring = true;
+      api.acquireEditing()
+        .then((result) => { if (active) granted(result); })
+        .catch((error) => {
+          if (active) lose(`编辑权已过期或被其它页面接管：${api.errorDetail(error)}。未保存内容仍保留，请刷新后接管。`);
+        })
+        .finally(() => { reacquiring = false; });
     };
     const timer = setInterval(async () => {
+      if (!active) return;
       check();
       if (!api.getEditToken() || renewing) return;
       renewing = true;
@@ -49,7 +60,9 @@ export default function useEditLease() {
         const result = await api.renewEditing(token);
         if (active) api.setEditToken(token, result.expires_in);
       } catch (error) {
-        if (active) lose(`编辑权已失效或连接中断：${api.errorDetail(error)}。未保存内容仍保留。`);
+        // 单次续约失败（网络抖动/服务器繁忙）不立即失权；令牌仍有效则下轮重试，
+        // 真正过期后由 check() 走无抢占重取，重取失败才失权。
+        if (active && !api.getEditToken()) lose(`编辑权已失效或连接中断：${api.errorDetail(error)}。未保存内容仍保留。`);
       } finally {
         renewing = false;
       }

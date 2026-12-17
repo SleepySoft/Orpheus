@@ -84,8 +84,8 @@ def rig(tmp_path, monkeypatch):
     project = tmp_path / "workspace" / "demo"
     project.mkdir(parents=True)
     builtin = Path("components/orpheus/builtin")
-    for cid in ("device_in", "gain", "device_out", "wav_out", "task_source", "host_audio", "signal_gen", "null_sink",
-                "delay_line", "channel_selector", "audio_reblock_fifo"):
+    for cid in ("device_in", "gain", "device_out", "wav_out", "task_source", "host_audio", "host_tone", "signal_gen",
+                "null_sink", "delay_line", "channel_selector", "audio_reblock_fifo"):
         shutil.copytree(ROOT / builtin / cid, tmp_path / builtin / cid)
     doc = {
         "version": "0.1.0", "target": "win", "flow_mode": "task_sequence",
@@ -852,6 +852,20 @@ def test_replay_source_and_order_are_isolated_from_device_debug(rig):
         assert rig.log.read_text().splitlines().count("continue") == 1
         assert c.post(API + "/command", json={**key, "op": "history", "start_frame": 0, "count": 1}).is_success
         assert c.post(API + "/close", json=key).json()["complete"]
+
+
+def test_host_tone_input_is_replayable_like_host_audio(rig):
+    doc = replay_example()
+    node = next(n for n in doc["graph"]["nodes"] if n["id"] == "vehicle")
+    node["component"] = "orpheus.builtin.host_tone"
+    node["params"] = {"channels": 2}
+    rig.path.write_text(json.dumps(doc), encoding="utf-8")
+    with TestClient(rig.server, client=("127.0.0.1", 50000)) as c:
+        acquire(c)
+        opened = c.post(API + "/open", json=REPLAY)
+        assert opened.status_code == 200, opened.text
+        assert [(b["node"], b["channels"], b["channel_offset"])
+                for b in opened.json()["host_replay"]["inputs"]] == [("vehicle", 2, 0), ("audio_in", 30, 2)]
 
 
 def test_replay_refuses_devices_wrong_quantum_width_and_partial_sources_before_build(rig):

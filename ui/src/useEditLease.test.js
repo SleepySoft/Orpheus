@@ -50,15 +50,28 @@ test('StrictMode 只申请一次，续租不会重新抢权', async () => {
   expect(api.renewEditing).toHaveBeenCalledWith('first');
 });
 
-test('续租失败立即只读，保留状态且不自动抢回', async () => {
+test('续租失败不立即失权，令牌仍有效则保持编辑且不重抢', async () => {
   await mount();
-  api.renewEditing.mockRejectedValue(new Error('被接管'));
+  api.renewEditing.mockRejectedValue(new Error('网络抖动'));
   await act(async () => { jest.advanceTimersByTime(10000); });
-  expect(latest.canEdit).toBe(false);
-  expect(latest.canEditRef.current).toBe(false);
-  expect(latest.message).toContain('未保存内容仍保留');
-  await act(async () => { jest.advanceTimersByTime(60000); });
+  expect(latest.canEdit).toBe(true);
   expect(api.acquireEditing).toHaveBeenCalledTimes(1);
+  // 令牌真正过期后由 check() 无抢占静默重取，重取成功继续保持编辑。
+  await act(async () => { jest.advanceTimersByTime(60000); });
+  expect(latest.canEdit).toBe(true);
+  expect(api.acquireEditing).toHaveBeenCalledTimes(2);
+});
+
+test('续租失败后令牌真过期，静默重取成功则恢复编辑', async () => {
+  await mount();
+  api.renewEditing.mockRejectedValue(new Error('网络抖动'));
+  api.acquireEditing.mockResolvedValue({ token: 'second', expires_in: 30 });
+  await act(async () => { jest.advanceTimersByTime(10000); });
+  expect(latest.canEdit).toBe(true);
+  act(() => api.setEditToken(null));
+  await act(async () => { jest.advanceTimersByTime(10000); });
+  expect(api.acquireEditing).toHaveBeenCalledTimes(2);
+  expect(latest.canEdit).toBe(true);
 });
 
 test('接管期间只读，重新加载成功后才启用，长载入也持续续租', async () => {
@@ -90,14 +103,28 @@ test('接管加载失败释放租约，不能在旧快照上继续写', async ()
   expect(api.releaseEditing).toHaveBeenCalledWith('second');
 });
 
-test('后台恢复时发现本地租约到期立即只读；关闭以 keepalive 释放', async () => {
+test('后台恢复时发现本地租约到期先静默重取，成功则无需接管', async () => {
   await mount();
+  api.acquireEditing.mockResolvedValue({ token: 'second', expires_in: 30 });
   act(() => {
     api.setEditToken(null);
     window.dispatchEvent(new Event('focus'));
   });
+  await act(async () => {});
+  expect(api.acquireEditing).toHaveBeenCalledTimes(2);
+  expect(latest.canEdit).toBe(true);
+});
+
+test('租约到期且重取被拒才转为只读；关闭以 keepalive 释放', async () => {
+  await mount();
+  api.acquireEditing.mockRejectedValueOnce(new Error('其他页面编辑'));
+  act(() => {
+    api.setEditToken(null);
+    window.dispatchEvent(new Event('focus'));
+  });
+  await act(async () => {});
   expect(latest.canEdit).toBe(false);
-  expect(latest.message).toContain('已过期');
+  expect(latest.message).toContain('未保存内容仍保留');
 });
 
 test('旧页面失权后迟到的续租成功不能恢复写权限', async () => {

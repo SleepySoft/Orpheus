@@ -473,11 +473,18 @@ def create_app(project_root: Path, *,
                     built.append(cid)
                     if on_progress:
                         on_progress(f"编译完成 {cid}", (index, len(dirty)))
-                if not declarations_unchanged() or any(
-                    not component_status(project_builder.registry.get(cid), project_builder)["build"]["current"]
-                    for cid in component_ids
-                ):
-                    raise BuildError("工程组件在构建期间发生变化，未启动运行；请刷新后重试")
+                if not declarations_unchanged():
+                    current = rec.current_dependency_versions()
+                    changed = sorted(str(p) for p in relevant
+                                     if current.get(p, (0, 0, ""))[2] != rec.dependency_versions[p][2])
+                    raise BuildError("工程组件在构建期间发生变化，未启动运行；请刷新后重试"
+                                     + (f"（变化文件：{'、'.join(changed)}）" if changed else ""))
+                still_dirty = [cid for cid in component_ids
+                               if not component_status(project_builder.registry.get(cid),
+                                                       project_builder)["build"]["current"]]
+                if still_dirty:
+                    raise BuildError("组件构建后仍无最新构建产物，未启动运行："
+                                     + "、".join(still_dirty))
         except (BuildError, BuildStateError, OSError, ValueError, yaml.YAMLError, jsonschema.ValidationError) as exc:
             raise HTTPException(400, f"组件构建失败：{exc}") from exc
         return built

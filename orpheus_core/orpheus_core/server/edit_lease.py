@@ -12,7 +12,9 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 EDIT_HEADER = "X-Orpheus-Edit-Token"
-LEASE_SECONDS = 30
+# 后台标签页定时器会被浏览器节流到约 1 分钟一次，租约必须明显长于该间隔，
+# 否则切走再回来必然失权；页面每 10s 主动续约，120s 留有充足重试余量。
+LEASE_SECONDS = 120
 
 
 class LeaseRequest(BaseModel):

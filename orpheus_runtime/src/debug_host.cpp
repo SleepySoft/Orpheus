@@ -70,7 +70,8 @@ struct Config {
         for (const auto& kv : plan.node_configs) {
             const NodeConfig& n = kv.second;
             const std::string prefix = "orpheus.builtin.";
-            const bool host_audio = host_replay && n.component == prefix + "host_audio";
+            const bool host_audio = host_replay &&
+                (n.component == prefix + "host_audio" || n.component == prefix + "host_tone");
             const bool clock = host_replay && n.component == prefix + "task_source";
             const bool fifo = host_replay && n.component == prefix + "audio_reblock_fifo";
             const bool sine = graph_source && n.component == prefix + "signal_gen" && kv.first == plan.entry_nodes.front();
