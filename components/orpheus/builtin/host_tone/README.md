@@ -1,5 +1,11 @@
 # orpheus.builtin.host_tone — 宿主音频正弦源
 
+## 原图调试
+
+本机「调试原输入」可直接观察由原 Task 节拍驱动的 out 波形。没有外部宿主喂数时依然执行这个节点已有的正弦分支，保留工程频率、幅度、偏置和跨块相位；不会改用调试工作台的合成输入。图输入若本来依赖一个外部宿主且没有本地替代源，必须另有可用的数据适配器。
+
+[原输入调试的文件、时钟与本地边界](../../../../docs/HOW/reference/audio-inspection-and-stepping.md#本地工程的原输入调试)。
+
 ## 用途与典型接线
 
 `host_audio` 的离线替代源：同一 Task tick 驱动下，按 `frequency` / `amplitude` 交付多通道正弦。

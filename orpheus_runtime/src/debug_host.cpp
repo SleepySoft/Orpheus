@@ -42,6 +42,61 @@ std::string setting(const NodeConfig& n, const std::string& key, std::string fal
     return it == n.params.end() ? fallback : it->second;
 }
 
+void validate_workspace_graph(const Plan& plan, const Format& f, uint64_t duration) {
+    // Python authorizes native workspace implementations before launching this
+    // mode. These checks limit the Runtime IO surface, not the native DLL code.
+    const auto& task = plan.tasks.front();
+    const auto& root = plan.entry_nodes.front();
+    const auto it = plan.node_configs.find(root);
+    require(!task.id.empty() && task.entry_nodes == plan.entry_nodes &&
+            task.sample_rate == f.rate && task.schedule_tick == f.quantum &&
+            plan.block_size && plan.block_size % f.quantum == 0 &&
+            task.block_size == plan.block_size && it != plan.node_configs.end(),
+            "workspace-graph requires a consistent single-task schedule");
+    const std::string prefix = "orpheus.builtin.";
+    const bool wav = it->second.component == prefix + "wav_in";
+    require((wav || it->second.component == prefix + "task_source") &&
+            (!wav || (plan.duration_frames && !setting(it->second, "file_path").empty())) &&
+            duration && duration <= uint64_t(f.rate) * 10 && duration % f.quantum == 0,
+            "workspace-graph requires an offline entry and full quanta (at most ten seconds)");
+
+    static const std::set<std::string> excluded = {
+        "device_in", "device_out", "embed_in", "embed_out", "sport_tdm_in", "sport_tdm_out",
+        "access_bridge", "async_bridge", "uart_link", "platform_hook", "mp3_in", "sweep_record"
+    };
+    for (const auto& entry : plan.node_configs) {
+        const auto& node = entry.second;
+        const auto& id = node.component;
+        require(!id.empty() && id.find_first_not_of(
+                "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") == std::string::npos &&
+                node.library_path.empty() && node.task == task.id,
+                "invalid workspace-graph component, task or library override");
+        const std::string builtin = id.compare(0, prefix.size(), prefix) == 0 ? id.substr(prefix.size()) : "";
+        require(!excluded.count(builtin) &&
+                ((builtin != "wav_in" && builtin != "task_source") || entry.first == root),
+                "workspace-graph disallows external components and extra sources");
+        if (builtin == "wav_out")
+            require(setting(node, "file_path").empty(), "workspace-graph wav_out must not write a file");
+        if (builtin == "host_audio")
+            require(setting(node, "mode") == "1", "workspace-graph disallows external host audio input");
+        if (builtin == "host_tone" || builtin == "host_audio") {
+            // The tone uses its internal oscillator; host_audio nodes are sinks.
+            // The workspace Session never submits or exports external audio.
+            const bool tone = builtin == "host_tone";
+            require(node.host_ports.size() <= 1, "unsupported workspace-graph host audio binding");
+            for (const auto& port : node.host_ports)
+                require(!port.connected && port.port == (tone ? "in" : "out") &&
+                        port.slot == "samples" && port.status == (tone ? "ready" : "valid") &&
+                        port.access == (tone ? "write" : "read"),
+                        "unsupported workspace-graph host audio binding");
+        } else {
+            require(node.host_ports.empty(), "workspace-graph disallows external host bindings");
+        }
+    }
+    for (const auto& entry : plan.buffers)
+        require(!entry.second.task_bridge, "workspace-graph disallows cross-task bridges");
+}
+
 struct Config {
     Format format{};
     std::string input, output;
@@ -51,7 +106,7 @@ struct Config {
     HostReplay replay;
 
     Config(const Plan& plan, uint32_t seconds, const std::string& mode, bool only)
-        : waveforms_only(only), graph_source(mode == "graph"),
+        : waveforms_only(only), graph_source(mode == "graph" || mode == "workspace-graph"),
           graph_frames(plan.duration_frames ? plan.duration_frames : uint64_t(plan.sample_rate) * 10) {
         const bool host_replay = mode == "host-replay";
         // 只允许已知无外部作用的内置组件。没有挂接任意 DLL、设备名、环回或跨时钟补偿。
@@ -64,9 +119,14 @@ struct Config {
         auto& f = format;
         f.rate = plan.sample_rate;
         f.quantum = plan.schedule_tick;
+        const bool workspace = mode == "workspace-graph";
         require(plan.tasks.size() == 1 && plan.entry_nodes.size() == 1 &&
                 f.rate >= 8000 && f.rate <= 192000 && f.quantum && f.quantum <= 4096 &&
-                f.quantum == plan.block_size, "single fixed-rate task required");
+                (workspace || f.quantum == plan.block_size), "single fixed-rate task required");
+        if (workspace) {
+            validate_workspace_graph(plan, f, graph_frames);
+            return;
+        }
         for (const auto& kv : plan.node_configs) {
             const NodeConfig& n = kv.second;
             const std::string prefix = "orpheus.builtin.";
@@ -532,7 +592,7 @@ public:
         j["next_source_frame"] = r.next.load();
         j["sample_rate"] = f.rate;
         j["block_size"] = f.quantum;
-        j["source"] = source_;
+        j["source"] = source_ == "workspace-graph" ? "graph" : source_;
         if (j.at("paused").get<bool>() && !plan_.graph_parameter_slots.empty()) {
             j["graph_parameters"] = json::array();
             for (const auto& slot : plan_.graph_parameter_slots) {
@@ -706,13 +766,14 @@ int main(int argc, char** argv) {
                 waveforms_only = true;
             } else throw std::invalid_argument("unknown option");
         }
-        require((source == "synthetic" || source == "device" || source == "host-replay" || source == "graph")
+        require((source == "synthetic" || source == "device" || source == "host-replay" || source == "graph" || source == "workspace-graph")
                 && seconds && seconds <= 10,
-                "expected --source synthetic|device|host-replay|graph --capture-seconds 1..10");
+                "expected --source synthetic|device|host-replay|graph|workspace-graph --capture-seconds 1..10");
 #ifndef _WIN32
         require(source != "device", "device debug requires Windows");
 #endif
-        const Plan plan = source == "host-replay" ? Plan::load_local_replay(argv[1]) : Plan::load_from_file(argv[1]);
+        const Plan plan = (source == "host-replay" || source == "workspace-graph")
+            ? Plan::load_local_replay(argv[1]) : Plan::load_from_file(argv[1]);
         Session session(plan, argv[2], source, seconds, waveforms_only);
         return serve(session);
     } catch (const std::invalid_argument& error) {

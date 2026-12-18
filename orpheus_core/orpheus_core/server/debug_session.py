@@ -22,6 +22,7 @@ from orpheus_core.bridge.identity import build_identity
 
 from orpheus_core.compiler import CompileError, ExecutionPlan, GraphCompiler
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project, project_to_dict
+from orpheus_core.server.debug_workspace import configure_workspace_graph, native_source
 from orpheus_core.server.edit_lease import EDIT_HEADER, LEASE_SECONDS
 from orpheus_core.server.manager import ProjectError, ProjectRecord
 from orpheus_core.subgraph import flatten_project_with_sources
@@ -287,7 +288,10 @@ def _compile(root: Path, project: Project, registry, seconds: int,
         raise HTTPException(400, "需要单入口、单时钟、固定整拍的本机图，不支持裁剪或外部资源")
     if not (8000 <= plan.sample_rate <= 192000 and 1 <= plan.block_size <= 4096):
         raise HTTPException(400, "调试仅支持 8000..192000 Hz，块长 1..4096")
-    for node, cfg in plan.node_configs.items():
+    workspace_graph = graph_source and native_source(plan) == "workspace-graph"
+    if workspace_graph:
+        configure_workspace_graph(root, project, registry, plan)
+    for node, cfg in (() if workspace_graph else plan.node_configs.items()):
         cid = cfg["component"]
         if (cid not in allowed or plan.implementations.get(cid) != {"kind": "source"}
                 or (cfg.get("host_ports") and cid not in _HOST_FEEDABLE)):
@@ -307,14 +311,14 @@ def _compile(root: Path, project: Project, registry, seconds: int,
     layout = []
     if replay:
         layout = _replay_inputs(plan)
-    elif graph_source:
+    elif graph_source and not workspace_graph:
         sources = [n for n, cfg in plan.node_configs.items() if cfg["component"] == _SIGNAL_SOURCE]
         if sources != plan.entry_nodes:
             raise HTTPException(400, "原图需要唯一的正弦信号源作为调试入口")
         frames = plan.duration_frames or plan.sample_rate * 10
         if frames % plan.block_size:
             raise HTTPException(400, "正弦源的运行时长须包含完整音频块，请调整时长或块长")
-    else:
+    elif not graph_source:
         sources = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_in"]
         outputs = [n for n, c in plan.node_configs.items() if c["component"] == "orpheus.builtin.device_out"]
         if sources != plan.entry_nodes or len(outputs) > 1:
@@ -461,7 +465,7 @@ class _Host:
             path.write_text(json.dumps(vars(plan), ensure_ascii=False, allow_nan=False),
                             encoding="utf-8", newline="\n")
             command = [str(exe), str(path), str(components), "--source", source]
-            if source != "graph":
+            if source not in ("graph", "workspace-graph"):
                 command.extend(("--capture-seconds", str(seconds)))
             if waveforms_only:
                 command.extend(("--waveforms-only", "1"))
@@ -690,7 +694,7 @@ class _Session:
             stop_phases=limits.get("stop_phases") is True,
             snapshot=bool(self.snapshot_limit), recording=limits.get("recording") is True)
         if self.identity["source"] == "graph" and (reply.get("feed") != "graph" or "capture" in reply):
-            raise HTTPException(503, "调试宿主未直接使用原图的正弦源")
+            raise HTTPException(503, "调试宿主未直接使用原图输入")
         if self.replay_inputs:
             replay, capture = reply.get("host_replay"), reply.get("capture")
             frames = self.identity["capture_seconds"] * self.plan.sample_rate
@@ -752,7 +756,7 @@ class _Session:
         if op == "return_live" and not self.identity["capabilities"]["return_live"]:
             raise HTTPException(400, "当前输入没有现场设备，不能重返现场")
         if op == "history" and not self.identity["capabilities"]["history"]:
-            raise HTTPException(400, "原图正弦调试不接收外部录波")
+            raise HTTPException(400, "原图输入调试不接收外部录波")
         if op.startswith("record_") and not self.identity["capabilities"].get("recording"):
             raise HTTPException(409, "当前调试宿主不支持输出录制，请更新后重开调试")
         command = body.get("command_id")
@@ -771,7 +775,7 @@ class _Session:
         if op in _MOVES and self.replay_inputs and self.last.get("host_replay", {}).get("terminal"):
             raise HTTPException(409, "本段回放已结束，仍可读取历史；如需重跑请关闭后重新打开")
         if op in _MOVES and self.identity["source"] == "graph" and self.last.get("terminal"):
-            raise HTTPException(409, "正弦源已结束；如需重跑请关闭后重新打开")
+            raise HTTPException(409, "本段原输入已结束；如需重跑请关闭后重新打开")
         if op in _MOVES and args["pause_id"] != self.last.get("pause_id"):
             raise HTTPException(409, "暂停点已变化，请刷新状态")
         if op == "set_graph_parameter" and (self.last.get("state") != "PAUSED"
@@ -925,7 +929,8 @@ class DebugSessionManager:
                              else {"reason": _DEVICE_PLATFORM_REASON})
         options["original_source"] = (
             "graph" if options["graph"].get("available")
-            or any(n.component == _SIGNAL_SOURCE for n in rec.project.graph.nodes.values()) else "device"
+            or any(n.component in {_SIGNAL_SOURCE, _TASK_SOURCE, "orpheus.builtin.wav_in"}
+                   for n in rec.project.graph.nodes.values()) else "device"
         )
         return options
 
@@ -946,7 +951,7 @@ class DebugSessionManager:
         if not isinstance(source, str) or source not in _NATIVE_SOURCES:
             raise HTTPException(400, "请明确选择 graph、synthetic、device 或 host_replay")
         if source == "graph" and "capture_seconds" in body:
-            raise HTTPException(400, "原图正弦调试不使用外部录波时长")
+            raise HTTPException(400, "原输入调试不使用外部录波时长")
         component_node = body.get("component_node")
         if "component_node" in body:
             if not isinstance(component_node, str) or not component_node or source != "graph":
@@ -979,7 +984,8 @@ class DebugSessionManager:
                 unchanged = False
             if not unchanged:
                 raise HTTPException(409, "构建期间工程或依赖已更改，请重新加载后打开调试")
-            host = _Host(binary, root / "build" / "components", plan, _NATIVE_SOURCES[source], seconds, waveforms_only)
+            host_source = native_source(plan) if source == "graph" else _NATIVE_SOURCES[source]
+            host = _Host(binary, root / "build" / "components", plan, host_source, seconds, waveforms_only)
             session = _Session(owner, rec, plan, source, seconds, host, layout, paths, component_node)
             status = session.execute({"op": "status"})
             if component_node is not None:
