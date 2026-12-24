@@ -20,7 +20,7 @@
 重新生成组件壳。
 
 无内存分配、阻塞或 IO；必需 Buffer 缺失、帧数不足或通道不匹配返回错误。
-完整示例见 [interface_delivery_demo.yaml](../../../../examples/interface_delivery_demo.yaml)。
+完整示例见 [recipe_linear_gain.yaml](../../../../examples/05_effects_workbench/recipe_linear_gain.yaml)。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

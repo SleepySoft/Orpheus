@@ -33,8 +33,8 @@ PC 宿主可全速推进；按现实时间等待取决于宿主 pacing。
 接口级连接不再接受 `every/phase` 再次分频。绘图用 `drive_divide`
 不参与执行、不补调、不管理 Buffer。
 
-对应示例：[纯触发分频与扇出](../../../../examples/trigger_source_demo.yaml)、
-[Task 参数链](../../../../examples/task_sequence_demo.yaml)、
+对应示例：[触发分频示例](../../../../examples/09_control_envelope/recipe_relay.yaml)、
+[Task 计算示例](../../../../examples/09_control_envelope/recipe_formula.yaml)、
 [独立触发异步缓冲](../../../../examples/11_host_multitask/project.yaml)。
 
 `duration_s` 是离线宿主运行时长提示（秒，0 保留宿主默认），不改变 Task 节拍或停止 DSP 外部时钟。

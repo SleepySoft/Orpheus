@@ -1,0 +1,44 @@
+name: Channel group gain ramp
+category: Gain & Dynamics
+description: Block-level dB request, explicit per-sample recursion or intra-frame power envelope, channel mapping and bypass/mute. Each real in arrival advances once; algorithm delivers out first, then optional gain0 end-of-block applied linear gain. 1×1 control payload does not change event time quantum; bypass gain is 1, mode 2 mute gain is 0.
+ports:
+  gain_db_slot:
+    name: Gain slot
+  freeze_slot:
+    name: Freeze slot
+parameters:
+  gain_db:
+    name: Target gain
+  ramp_ms:
+    name: Ramp time
+  channels:
+    name: Channels
+  num_rampers:
+    name: Ramper count
+  chan_map:
+    name: Channel mapping
+  execution_mode:
+    name: Execution mode (0 block request, 1 per-sample recursion, 2 intra-frame power)
+  current_gains:
+    name: Current linear gain per group
+  target_gains:
+    name: Target linear gain per group
+  coefficients:
+    name: Per-sample multiplier per group
+  remaining_blocks:
+    name: Remaining blocks per group
+  freeze:
+    name: Freeze explicit envelope
+  gain_output:
+    name: Output end-of-block channel gain
+  gain_channel:
+    name: Observation channel (0-based)
+bulk_slots:
+  current_gains:
+    name: Current linear gain per group
+  target_gains:
+    name: Target linear gain per group
+  coefficients:
+    name: Per-sample multiplier per group
+  remaining_blocks:
+    name: Remaining blocks per group

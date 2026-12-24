@@ -27,18 +27,21 @@ test('配方复制为完整工程后可从工程列表打开', async ({ page, re
   expect(compiled.ok(), await compiled.text()).toBeTruthy();
 });
 
-test('推荐菜单只有十二个系列，播放器可导入并展开用途模块', async ({ page, request }) => {
+test('推荐菜单只包含公开示例，播放器可导入并展开用途模块', async ({ page, request }) => {
   const examples = await (await request.get('/api/examples')).json();
-  expect(examples).toHaveLength(13);
-  expect(examples[0]).toBe('01_music_player');
-  expect(examples[11]).toBe('12_platform_deployment');
-  expect(examples[12]).toBe('16_stereo_clarity');
+  const exampleRoot = path.resolve(__dirname, '../../examples');
+  const expected = fs.readdirSync(exampleRoot, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(exampleRoot, entry.name, 'project.yaml')))
+    .map((entry) => entry.name).sort();
+  expect(examples).toEqual(expected);
+  expect(examples).toEqual(expect.arrayContaining(['01_music_player', '12_platform_deployment', '16_stereo_clarity', '17_stereo_clarity_pro']));
+  expect(examples).not.toContain('test_fixtures');
   expect(examples).not.toContain('wav_gain_biquad');
 
   await page.goto('/');
   await page.getByRole('button', { name: '工程', exact: true }).click();
   const selector = page.getByLabel('导入示例', { exact: true });
-  await expect(selector.locator('option')).toHaveCount(14);
+  await expect(selector.locator('option')).toHaveCount(examples.length + 1);
   page.once('dialog', (dialog) => dialog.accept(name));
   await selector.selectOption('01_music_player');
   await expect(page.getByLabel('当前工程', { exact: true })).toHaveValue(name);

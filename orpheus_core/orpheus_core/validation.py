@@ -233,6 +233,13 @@ def _check_parameter(
     value_path = f"{graph_path}.nodes[{node_index}].params.{param_id}"
     param_type = param.get("type", "float")
 
+    if param.get("kind") == "bulk" and isinstance(value, list):
+        element_param = dict(param)
+        element_param.pop("kind", None)
+        for element in value:
+            _check_parameter(node_id, node_index, element_param, element, report, graph_path)
+        return
+
     valid_type = {
         "float": isinstance(value, (int, float)) and not isinstance(value, bool),
         "int": isinstance(value, int) and not isinstance(value, bool),
@@ -448,7 +455,8 @@ def validate_project(
 
     try:
         flat = flatten_project(project)
-        plan = GraphCompiler(project_registry).compile(flat, target=target)
+        backend = "dynamic" if flat.extra.get("graph_parameter_slots") else None
+        plan = GraphCompiler(project_registry).compile(flat, target=target, backend=backend)
         for warning in plan.warnings:
             report.add_warning("compile", warning)
         if plan.ignored_nodes:

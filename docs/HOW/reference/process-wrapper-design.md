@@ -798,7 +798,7 @@ UI 确实先保存再调用脚本，脚本失败不会被显示为组件生成�
 首批配置示例见 [常量源](../../../components/orpheus/builtin/constant_source/component.yaml)、
 [线性增益](../../../components/orpheus/builtin/linear_gain/component.yaml)、
 [空终点](../../../components/orpheus/builtin/null_sink/component.yaml)，
-组合图见 [接口交付示例](../../../examples/interface_delivery_demo.yaml)。
+组合图见 [接口到达示例](../../../examples/05_effects_workbench/recipe_arrival.yaml)。
 首批采用固定数量、交错 f32 音频接口及 float/int/bool 标量；
 后续已扩展字符串、生命周期、固定数组/私有 BULK 及有界动态引脚，
 当前范围以路线图为准，尚未支持的声明明确拒绝。

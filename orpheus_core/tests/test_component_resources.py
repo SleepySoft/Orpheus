@@ -37,7 +37,7 @@ def test_library_resource_content_is_original(resources):
     assert by_path["generated/component_shell.c"]["group"] == "生成代码"
     assert ".env" not in by_path and "cache.dll" not in by_path and "build/private.c" not in by_path
     file = client.get("/api/components/orpheus.builtin.gain/resources", params={"file": "component.yaml"})
-    assert file.json()["content"] == (package / "component.yaml").read_text(encoding="utf-8")
+    assert file.json()["content"] == (package / "component.yaml").read_bytes().decode("utf-8")
 
 
 @pytest.mark.parametrize("path", ["../component.yaml", "user/../../secret.txt", "C:/Windows/win.ini",

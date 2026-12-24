@@ -19,7 +19,7 @@
 重新生成组件壳。默认属于文件时钟域，采样率与块长来自工程。
 
 无内存分配、阻塞或 IO；缺失输出 Buffer 会返回错误。
-完整示例见 [interface_delivery_demo.yaml](../../../../examples/interface_delivery_demo.yaml)。
+完整示例见 [recipe_energy.yaml](../../../../examples/06_measurement_workbench/recipe_energy.yaml)。
 
 <!-- ORPHEUS_DECLARED_INTERFACE_REFERENCE -->
 

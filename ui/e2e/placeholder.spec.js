@@ -3,7 +3,7 @@ const { test, expect } = require('./editor-test');
 const name = `e2e_placeholder_${Date.now()}`;
 
 test.beforeAll(async ({ request }) => {
-  expect((await request.post('/api/projects', { data: { name, from_example: 'recycled/legacy-2026-12/placeholder_demo' } })).ok()).toBeTruthy();
+  expect((await request.post('/api/projects', { data: { name, from_example: 'test_fixtures/placeholder_demo' } })).ok()).toBeTruthy();
   const doc = await (await request.get(`/api/projects/${name}`)).json();
   doc.subcomponents = [{
     id: 'unused', name: '未实例化模块', ports: [],
@@ -26,6 +26,7 @@ test('人工配置占位接口、编辑 TODO、全量查找并保存恢复', asy
   await page.locator('.toolbar select').first().selectOption(name);
   await expect(page.getByText(`已打开工程 ${name}`)).toBeVisible();
   await page.getByRole('button', { name: 'TODO', exact: true }).click();
+  await page.getByRole('checkbox', { name: '包含未使用子图' }).check();
   await expect(page.getByRole('button', { name: 'main/pending#implement', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'sub:unused/leaf#leaf', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'main/pending#implement', exact: true }).click();
@@ -50,6 +51,7 @@ test('人工配置占位接口、编辑 TODO、全量查找并保存恢复', asy
   await page.reload();
   await page.locator('.toolbar select').first().selectOption(name);
   await page.getByRole('button', { name: 'TODO', exact: true }).click();
+  await page.getByRole('checkbox', { name: '包含未使用子图' }).check();
   await expect(page.getByText('下一步：读取 model.c 的 FrontProcess，提取 FIR')).toBeVisible();
   await page.getByRole('button', { name: 'sub:unused/leaf#leaf', exact: true }).click();
   await expect(page.locator('.tab.active').filter({ hasText: '未实例化模块' })).toBeVisible();

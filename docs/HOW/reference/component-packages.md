@@ -294,7 +294,7 @@ anc_fxlms同样仅由x驱动，d只提供数据；保留原始参考读出负y�
 累计功率按实际交付的总样本数计算，变长调用不再由最后块长反推；
 提交权重/历史/累计指标后显式emit out(1)，下游失败不回滚。
 detail为非实时派生JSON，frames仍表示正帧调用次数；
-参考[整体FxLMS及实现边界](../../../examples/anc_fxlms_teaching/components/anc_fxlms/README.md)。
+参考[通用自适应滤波实验及边界](../../../examples/08_adaptive_filter_lab/README.md)。
 
 coherence_matrix以in驱动，显式fft_size载荷独立于Task量子；
 保留原f32基2FFT、前半谱EMA、低能量频点计零与非对角均值历史。
@@ -834,7 +834,7 @@ drive_divide 绘图倍率。Task顺序示例使用本组件实现二分频。
 例如 `pattern: "01"` 取第 2、4、6 拍，`pattern: "0111"` 取第 2、3、4、6、7、8 拍。
 全 `0` 可停用支路，空值和非 `0/1` 字符无效。拍型重建生效，复位从第一位开始。
 选中的拍同步发出纯触发，帧位置和 epoch 不被重新编号；多相位不代表均匀的输出频率。
-见[纯驱动源示例](../../../examples/trigger_source_demo.yaml)。
+见[触发与分频示例](../../../examples/09_control_envelope/recipe_relay.yaml)。
 
 wav_out 的 in 是处理入口，但它是终点，没有驱动出口，不隐式续调。
 prepare 为会话分配原有的 16M 个 float 缓存，process 只验证并复制，

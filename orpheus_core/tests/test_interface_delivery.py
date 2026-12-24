@@ -349,7 +349,7 @@ def test_real_component_demo_compiles():
 
     registry = Registry([ROOT / "components"])
     registry.scan()
-    project = ProjectLoader(registry).load(ROOT / "examples" / "recycled" / "legacy-2026-12" / "interface_delivery_demo.yaml")
+    project = ProjectLoader(registry).load(ROOT / "examples" / "test_fixtures" / "interface_delivery_demo.yaml")
     plan = GraphCompiler(registry).compile(project)
     assert plan.entry_nodes == ["source"]
     assert plan.call_graph["source"][0]["output_port"] == 1
@@ -381,7 +381,7 @@ def test_unready_latest_marks_shared_fanout_empty_without_changing_capacity():
                 {"from": "memory:out", "to": "held:in"},
             ],
         },
-    }, ROOT / "examples" / "recycled" / "legacy-2026-12" / "interface_delivery_demo.yaml")
+    }, ROOT / "examples" / "test_fixtures" / "interface_delivery_demo.yaml")
     plan = GraphCompiler(project.registry).compile(project)
     assert {buf["to"]: (buf["frame_count"], buf.get("initially_empty", False))
             for buf in plan.buffers.values()} == {
@@ -429,7 +429,7 @@ int orpheus_test_restart_read_algorithm(orpheus_test_restart_read_State* s,
                 {"from": "source:out", "to": "read:in", "propagate_drive": False},
             ],
         },
-    }, ROOT / "examples" / "recycled" / "legacy-2026-12" / "interface_delivery_demo.yaml")
+    }, ROOT / "examples" / "test_fixtures" / "interface_delivery_demo.yaml")
     manifests = [registry.get(node.component).manifest_path for node in project.graph.nodes.values()]
     compile_delivery_backends(tmp_path, registry, project, manifests, r'''
 #ifndef DYNAMIC

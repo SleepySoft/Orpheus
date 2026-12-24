@@ -82,7 +82,7 @@ def execute_array_graph(tmp_path, registry, plan, captures, *, blocks=3, calls_p
                        f"target_compile_definitions({target} PRIVATE ORPHEUS_BUILDING_COMPONENT)\n"
                        f'set_target_properties({target} PROPERTIES PREFIX "lib" OUTPUT_NAME "{component.replace(".", "_")}" '
                        'WINDOWS_EXPORT_ALL_SYMBOLS ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components" '
-                       'LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components")\n')
+                       'LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components" ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fixture-import-libs")\n')
     result = subprocess.run(["cmake", "--build", str(ROOT / "build"), "--target", "halfcomplex_runner",
                              *[component.replace(".", "_") for component in components]],
                             capture_output=True, text=True, encoding="utf-8")

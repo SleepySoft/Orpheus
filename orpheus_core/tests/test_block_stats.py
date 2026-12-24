@@ -103,7 +103,7 @@ def verify_block_stats(tmp_path, cases, reference=None, trackers=None, tracker_r
                      f'target_include_directories(data_probe_dynamic PRIVATE "{(FIXTURE / "include").as_posix()}")\n'
                      'set_target_properties(data_probe_dynamic PROPERTIES PREFIX "lib" OUTPUT_NAME "orpheus_test_data_probe" '
                      'WINDOWS_EXPORT_ALL_SYMBOLS ON RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components" '
-                     'LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components")\n')
+                     'LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/components" ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fixture-import-libs")\n')
     components = ("level_detect", "channel_router", "wav_in", "wav_out")
     if trackers is not None:
         components += ("level_tracker",)

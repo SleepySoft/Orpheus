@@ -1,8 +1,9 @@
 # Orpheus
 
-> Initial release scope: this repository contains the general-purpose framework only. The `gain_ramper` and `iir_bank` optional components and dependent recipes require separate adaptation. Example audio and screenshots are not distributed; use your own authorized test assets for file-input recipes.
+> Initial release scope: this repository contains the general-purpose framework, generic components, and reviewed example assets. Private projects and unreviewed historical resources are not included.
 
 The project-wide release license is not yet selected; public visibility does not grant additional rights to use, copy or redistribute this project. Third-party dependencies retain their own notices and licenses.
+
 
 English | [简体中文](README.md)
 
@@ -31,6 +32,7 @@ The web front end is soft and approachable instead of "industrial". Menus are at
 
 Every component has documentation, opened with the `</>` mark on its card. You can also browse the [built-in component index](components/orpheus/builtin/README.en.md) by purpose. Projects and nodes support notes for recording how a component is used in the current project. Built-in observation components make signal changes visible directly on the canvas.
 
+![ui](docs/img_ui_components_detail.png)
 
 ### Fun to use
 
@@ -43,6 +45,7 @@ You can tune audio on Windows with your own effect model:
 
 Orpheus then takes over the player's audio and applies your model.
 
+![ui](docs/img_win_audio_devices.png)
 
 ### Industrial and AI-friendly
 

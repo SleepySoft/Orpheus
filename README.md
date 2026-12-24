@@ -1,8 +1,9 @@
 # Orpheus
 
-> 首发范围：本仓库仅包含通用框架。部分历史组件（`gain_ramper`、`iir_bank`）暂未包含；依赖它们的配方需另行适配。示例音频和截图未随仓库提供。如需文件输入，请使用自己拥有合法使用权的测试素材。
+> 首发范围：本仓库包含通用框架、组件和已审核的示例素材。私有工程及初发未审核的测试资源不包含在内。
 
-本项目的整体发布许可尚未确定；公开可见不等于授予额外使用、复制或再分发许可。第三方依赖继续适用其各自保留的许可。
+整体发布许可尚未确定；公开可见不等于授予额外使用、复制或再分发许可。第三方依赖保留各自许可和说明。
+
 
 [English](README.en.md) | 简体中文
 
@@ -54,12 +55,14 @@ An intuitive, easily extensible audio processing framework based on visual progr
 
 所有组件都有说明文档，点击其右上角“</>”标记即可打开。 也可以从[内置组件总览与索引](components/orpheus/builtin/README.md)按用途查找，比较源的区别与调试方式。
 
+![ui](docs/img_ui_components_detail.png)
 
 同时工程和节点还支持项目级别的笔记，在项目笔记中可以描述该组件在本项目中的实际用途。
 
 
 本项目内置各种观测组件，可以方便地看到音频在经过某个组件后产生的变化，直观地观察到组件的效果。
 
+![ui](docs/img_ui_diagram.png)
 
 
 ### 可玩性设计
@@ -70,6 +73,7 @@ An intuitive, easily extensible audio processing framework based on visual progr
 
 它实现了虚拟声卡的功能，我们只需要将播放器的输出指定为CABLE Input，同时在我们的“音频采集”（device_in）组件中指定采集设备为CABLE Input，Orpheus就能“接管”播放器的声音。
 
+![ui](docs/img_win_audio_devices.png)
 
 
 同时在“设备输出”（device_out）组件中指定输出的设备（如耳机），我们就能听到我们自己调制的音效了！

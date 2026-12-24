@@ -133,9 +133,9 @@ def test_trigger_selector_obeys_pattern_in_both_backends(tmp_path, pattern, sele
 
 
 @pytest.mark.parametrize("recipe", [
-    "recycled/legacy-2026-12/trigger_source_demo.yaml",
-    "recycled/legacy-2026-12/task_sequence_demo.yaml",
-    "recycled/legacy-2026-12/trigger_async_buffer_demo.yaml",
+    "test_fixtures/trigger_source_demo.yaml",
+    "test_fixtures/task_sequence_demo.yaml",
+    "test_fixtures/trigger_async_buffer_demo.yaml",
     "13_host_replay_debug/project.yaml",
 ])
 def test_task_source_examples_use_real_interfaces(recipe):

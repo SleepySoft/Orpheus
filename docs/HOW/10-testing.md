@@ -84,3 +84,7 @@ python -m pytest orpheus_core\tests\test_pool_delay.py -q
 - 实时路径禁止动态分配、阻塞、文件和网络 IO。
 - 组件入口必须用统一宏导出。
 - 源码保持 UTF-8 无 BOM。
+
+## Windows MSVC test environment
+
+The CLI build loads the MSVC developer environment automatically. Some older Python regression tests also invoke `cmake --build` directly, however. Run `python -m pytest orpheus_core/tests/` from the **x64 Native Tools Command Prompt for VS 2022** (with the project virtual environment activated), or use the documented `scripts/verify.ps1` entry point with the correct developer environment. Before executing native regression tests, verify that `cl`, `cmake`, `ninja` and the Windows SDK `LIB` paths are available. `LNK1181` for `ws2_32.lib` is a missing SDK environment, not a DSP numerical failure. Set `VSLANG=1033` if localized MSVC diagnostics cause UTF-8 decoding errors. Physical device tests require separately configured and authorized hardware; do not infer hardware or audio-quality acceptance from offline regressions.

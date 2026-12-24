@@ -105,3 +105,16 @@ def test_full_build_includes_the_workbench_host(tmp_path: Path, monkeypatch) -> 
     result = CliRunner().invoke(cli, ["--project-root", str(tmp_path), "build"])
     assert result.exit_code == 0, result.output
     assert "orpheus_debug_host" in targets
+
+
+def test_validate_bulk_array_and_graph_parameter_slot_examples() -> None:
+    runner = CliRunner()
+    result = runner.invoke(cli, [
+        "--project-root", str(ROOT), "validate", "--json",
+        str(ROOT / "examples/04_speaker_management/recipe_pool.yaml"),
+        str(ROOT / "examples/15_parameter_slots_debug/project.yaml"),
+    ])
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.output)
+    assert payload["summary"]["valid"] == 2
+    assert all(report["stages"]["compile"] == "passed" for report in payload["projects"])

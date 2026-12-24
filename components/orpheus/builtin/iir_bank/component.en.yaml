@@ -1,0 +1,30 @@
+name: Cascaded biquad filter bank
+category: Filter & EQ
+description: Configurable-stage DF2T cascade; five coefficients in order [b0,b1,b2,a1,a2]; differs from direct-form polynomial iir
+ports:
+  ready:
+    name: Filter done trigger
+  processing_enabled_slot:
+    name: Process enable (0 outputs positive zero and freezes history) slot
+parameters:
+  channels:
+    name: Channels
+  num_stages:
+    name: Stages
+  coefs_mode:
+    name: Coefficient mode
+  coefs:
+    name: Initial coefficients (unspecified part keeps unit sections)
+  initial_coefs_per_channel:
+    name: Per-channel initial coefficients (empty uses coefs)
+    description: per_channel mode uses compact CSV expanded by num_stages to a fixed 80-item span per channel; only the current mode's BULK slots are registered
+  processing_enabled:
+    name: Process enable (0 outputs positive zero and freezes history)
+  stages_per_channel:
+    name: Actual stages per channel (empty uses common stages)
+    description: When non-empty, strictly provide channels integers from 0 to num_stages; stage 0 copies bit-for-bit, unused stages neither read coefficients nor update history
+bulk_slots:
+  coefs:
+    name: Initial coefficients (unspecified part keeps unit sections)
+  coefs_per_channel:
+    name: Per-channel initial coefficients (empty uses coefs)

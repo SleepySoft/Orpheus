@@ -43,7 +43,7 @@ python scripts/update_builtin_component_index.py
 
 <!-- BEGIN GENERATED BUILTIN CATALOG -->
 
-当前 **128 个内置组件**：67 个常用、60 个高级、1 个隐藏兼容项。
+当前 **130 个内置组件**：67 个常用、62 个高级、1 个隐藏兼容项。
 可见与可新建还取决于目标平台；此页不包含项目定制组件与归档实现。
 
 ### 节拍与触发（6）
@@ -113,7 +113,7 @@ python scripts/update_builtin_component_index.py
 | [固定索引通道选择](input_select/README.md) | `input_select` | 1起点通道映射，非正值和越界静音；空或短基础映射保留其余顺序通道，覆盖映射的0沿用基础值 | — | 原图 | 高级 / 无平台限制 |
 | [静态矩阵路由](output_router/README.md) | `output_router` | 矩阵混音路由，按增益矩阵将输入混音到输出（matrix 为行优先逗号分隔增益，identity=对角直通） | — | 未列入 | 高级 / 无平台限制 |
 
-### 增益与动态（15）
+### 增益与动态（16）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
@@ -129,11 +129,12 @@ python scripts/update_builtin_component_index.py
 | [RMS自动增益控制](loudness_gain_control/README.md) | `loudness_gain_control` | 依据线性RMS电平生成目标dB增益，包含检测平滑、静音门、上下限和快压慢抬；音频仅直通，增益需由下游应用 | — | 未列入 | 常用 / 无平台限制 |
 | [联动压缩与前视峰值限幅](linked_dynamics/README.md) | `linked_dynamics` | 仅 in 驱动输出 | — | 未列入 | 常用 / 无平台限制 |
 | [正弦与周期表调制](sine_mod/README.md) | `sine_mod` | AM按交错样本推进相位，周期表纯乘法按音频帧推进同通道游标； 每次in到达计算后显式交付1号out | — | 原图 | 常用 / 无平台限制 |
+| [声道分组增益斜坡](gain_ramper/README.md) | `gain_ramper` | 块级dB请求、显式逐样本递推或帧内幂次包络，通道映射与旁路/静音 | — | 原图 | 高级 / 无平台限制 |
 | [指数增益斜坡](exponential_gain/README.md) | `exponential_gain` | 显式目标、每样本乘数和剩余调用块数的指数增益核；不自动将毫秒转换为请求 | — | 原图 | 高级 / 无平台限制 |
 | [逐样本增益包络](one_pole_envelope/README.md) | `one_pole_envelope` | 无跨调用状态；显式起始值按每样本(1-alpha)*target+alpha*gain递推，冻结时保持起始值 | — | 原图 | 高级 / 无平台限制 |
 | [逐样本变化率限制](noise_slew/README.md) | `noise_slew` | 逐样本变化率限幅；每通道保存上次输出，按rise/fall速率限制本次增量 | — | 未列入 | 高级 / 无平台限制 |
 
-### 滤波与均衡（8）
+### 滤波与均衡（9）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
@@ -143,6 +144,7 @@ python scripts/update_builtin_component_index.py
 | [高频音调控制](treble/README.md) | `treble` | 一阶高频搁架音调控制（直通+增益*高通），增益斜坡平滑，gain_db=0 平直 | — | 未列入 | 常用 / 无平台限制 |
 | [FIR 滤波器](fir/README.md) | `fir` | 所有通道使用同一组系数的FIR卷积，保存各通道历史；系数数量决定抽头数，taps只读 | — | 原图、宿主、设备/合成 | 常用 / 无平台限制 |
 | [双段二阶滤波器](biquad_bank/README.md) | `biquad_bank` | 两段级联二阶滤波，每段独立设置频率、Q和增益，也可提交五项原始系数；支持DF1或DF2T结构 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
+| [级联二阶滤波器组](iir_bank/README.md) | `iir_bank` | 可配置级数的DF2T级联，五项系数顺序为[b0,b1,b2,a1,a2]；与直接型多项式iir不同 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
 | [多通道FIR滤波器组](fir_bank/README.md) | `fir_bank` | 共享、逐通道或按索引选择系数集；保留反向累加与异构有效抽头，完成后显式交付下游 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
 | [直接型任意阶IIR](iir/README.md) | `iir` | 归一化直接型II转置IIR，保持多项式阶数与状态递推，不转为二阶节级联 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
 

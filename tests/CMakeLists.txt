@@ -439,7 +439,6 @@ if(NOT WIN32)
 endif()
 add_test(NAME sine_table_smoke COMMAND sine_table_smoke)
 
-if(EXISTS "${CMAKE_SOURCE_DIR}/components/orpheus/builtin/iir_bank/user/algorithm.c")
 add_executable(iir_freeze_smoke iir_freeze_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/iir_bank/generated/component_shell.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/iir_bank/user/algorithm.c)
@@ -448,7 +447,6 @@ target_include_directories(iir_freeze_smoke PRIVATE
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/iir_bank/generated)
 target_compile_definitions(iir_freeze_smoke PRIVATE ORPHEUS_BUILDING_COMPONENT)
 add_test(NAME iir_freeze_smoke COMMAND iir_freeze_smoke)
-endif()
 
 add_executable(filter_freeze_runner filter_freeze_runner.cpp)
 target_link_libraries(filter_freeze_runner PRIVATE orpheus_runtime_lib)
@@ -650,7 +648,6 @@ endif()
 add_test(NAME feedback_limiter_smoke COMMAND feedback_limiter_smoke)
 add_executable(feedback_limiter_runner feedback_limiter_runner.cpp)
 target_link_libraries(feedback_limiter_runner PRIVATE orpheus_runtime_lib)
-if(EXISTS "${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/user/algorithm.c")
 add_executable(sample_gain_smoke sample_gain_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/generated/component_shell.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/user/algorithm.c)
@@ -663,7 +660,6 @@ if(NOT WIN32)
     target_link_libraries(sample_gain_smoke PRIVATE m)
 endif()
 add_test(NAME sample_gain_smoke COMMAND sample_gain_smoke)
-endif()
 add_executable(sample_gain_runner sample_gain_runner.cpp)
 target_link_libraries(sample_gain_runner PRIVATE orpheus_runtime_lib)
 
@@ -687,7 +683,6 @@ add_test(NAME block_stats_smoke COMMAND block_stats_smoke)
 add_executable(block_stats_runner block_stats_runner.cpp)
 target_link_libraries(block_stats_runner PRIVATE orpheus_runtime_lib)
 
-if(EXISTS "${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/user/algorithm.c")
 add_executable(gain_observer_smoke gain_observer_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/generated/component_shell.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/gain_ramper/user/algorithm.c)
@@ -700,7 +695,6 @@ if(NOT WIN32)
     target_link_libraries(gain_observer_smoke PRIVATE m)
 endif()
 add_test(NAME gain_observer_smoke COMMAND gain_observer_smoke)
-endif()
 add_executable(wav_in_smoke wav_in_smoke.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/wav_in/generated/component_shell.c
     ${CMAKE_SOURCE_DIR}/components/orpheus/builtin/wav_in/user/algorithm.c)

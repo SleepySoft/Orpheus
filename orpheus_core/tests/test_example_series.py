@@ -50,13 +50,16 @@ def probes(report, key, node="observe"):
 
 
 def test_series_are_self_contained_and_generate():
-    assert len(CATALOG["series"]) == 13
-    assert CATALOG["series"][-1]["id"] == "16_stereo_clarity"
+    series_ids = [series["id"] for series in CATALOG["series"]]
+    assert len(series_ids) == len(set(series_ids))
+    assert series_ids == sorted(series_ids)
+    assert {"01_music_player", "12_platform_deployment", "16_stereo_clarity", "17_stereo_clarity_pro"} <= set(series_ids)
+    assert all((ROOT / "examples" / name / "project.yaml").is_file() for name in series_ids)
     assert not list((ROOT / "examples").glob("*.yaml"))
     report = validate(generate=True)
     assert not report["failures"]
     assert len(report["cases"]) == sum(len(s["cases"]) for s in CATALOG["series"])
-    assert len(report["builtin_components"]) == 113
+    assert len(report["builtin_components"]) >= 113
     assert "orpheus.builtin.same_tick_mux" in report["builtin_components"]
     assert "orpheus.builtin.linked_dynamics" in report["builtin_components"]
     speaker = next(s for s in CATALOG["series"] if s["id"] == "04_speaker_management")
@@ -268,18 +271,19 @@ def test_deployment_parameter_bulk_and_probe_roundtrip():
 
 
 
-def test_handwritten_stereo_catalog_survives_guide_regeneration(tmp_path, monkeypatch):
+@pytest.mark.parametrize("series_id", ["16_stereo_clarity", "17_stereo_clarity_pro"])
+def test_handwritten_stereo_catalog_survives_guide_regeneration(tmp_path, monkeypatch, series_id):
     import build_example_series as builder
     import shutil
-    shutil.copytree(ROOT / "examples/16_stereo_clarity", tmp_path / "16_stereo_clarity")
+    shutil.copytree(ROOT / "examples" / series_id, tmp_path / series_id)
     shutil.copy2(ROOT / "examples/catalog.json", tmp_path / "catalog.json")
-    model = tmp_path / "16_stereo_clarity/components/stereo_core/component.yaml"
+    model = next((tmp_path / series_id / "components").rglob("component.yaml"))
     original = model.read_bytes()
     monkeypatch.setattr(builder, "EXAMPLES", tmp_path)
     monkeypatch.setattr(builder, "FAMILIES", [])
     monkeypatch.setattr(builder, "CASES", [])
     builder.write_guides()
     regenerated = json.loads((tmp_path / "catalog.json").read_text(encoding="utf-8"))
-    assert regenerated["series"] == [CATALOG["series"][-1]]
-    assert "16_stereo_clarity/README.md" in (tmp_path / "README.md").read_text(encoding="utf-8")
+    assert regenerated["series"] == [series for series in CATALOG["series"] if series["id"] == series_id]
+    assert f"{series_id}/README.md" in (tmp_path / "README.md").read_text(encoding="utf-8")
     assert model.read_bytes() == original

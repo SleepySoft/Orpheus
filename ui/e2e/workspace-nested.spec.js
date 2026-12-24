@@ -11,7 +11,7 @@ const url = (project) => `/api/projects/${encodeURIComponent(project.replace(/\/
 
 test.beforeAll(async ({ request }) => {
   const response = await request.post('/api/projects', {
-    data: { name: source, from_example: 'recycled/legacy-2026-12/placeholder_demo' },
+    data: { name: source, from_example: 'test_fixtures/placeholder_demo' },
   });
   expect(response.ok()).toBeTruthy();
   fs.cpSync(path.join(workspace, source), path.join(workspace, ...name.split('/')), { recursive: true });
@@ -28,7 +28,7 @@ test.afterAll(async ({ request }) => {
 
 test('递归发现复制到 workspace 的工程，按完整路径打开、保存和恢复', async ({ page, request }) => {
   await page.goto('/');
-  const selector = page.locator('.toolbar select').first();
+  const selector = page.getByLabel('当前工程', { exact: true });
   await expect(selector.locator('option', { hasText: name })).toHaveCount(1);
   await expect(selector.locator('option', { hasText: other })).toHaveCount(1);
   await selector.selectOption(name);
