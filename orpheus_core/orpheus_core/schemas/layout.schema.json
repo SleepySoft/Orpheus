@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Orpheus Canvas Layout",
+  "type": "object",
+  "required": ["version", "views"],
+  "properties": {
+    "version": { "const": 1 },
+    "edge_labels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["from", "to", "label"],
+          "properties": {
+            "from": { "type": "string", "minLength": 1 },
+            "to": { "type": "string", "minLength": 1 },
+            "label": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "\\S" }
+          },
+          "additionalProperties": false
+        }
+      }
+    },
+    "node_ui": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "exposedParameters": { "$ref": "#/definitions/interfaceIds" },
+            "exposedPorts": { "$ref": "#/definitions/interfaceIds" },
+            "exposedBulkSlots": { "$ref": "#/definitions/interfaceIds" }
+          },
+          "additionalProperties": false
+        }
+      },
+      "description": "按视图/节点保存接口显露；只影响画布，不改变参数或执行计划"
+    },
+    "views": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "nodes": { "$ref": "#/definitions/positions" },
+          "bridges": { "$ref": "#/definitions/positions" }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "interfaceIds": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "uniqueItems": true
+    },
+    "positions": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "x": { "type": "number" },
+          "y": { "type": "number" }
+        },
+        "additionalProperties": false
+      }
+    }
+  }
+}

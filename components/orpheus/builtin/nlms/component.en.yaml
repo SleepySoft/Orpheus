@@ -1,0 +1,14 @@
+name: Normalized least mean squares
+category: Adaptive & Noise Reduction
+description: Per-channel external-error NLMS; each ref arrival computes old-weight output then updates with external error err; unconnected err neither updates nor leaks
+parameters:
+  channels:
+    name: Channels
+  filter_length:
+    name: Filter length
+  step_size:
+    name: Step size
+  leakage:
+    name: Leak factor
+  eps:
+    name: Regularization

@@ -1,0 +1,14 @@
+name: Tick-pick reblocking
+category: Drive & Buffering
+description: Same-sample-rate reblocking; in writes full small blocks each time, tick reads full output blocks after tick selection and delivers.
+parameters:
+  channels:
+    name: Channels
+  input_frames:
+    name: Frames written per call
+  output_frames:
+    name: Frames delivered per call
+  capacity_frames:
+    name: Buffer capacity (frames)
+  pattern:
+    name: Tick pattern (0 skip, 1 execute)

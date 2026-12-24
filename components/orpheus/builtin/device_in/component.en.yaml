@@ -1,0 +1,16 @@
+name: Sound-card audio input
+category: Input & Output
+description: The PC host fills the out buffer with a real capture block before advancing; the component performs no device IO and, after validation, really delivers out(1). Uses the host's current frame count and allows short blocks at device-period tails; delivery time accumulates by actual captured frames. Device selection/loopback and hardware clock are the host's responsibility; it does not fake capture, auto-fill or wait.
+parameters:
+  device:
+    name: Capture device
+  source:
+    name: Capture source
+    options:
+      microphone: Microphone / line input
+      loopback: System sound (Loopback)
+  channels:
+    name: Channels
+  sample_rate:
+    name: Sample rate
+    description: 0 inherits graph sample rate; non-zero drives the graph rate; device capability is checked by the host.

@@ -1,0 +1,420 @@
+id: example.s17.stereo_core_pro
+name: StereoClarity Pro
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_format: f32
+    channels: 2
+    maps_to: headroom:in
+    process: true
+  out:
+    direction: output
+    type: audio
+    sample_format: f32
+    channels: 2
+    maps_to: peak:out
+  headroom_db:
+    name: 输入净空 dB
+    type: float
+    default: -4.0
+    range:
+    - -96.0
+    - 24.0
+    unit: dB
+    update_policy: smoothed
+    maps_to: headroom:gain_db
+  compare:
+    name: 1 Dry / 2 Original / 3 Pro
+    type: int
+    default: 3
+    range:
+    - 1
+    - 3
+    update_policy: block_boundary
+    maps_to: ab:select
+  mud_db:
+    name: Low-mid clarity
+    type: float
+    default: -2.2
+    range: &id001
+    - -12.0
+    - 12.0
+    unit: dB
+    update_policy: smoothed
+    maps_to: pro_mud:gain_db
+  presence_db:
+    name: Center presence
+    type: float
+    default: 1.6
+    range: *id001
+    unit: dB
+    update_policy: smoothed
+    maps_to: pro_presence:gain_db
+  air_db:
+    name: Upper air
+    type: float
+    default: 1.2
+    range: *id001
+    unit: dB
+    update_policy: smoothed
+    maps_to: pro_air:gain_db
+  bass_width_db:
+    name: Bass width
+    type: float
+    default: -5.0
+    range: *id001
+    unit: dB
+    update_policy: smoothed
+    maps_to: pro_side_bass:gain_db
+  side_body_db:
+    name: Side body
+    type: float
+    default: -0.8
+    range: *id001
+    unit: dB
+    update_policy: smoothed
+    maps_to: pro_side_mud:gain_db
+  detail_width_db:
+    name: Detail width
+    type: float
+    default: 1.8
+    range: *id001
+    unit: dB
+    update_policy: smoothed
+    maps_to: pro_side_detail:gain_db
+  pro_trim_db:
+    name: Pro listening trim
+    type: float
+    default: 0.0
+    range:
+    - -96.0
+    - 24.0
+    unit: dB
+    update_policy: smoothed
+    maps_to: pro_level:gain_db
+graph:
+  nodes:
+  - id: headroom
+    component: orpheus.builtin.gain
+    label: 共同输入净空 −4 dB
+    params:
+      channels: 2
+      gain_db: -4.0
+      smoothing_ms: 50.0
+    position:
+      x: 80
+      y: 300
+  - id: mud
+    component: orpheus.builtin.midrange
+    label: 低中频去浑浊 300 Hz
+    params:
+      channels: 2
+      fc: 300.0
+      q: 0.75
+      gain_db: -1.8
+      ramp_ms: 50.0
+    position:
+      x: 350
+      y: 300
+  - id: air
+    component: orpheus.builtin.treble
+    label: 微量空气感 6.5 kHz
+    params:
+      channels: 2
+      fc: 6500.0
+      gain_db: 0.6
+      ramp_ms: 50.0
+    position:
+      x: 610
+      y: 300
+  - id: encode
+    component: orpheus.builtin.matrix_mul
+    label: L/R → M/S
+    params:
+      rows: 2
+      cols: 2
+      matrix: 0.5,0.5,0.5,-0.5
+    position:
+      x: 870
+      y: 300
+  - id: split
+    component: orpheus.builtin.deinterleave
+    label: M（中心）与 S（侧声）
+    params:
+      channels: 2
+    position:
+      x: 1130
+      y: 300
+  - id: side_low
+    component: orpheus.builtin.bass
+    label: 低频侧声收敛 180 Hz
+    params:
+      channels: 1
+      fc: 180.0
+      gain_db: -4.0
+      ramp_ms: 50.0
+    position:
+      x: 1390
+      y: 480
+  - id: side_high
+    component: orpheus.builtin.treble
+    label: 高频侧声展宽 1.8 kHz
+    params:
+      channels: 1
+      fc: 1800.0
+      gain_db: 2.0
+      ramp_ms: 50.0
+    position:
+      x: 1640
+      y: 480
+  - id: join
+    component: orpheus.builtin.interleave
+    label: 同拍 M/S 合并
+    params:
+      channels: 2
+    position:
+      x: 1890
+      y: 300
+  - id: decode
+    component: orpheus.builtin.matrix_mul
+    label: M/S → L/R
+    params:
+      rows: 2
+      cols: 2
+      matrix: 1,1,1,-1
+    position:
+      x: 2150
+      y: 300
+  - id: commit
+    component: orpheus.builtin.parameter_source
+    label: 候选就绪后提交拍点
+    params:
+      channels: 2
+    position:
+      x: 350
+      y: 1250
+  - id: ab
+    component: orpheus.builtin.same_tick_mux
+    label: 'A/B/C: Dry / Original / Pro'
+    params:
+      channels: 2
+      inputs: 3
+      frames: 128
+      base: 2
+      select: 3
+      ramp_ms: 20.0
+    position:
+      x: 3220
+      y: 220
+  - id: protect
+    component: orpheus.builtin.linked_dynamics
+    label: 双声道共用前视峰值保护
+    params:
+      channels: 2
+      external_key: false
+      ratio: 1.0
+      threshold_db: -12.0
+      ceiling_db: -1.5
+      attack_ms: 5.0
+      release_ms: 100.0
+      peak_release_ms: 80.0
+    position:
+      x: 3500
+      y: 220
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 输出 RMS
+    params:
+      channels: 2
+    position:
+      x: 3780
+      y: 220
+  - id: peak
+    component: orpheus.builtin.probe_peak
+    label: 输出样本峰值
+    params:
+      channels: 2
+    position:
+      x: 4060
+      y: 220
+  - id: pro_mud
+    component: orpheus.builtin.midrange
+    label: Low-mid masking 280 Hz
+    params:
+      channels: 2
+      fc: 280.0
+      gain_db: -2.2
+      ramp_ms: 50.0
+      q: 0.8
+    position:
+      x: 350
+      y: 800
+  - id: pro_air
+    component: orpheus.builtin.treble
+    label: Upper air 7500 Hz
+    params:
+      channels: 2
+      fc: 7500.0
+      gain_db: 1.2
+      ramp_ms: 50.0
+    position:
+      x: 610
+      y: 800
+  - id: pro_encode
+    component: orpheus.builtin.matrix_mul
+    label: L/R to M/S
+    params:
+      rows: 2
+      cols: 2
+      matrix: 0.5,0.5,0.5,-0.5
+    position:
+      x: 870
+      y: 800
+  - id: pro_split
+    component: orpheus.builtin.deinterleave
+    label: Center and space
+    params:
+      channels: 2
+    position:
+      x: 1130
+      y: 800
+  - id: pro_presence
+    component: orpheus.builtin.midrange
+    label: Center presence 2300 Hz
+    params:
+      channels: 1
+      fc: 2300.0
+      gain_db: 1.6
+      ramp_ms: 50.0
+      q: 0.85
+    position:
+      x: 1390
+      y: 660
+  - id: pro_side_bass
+    component: orpheus.builtin.bass
+    label: Stable bass 160 Hz
+    params:
+      channels: 1
+      fc: 160.0
+      gain_db: -5.0
+      ramp_ms: 50.0
+    position:
+      x: 1390
+      y: 980
+  - id: pro_side_mud
+    component: orpheus.builtin.midrange
+    label: Reduce side masking 450 Hz
+    params:
+      channels: 1
+      fc: 450.0
+      gain_db: -0.8
+      ramp_ms: 50.0
+      q: 0.9
+    position:
+      x: 1660
+      y: 980
+  - id: pro_side_detail
+    component: orpheus.builtin.treble
+    label: Spatial detail 2200 Hz
+    params:
+      channels: 1
+      fc: 2200.0
+      gain_db: 1.8
+      ramp_ms: 50.0
+    position:
+      x: 1930
+      y: 980
+  - id: pro_join
+    component: orpheus.builtin.interleave
+    label: Same-block M/S merge
+    params:
+      channels: 2
+    position:
+      x: 2200
+      y: 800
+  - id: pro_decode
+    component: orpheus.builtin.matrix_mul
+    label: M/S to L/R
+    params:
+      rows: 2
+      cols: 2
+      matrix: 1,1,1,-1
+    position:
+      x: 2470
+      y: 800
+  - id: pro_level
+    component: orpheus.builtin.gain
+    label: Listening level trim
+    params:
+      channels: 2
+      gain_db: 0.0
+      smoothing_ms: 50.0
+    position:
+      x: 2740
+      y: 800
+  connections:
+  - from: headroom:out
+    to: ab:in0
+  - from: headroom:out
+    to: mud:in
+  - from: mud:out
+    to: air:in
+  - from: air:out
+    to: encode:in
+  - from: encode:out
+    to: split:in
+  - from: split:out0
+    to: join:in0
+    propagate_drive: false
+  - from: split:out1
+    to: side_low:in
+  - from: side_low:out
+    to: side_high:in
+  - from: side_high:out
+    to: join:in1
+  - from: join:out
+    to: decode:in
+  - from: decode:out
+    to: ab:in1
+  - from: commit:next
+    to: ab:tick
+  - from: ab:out
+    to: protect:in
+  - from: protect:out
+    to: rms:in
+  - from: rms:out
+    to: peak:in
+  - from: headroom:out
+    to: pro_mud:in
+  - from: pro_mud:out
+    to: pro_air:in
+  - from: pro_air:out
+    to: pro_encode:in
+  - from: pro_encode:out
+    to: pro_split:in
+  - from: pro_split:out0
+    to: pro_presence:in
+  - from: pro_presence:out
+    to: pro_join:in0
+    propagate_drive: false
+  - from: pro_split:out1
+    to: pro_side_bass:in
+  - from: pro_side_bass:out
+    to: pro_side_mud:in
+  - from: pro_side_mud:out
+    to: pro_side_detail:in
+  - from: pro_side_detail:out
+    to: pro_join:in1
+  - from: pro_join:out
+    to: pro_decode:in
+  - from: pro_decode:out
+    to: pro_level:in
+  - from: pro_level:out
+    to: ab:in2
+  - from: headroom:out
+    to: commit:audio_tick

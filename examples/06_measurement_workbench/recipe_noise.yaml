@@ -1,0 +1,52 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/wideband.wav
+    position:
+      x: 80
+      y: 120
+  - id: noise
+    component: orpheus.builtin.noise_detector
+    label: 平坦度与突刺
+    params:
+      channels: 2
+    position:
+      x: 370
+      y: 120
+  - id: coherence
+    component: orpheus.builtin.coherence_matrix
+    label: 独立左右通道的相干性
+    params:
+      channels: 2
+      fft_size: 128
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/noise.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: noise:in
+  - from: noise:out
+    to: coherence:in
+  - from: coherence:out
+    to: output:in
+metadata:
+  name: 宽带与通道相干性
+  description: 固定种子独立左右噪声；观察平坦度与相干矩阵。复制一个声道后互相干应显著上升。观测器不执行去噪。

@@ -1,0 +1,35 @@
+.tuning-backdrop { position: fixed; inset: 0; z-index: 2200; background: #15203389; display: flex; align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+.tuning-dialog { width: min(700px, 100%); max-height: min(88dvh, 900px); background: #f7f9fc; color: #20334b; border: 1px solid #c5d0df; border-radius: 12px; box-shadow: 0 18px 60px #101b3066; display: flex; flex-direction: column; font: 13px/1.55 system-ui, sans-serif; outline: none; }
+.tuning-dialog header, .tuning-dialog footer { display: flex; justify-content: space-between; align-items: center; padding: 12px 18px; background: #fff; border-bottom: 1px solid #dce4ef; border-radius: 12px 12px 0 0; }
+.tuning-dialog footer { justify-content: flex-end; border-bottom: 0; border-top: 1px solid #dce4ef; border-radius: 0 0 12px 12px; }
+.tuning-dialog h2, .tuning-dialog header p { margin: 0; overflow-wrap: anywhere; }
+.tuning-dialog header p { font-size: 12px; color: #5c6e83; }
+.tuning-dialog header > button { font-size: 20px; padding: 0 12px; }
+.tuning-content { padding: 12px 18px; overflow: auto; overscroll-behavior: contain; }
+.tuning-content fieldset { min-width: 0; margin: 12px 0; border: 1px solid #d5deeb; border-radius: 8px; padding: 12px; background: white; }
+.tuning-content legend { font-size: 14px; font-weight: 600; padding: 0 6px; }
+.tuning-content p { margin: 6px 0; overflow-wrap: anywhere; }
+.tuning-note, .tuning-content small { color: #52657b; }
+.tuning-warning { background: #fff4df; border-left: 4px solid #bb8420; color: #785215; padding: 5px 9px; }
+.tuning-error { background: #fff0ef; color: #a32929; padding: 6px 9px; border-left: 4px solid #c44545; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tuning-pending { color: #126a91; font-weight: 600; }
+.tuning-toolbar, .tuning-export { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tuning-dialog button, .tuning-dialog select, .tuning-file { background: #fff; color: #203d5c; border: 1px solid #b6c5d6; border-radius: 5px; min-height: 30px; padding: 4px 10px; box-sizing: border-box; font: inherit; }
+.tuning-dialog button:not(:disabled), .tuning-file:not(.disabled) { cursor: pointer; }
+.tuning-dialog button:disabled, .tuning-file.disabled { opacity: .5; }
+.tuning-dialog button.tuning-primary { background: #126a91; color: #fff; border-color: #126a91; }
+.tuning-file { display: inline-flex; align-items: center; position: relative; }
+.tuning-file input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.tuning-file:focus-within, .tuning-dialog button:focus-visible, .tuning-dialog select:focus-visible { outline: 2px solid #1880b3; outline-offset: 2px; }
+.tuning-file-info, .tuning-content pre { overflow-wrap: anywhere; white-space: pre-wrap; }
+.tuning-content pre { max-height: 160px; overflow: auto; font: 11px/1.5 monospace; background: #f0f4fa; padding: 8px; }
+.tuning-group { padding: 8px; border-bottom: 1px solid #e4ebf4; }
+.tuning-group label { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.tuning-group label > span { margin-left: auto; white-space: nowrap; color: #52657b; }
+.tuning-group > small, .tuning-group details { margin-left: 24px; overflow-wrap: anywhere; }
+.tuning-group details summary, .tuning-content details summary { cursor: pointer; color: #17688b; }
+.tuning-export { margin-top: 8px; align-items: flex-end; }
+.tuning-export label { display: flex; flex-direction: column; gap: 3px; }
+@media(max-width: 550px) { .tuning-backdrop { padding: 6px; } .tuning-dialog { max-height: 96dvh; } .tuning-content { padding: 8px; } .tuning-export label { flex: 1 1 100%; } }
+
+.tuning-match { display: grid; gap: 4px; margin: 4px 0; min-width: 0; overflow-wrap: anywhere; }

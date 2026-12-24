@@ -1,0 +1,48 @@
+id: example.s16.stereo_core
+name: 清晰度与立体声空间核心
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: 2, maps_to: 'headroom:in', process: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: 2, maps_to: 'peak:out'}
+  headroom_db: {name: 输入净空 dB, type: float, default: -4.0, range: [-96.0, 24.0], unit: dB, update_policy: smoothed, maps_to: 'headroom:gain_db'}
+  clarity_db: {name: 低中频浑浊抑制 dB, type: float, default: -1.8, range: [-12.0, 12.0], unit: dB, update_policy: smoothed, maps_to: 'mud:gain_db'}
+  air_db: {name: 高频空气感 dB, type: float, default: 0.6, range: [-12.0, 12.0], unit: dB, update_policy: smoothed, maps_to: 'air:gain_db'}
+  bass_width_db: {name: 低频侧声 dB, type: float, default: -4.0, range: [-12.0, 12.0], unit: dB, update_policy: smoothed, maps_to: 'side_low:gain_db'}
+  high_width_db: {name: 高频侧声 dB, type: float, default: 2.0, range: [-12.0, 12.0], unit: dB, update_policy: smoothed, maps_to: 'side_high:gain_db'}
+  compare: {name: 对照 1安全原声 2增强, type: int, default: 2, range: [1, 2], update_policy: block_boundary, maps_to: 'ab:select'}
+graph:
+  nodes:
+    - {id: headroom, component: orpheus.builtin.gain, label: '共同输入净空 −4 dB', params: {channels: 2, gain_db: -4.0, smoothing_ms: 50.0}, position: {x: 80, y: 300}}
+    - {id: mud, component: orpheus.builtin.midrange, label: '低中频去浑浊 300 Hz', params: {channels: 2, fc: 300.0, q: 0.75, gain_db: -1.8, ramp_ms: 50.0}, position: {x: 350, y: 300}}
+    - {id: air, component: orpheus.builtin.treble, label: '微量空气感 6.5 kHz', params: {channels: 2, fc: 6500.0, gain_db: 0.6, ramp_ms: 50.0}, position: {x: 610, y: 300}}
+    - {id: encode, component: orpheus.builtin.matrix_mul, label: 'L/R → M/S', params: {rows: 2, cols: 2, matrix: '0.5,0.5,0.5,-0.5'}, position: {x: 870, y: 300}}
+    - {id: split, component: orpheus.builtin.deinterleave, label: 'M（中心）与 S（侧声）', params: {channels: 2}, position: {x: 1130, y: 300}}
+    - {id: side_low, component: orpheus.builtin.bass, label: '低频侧声收敛 180 Hz', params: {channels: 1, fc: 180.0, gain_db: -4.0, ramp_ms: 50.0}, position: {x: 1390, y: 480}}
+    - {id: side_high, component: orpheus.builtin.treble, label: '高频侧声展宽 1.8 kHz', params: {channels: 1, fc: 1800.0, gain_db: 2.0, ramp_ms: 50.0}, position: {x: 1640, y: 480}}
+    - {id: join, component: orpheus.builtin.interleave, label: '同拍 M/S 合并', params: {channels: 2}, position: {x: 1890, y: 300}}
+    - {id: decode, component: orpheus.builtin.matrix_mul, label: 'M/S → L/R', params: {rows: 2, cols: 2, matrix: '1,1,1,-1'}, position: {x: 2150, y: 300}}
+    - {id: commit, component: orpheus.builtin.parameter_source, label: '候选就绪后提交拍点', params: {channels: 2}, position: {x: 350, y: 650}}
+    - {id: ab, component: orpheus.builtin.same_tick_mux, label: 'A 原声 / B 增强（同拍淡化）', params: {channels: 2, inputs: 2, frames: 128, base: 2, select: 2, ramp_ms: 20.0}, position: {x: 2400, y: 180}}
+    - {id: protect, component: orpheus.builtin.linked_dynamics, label: '双声道共用前视峰值保护', params: {channels: 2, external_key: false, ratio: 1.0, threshold_db: -12.0, ceiling_db: -1.5, attack_ms: 5.0, release_ms: 100.0, peak_release_ms: 80.0}, position: {x: 2680, y: 180}}
+    - {id: rms, component: orpheus.builtin.probe_rms, label: '输出 RMS', params: {channels: 2}, position: {x: 2950, y: 180}}
+    - {id: peak, component: orpheus.builtin.probe_peak, label: '输出样本峰值', params: {channels: 2}, position: {x: 3210, y: 180}}
+  connections:
+    - {from: 'headroom:out', to: 'ab:in0'}
+    - {from: 'headroom:out', to: 'mud:in'}
+    - {from: 'headroom:out', to: 'commit:audio_tick'}
+    - {from: 'mud:out', to: 'air:in'}
+    - {from: 'air:out', to: 'encode:in'}
+    - {from: 'encode:out', to: 'split:in'}
+    - {from: 'split:out0', to: 'join:in0', propagate_drive: false}
+    - {from: 'split:out1', to: 'side_low:in'}
+    - {from: 'side_low:out', to: 'side_high:in'}
+    - {from: 'side_high:out', to: 'join:in1'}
+    - {from: 'join:out', to: 'decode:in'}
+    - {from: 'decode:out', to: 'ab:in1'}
+    - {from: 'commit:next', to: 'ab:tick'}
+    - {from: 'ab:out', to: 'protect:in'}
+    - {from: 'protect:out', to: 'rms:in'}
+    - {from: 'rms:out', to: 'peak:in'}

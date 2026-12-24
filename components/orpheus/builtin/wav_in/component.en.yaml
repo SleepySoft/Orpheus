@@ -1,0 +1,11 @@
+name: WAV file input
+category: Input & Output
+description: Offline WAV file audio source; reads the file during prepare then outputs block by block; configure file path and channels. The component does not resample; file sample rate must match the graph's input timeline.
+ports:
+  tick:
+    name: Trigger after audio delivery
+parameters:
+  file_path:
+    name: File path
+  channels:
+    name: Channels

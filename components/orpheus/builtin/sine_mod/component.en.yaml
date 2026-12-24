@@ -1,0 +1,23 @@
+name: Sine and periodic-table modulation
+category: Gain & Dynamics
+description: 'AM advances phase per interleaved sample; periodic-table mode advances a per-channel cursor by pure multiplication per audio frame. Each in arrival is computed then explicitly delivered on output #1. Table mode supports signed finite float32 and strictly validates the full CSV; exact in-place is valid, partial overlap is rejected.'
+ports:
+  freq_hz_slot:
+    name: Modulation frequency slot
+  depth_slot:
+    name: Modulation depth slot
+parameters:
+  freq_hz:
+    name: Modulation frequency
+  depth:
+    name: Modulation depth
+  channels:
+    name: Channels
+  modulation_mode:
+    name: Modulation mode (0 AM, 1 periodic-table multiply)
+    description: Mode 1 multiplies all channels by the same signed table value per frame, without adding 1 and without freq_hz or depth
+  table_length:
+    name: Period table length (samples)
+  carrier_table:
+    name: Periodic carrier table
+    description: Mode 1 must provide exactly table_length finite float32 CSV items; starts at index 0, continues across blocks, reset only resets index

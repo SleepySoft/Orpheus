@@ -1,0 +1,25 @@
+name: Integer-ratio downsampling
+category: Delay & Resampling
+description: 'in groups by factor, averages or picks points and writes to private storage without calling downstream; tick independently reads output_frames frames and delivers out #1. Aliasing protection for point picking is the upstream''s responsibility.'
+ports:
+  tick:
+    name: Read decimated block
+parameters:
+  mode:
+    name: Decimation mode (0=average, 1=pick point)
+  phase:
+    name: Pick phase
+  factor:
+    name: Decimation ratio
+  channels:
+    name: Channels
+  input_frames:
+    name: Frames written per call
+  output_frames:
+    name: Frames read per call
+  available_frames:
+    name: Readable frames
+  underflows:
+    name: Underrun count
+  overflows:
+    name: Unread overwrite count

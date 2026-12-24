@@ -1,0 +1,25 @@
+name: Host audio buffer interface
+category: Input & Output
+description: In mode=0, the in port is delivered a full block by the host with ready set when there is no upstream, or read from that input when upstream exists; host and upstream may not feed the same input simultaneously. Data is copied to out and resumed; delivering data does not automatically trigger. Missing new block is an explicit error; silence is not used to fake device data. mode=1 copies input to samples for host read. Not a clock source; calls are entirely decided by the owning Task; interleaved f32, no routing/resampling or device IO. The host must complete data submission between two calls of the same Task and may not concurrently write state being processed. NULL graph output still consumes input and delivers; zero processed frames do not deliver; reset clears ready/valid and buffers.
+ports:
+  tick:
+    name: Processing trigger
+parameters:
+  mode:
+    name: Direction
+    options:
+      '0': Host input
+      '1': Host output
+  channels:
+    name: Channels
+  ready:
+    name: Host has submitted a full new block
+  valid:
+    name: Captured output blocks
+  missing_blocks:
+    name: Missing input block count
+  audio_storage:
+    name: Audio port storage
+bulk_slots:
+  samples:
+    name: Audio port storage

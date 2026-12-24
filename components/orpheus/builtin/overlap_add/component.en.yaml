@@ -1,0 +1,12 @@
+name: Overlap-add
+category: Frequency Domain
+description: 'in drives num_frames full time-domain frames, overlaps and accumulates by hop_size and saves the cross-call tail, then explicitly delivers out #1 of hop_size*num_frames frames. Addition only; window sum and normalization must be explicit outside.'
+parameters:
+  channels:
+    name: Channels
+  frame_size:
+    name: Frame size
+  hop_size:
+    name: Hop size
+  num_frames:
+    name: Input frames per call

@@ -1,0 +1,54 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/markers.wav
+    position:
+      x: 80
+      y: 120
+  - id: split
+    component: orpheus.builtin.deinterleave
+    label: 逐出口完成下游
+    params:
+      channels: 2
+    position:
+      x: 370
+      y: 120
+  - id: join
+    component: orpheus.builtin.interleave
+    label: 右路到达时才提交
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/channels.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: split:in
+  - from: split:out0
+    to: join:in0
+    propagate_drive: false
+  - from: split:out1
+    to: join:in1
+  - from: join:out
+    to: output:in
+metadata:
+  name: 拆合声道的显式顺序
+  description: 左出口先缓存、右出口驱动合并，每源块应只输出一次。

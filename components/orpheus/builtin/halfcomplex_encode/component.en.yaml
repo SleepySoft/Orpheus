@@ -1,0 +1,12 @@
+name: Half-complex spectrum packing
+category: Frequency Domain
+description: 'Explicit real-spectrum layout bridge; performs no IFFT, windowing, scaling or resampling. Input is unlabeled BULK, index=((batch*bins+bin)*2+real/imag component)*channels+channel. bins must strictly equal fft_size/2+1, declared separately for static port-size validation; missing bins or implicit padding not allowed. Output hc[k]=Re(k), hc[N-k]=Im(k); DC/Nyquist store only real part, their input imaginary parts do not participate in real-spectrum packing. Does not verify conjugate-symmetry semantics and is not suitable for general complex FFT preserving endpoint imaginary parts. out uses audio-type HC payload, spectrum has halfcomplex/frame_size tags; both outputs may connect. Each in delivery drives once, delivering out #1 then spectrum #2; failure stops later outputs immediately. Actual saved float32 slots are copied byte-for-byte, no persistent state; even fft_size from 2..65536. Does not change upstream delivery period; zero processed does not write output; unconnected output may be NULL; input/output and output-output memory overlap forbidden; validate all outputs before writing.'
+parameters:
+  channels:
+    name: Channels
+  fft_size:
+    name: Half-complex slots per frame
+  batches:
+    name: Batch count
+  bins:
+    name: Input bins

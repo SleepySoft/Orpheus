@@ -1,0 +1,13 @@
+name: FFT spectrum observation
+category: Measurement & Observation
+description: Accumulates Hann window of channel 0 and reads back 1023-point magnitude spectrum, explicitly delivers pass-through audio after observation; UI observation only, no frequency-domain algorithm data port.
+parameters:
+  channels:
+    name: Channels
+  window_size:
+    name: FFT window
+  spectrum:
+    name: Spectrum
+bulk_slots:
+  spectrum:
+    name: Spectrum

@@ -1,0 +1,8 @@
+name: Float array constant
+category: Math & Arrays
+description: After explicit trigger, sequentially delivers full f32 array, first item and last item; three outputs numbered independently, floating outputs do not block others. CSV strictly requires elements finite values, no padding or truncation. Zero quantum does not deliver; output overlap with State or other outputs forbidden.
+parameters:
+  elements:
+    name: Element count
+  values:
+    name: Constant value list

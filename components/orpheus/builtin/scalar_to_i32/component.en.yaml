@@ -1,0 +1,3 @@
+name: Float to 32-bit integer
+category: Math & Arrays
+description: Finite f32 within int32 range truncated to i32 per C; stateless, no implicit truth test, errors on invalid values.

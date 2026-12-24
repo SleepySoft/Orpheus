@@ -1,0 +1,108 @@
+id: example.s01.tone
+name: 音色与左右平衡
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in:
+    direction: input
+    type: audio
+    maps_to: bass:in
+    process: true
+  out:
+    direction: output
+    type: audio
+    maps_to: balance:out
+  bass_db:
+    name: 低音 / dB
+    type: float
+    default: 0.0
+    update_policy: smoothed
+    maps_to: bass:gain_db
+    range:
+    - -12.0
+    - 12.0
+    unit: dB
+    widget: slider
+  mid_db:
+    name: 中音 / dB
+    type: float
+    default: 0.0
+    update_policy: smoothed
+    maps_to: mid:gain_db
+    range:
+    - -12.0
+    - 12.0
+    unit: dB
+    widget: slider
+  treble_db:
+    name: 高音 / dB
+    type: float
+    default: 0.0
+    update_policy: smoothed
+    maps_to: treble:gain_db
+    range:
+    - -12.0
+    - 12.0
+    unit: dB
+    widget: slider
+  balance:
+    name: 左右平衡
+    type: float
+    default: 0.0
+    update_policy: smoothed
+    maps_to: balance:balance
+    range:
+    - -1.0
+    - 1.0
+    widget: slider
+graph:
+  nodes:
+  - id: bass
+    component: orpheus.builtin.bass
+    label: 低音
+    params:
+      channels: 2
+      gain_db: 0.0
+      fc: 120.0
+    position:
+      x: 80
+      y: 120
+  - id: mid
+    component: orpheus.builtin.midrange
+    label: 中音
+    params:
+      channels: 2
+      gain_db: 0.0
+      fc: 1200.0
+      q: 1.0
+    position:
+      x: 370
+      y: 120
+  - id: treble
+    component: orpheus.builtin.treble
+    label: 高音
+    params:
+      channels: 2
+      gain_db: 0.0
+      fc: 6000.0
+    position:
+      x: 660
+      y: 120
+  - id: balance
+    component: orpheus.builtin.balance
+    label: 左右平衡
+    params:
+      channels: 2
+      balance: 0.0
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: bass:out
+    to: mid:in
+  - from: mid:out
+    to: treble:in
+  - from: treble:out
+    to: balance:in

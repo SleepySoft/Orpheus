@@ -1,0 +1,10 @@
+name: Audio frame sampling
+category: Math & Arrays
+description: Takes each channel of a given frame from interleaved audio as independent f32 scalars; no averaging, no history, no tempo change.
+parameters:
+  channels:
+    name: Channels
+  frames:
+    name: Frames
+  frame:
+    name: Frame index

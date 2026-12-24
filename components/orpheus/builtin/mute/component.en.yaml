@@ -1,0 +1,13 @@
+name: Mute fade
+category: Gain & Dynamics
+description: Gain ramp mute (0=normal 1=mute) with smooth transition to remove clicks
+ports:
+  mute_slot:
+    name: Mute switch slot
+parameters:
+  mute:
+    name: Mute
+  channels:
+    name: Channels
+  ramp_ms:
+    name: Ramp time

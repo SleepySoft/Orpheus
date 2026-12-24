@@ -1,0 +1,21 @@
+id: orpheus.builtin.edge_detect
+name: 边沿检测
+category: 控制
+order: 10
+palette_level: common
+description: >-
+  每个 tick 采样 in 门控值（i32，非零视为有效电平）并与上一 tick 比较：
+  mode=0 任意变化发触发，1 仅上升沿（0→非零），2 仅下降沿（非零→0）。
+  首个 tick 只登记不上报，避免 prepare/reset 后误触发。
+  纯触发输出，不带载荷、不推进时间线。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, reset]}
+interfaces:
+  tick: {direction: input, type: trigger, process: true}
+  in: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest}
+  out: {direction: output, type: trigger, drive_port_no: 1}
+  mode: {name: 边沿模式, type: int, default: 0, range: [0, 2], update_policy: restart_required}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

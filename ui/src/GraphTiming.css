@@ -1,0 +1,13 @@
+.graph-emit-order, .graph-source-timing {
+  display: inline-block; padding: 1px 4px; margin-left: 3px; border-radius: 3px;
+  color: #0b5360; border: 1px solid #6a9ba4; background: #e0f4f5; font-size: 10px;
+}
+.graph-source-timing { max-width: 100%; white-space: normal; font-weight: 650; }
+.graph-timing-edge { position: absolute; z-index: 4; pointer-events: none; font-size: 10px;
+  color: #073e4a; background: #dbf4f6; border: 1px solid #6a9ba4; border-radius: 3px; padding: 1px 4px; }
+.graph-timing-panel { border-bottom: 1px solid #8598ad66; padding: 4px 0 9px; overflow-wrap: anywhere; }
+.graph-timing-panel h4, .graph-timing-panel h5, .graph-timing-panel p { margin: 4px 0; }
+.graph-timing-panel ul { margin: 4px 0; padding-inline-start: 18px; }
+.graph-timing-panel li { margin-bottom: 4px; }
+.graph-timing-panel li span { font-size: .9em; opacity: .85; }
+.graph-timing-panel summary { cursor: pointer; }

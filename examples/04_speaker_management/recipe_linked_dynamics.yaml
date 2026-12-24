@@ -1,0 +1,37 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 双声道音乐
+    params: {channels: 2, file_path: assets/music.wav}
+    position: {x: 80, y: 120}
+  - id: dynamics
+    component: orpheus.builtin.linked_dynamics
+    label: 立体声联动与前视限幅
+    params:
+      channels: 2
+      external_key: false
+      threshold_db: -18.0
+      ratio: 4.0
+      attack_ms: 5.0
+      release_ms: 100.0
+      ceiling_db: -18.0
+      peak_release_ms: 50.0
+    position: {x: 370, y: 120}
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出联动结果
+    params: {channels: 2, file_path: outputs/linked_dynamics.wav, sample_rate: 48000}
+    position: {x: 660, y: 120}
+  connections:
+  - from: source:out
+    to: dynamics:in
+  - from: dynamics:out
+    to: output:in
+metadata:
+  name: 04C 联动压缩与前视峰值限幅
+  description: 双声道共用增益，观察总衰减与样本峰值限幅衰减。主路固定延迟 48 帧，完整导出需另送 48 帧零排空；不是真峰值或扬声器物理保护。

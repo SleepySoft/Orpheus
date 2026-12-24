@@ -1,0 +1,23 @@
+id: orpheus.builtin.trigger_counter
+name: 触发计数器
+category: 控制
+order: 21
+palette_level: common
+description: >-
+  每个 tick 计数加一，达到 target 时在 out 发一次触发。
+  wrap=true 时清零重新计数（每 target 拍周期发一次），否则停在 target 不再发，
+  直到 reset 触发清零。count 输出当前计数值，供 UI/下游观测。
+  纯触发输出，不带载荷、不推进时间线。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, reset]}
+interfaces:
+  tick: {direction: input, type: trigger, process: true}
+  reset: {direction: input, type: trigger, process: true, optional: true}
+  out: {direction: output, type: trigger, drive_port_no: 1}
+  count: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
+  target: {name: 计数目标, type: int, default: 4, range: [1, 2147483647], update_policy: block_boundary, readback: true}
+  wrap: {name: 到目标后循环, type: bool, default: true, update_policy: block_boundary, readback: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

@@ -1,0 +1,6 @@
+name: Timer
+category: Control
+description: On start, loads duration and begins countdown; each tick trigger advances one time step; when remaining reaches zero, sends one trigger on out and stops. reset aborts immediately (remaining cleared, no trigger). Multiple entries in one call settle in reset > start > tick order. remaining outputs current remaining steps (0 means not timing) for UI/downstream observation; duration is stateless configuration, runtime state is observed only via remaining and never written back. Pure trigger output with no payload and no timeline advance.
+parameters:
+  duration:
+    name: Timing duration (steps)

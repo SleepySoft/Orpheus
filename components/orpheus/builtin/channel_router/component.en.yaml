@@ -1,0 +1,10 @@
+name: Channel index routing
+category: Routing & Mixing
+description: Maps input channels by 0-based index; negative or out-of-range outputs positive zero; empty CSV is sequential mapping, non-empty must have exactly output_channels int32 items. Each input delivery processes immediately; input/output overlap not supported.
+parameters:
+  channels_in:
+    name: Input channels
+  channels_out:
+    name: Output channels
+  indices:
+    name: Index mapping

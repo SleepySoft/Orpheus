@@ -1,0 +1,10 @@
+name: FIR filter
+category: Filter & EQ
+description: FIR convolution with one coefficient set shared by all channels, keeping per-channel history; coefficient count determines taps, taps is read-only. Use fir_bank for per-channel coefficients or heterogeneous tap counts.
+parameters:
+  coefficients:
+    name: Coefficient
+  channels:
+    name: Channels
+  taps:
+    name: Taps

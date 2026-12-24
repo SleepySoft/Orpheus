@@ -1,0 +1,13 @@
+/* An ephemeral overlay, never part of React Flow's graph. */
+.port-trace-ghost{position:fixed;z-index:30000;box-sizing:border-box;background:rgba(249,252,255,.92);color:#17344c;border:1px dashed #557a99;border-radius:8px;box-shadow:0 5px 22px #1e476535;padding:9px;max-height:60vh;overflow:auto;font:12px/1.4 system-ui,sans-serif;backdrop-filter:blur(5px)}
+.port-trace-ghost.pinned{background:#f8fbff;border-style:solid}
+.port-trace-ghost header{display:flex;gap:6px;align-items:center;justify-content:space-between}
+.port-trace-ghost button{background:#e9f2fc;color:#214b70;border:1px solid #a4bbd0;border-radius:4px;padding:3px 5px;cursor:pointer;font:inherit}
+.port-trace-ghost small{display:block;white-space:normal;overflow-wrap:anywhere;color:#45617a}
+.port-trace-route{padding:4px 0 3px 12px;margin-top:5px;border-left:2px dashed #779dbd}
+.port-trace-ghost .port-trace-target{display:block;text-align:left;width:100%;background:#abc9e238;border-style:dashed}
+.port-trace-route ol{margin:4px 0 2px;padding-left:14px}.port-trace-route li{margin:3px 0;overflow-wrap:anywhere}.port-trace-route li button{display:block;text-align:left}
+.port-trace-badge{font:10px/1 system-ui;background:transparent;color:#5376a0;border:0;padding:2px;opacity:0;cursor:pointer}
+.audio-port-row:hover .port-trace-badge,.port-trace-badge:focus-visible,.port-trace-badge.exposed{opacity:1}
+
+.port-trace-link{position:fixed;inset:0;width:100vw;height:100vh;z-index:29999;pointer-events:none}.port-trace-link path{fill:none;stroke:#6385a8;stroke-width:1.8;stroke-dasharray:4 4}

@@ -1,0 +1,8 @@
+name: Array channel merge
+category: Math & Arrays
+description: Interleaves multiple mono f32 arrays by element position into one interleaved multichannel array; each has elements items; no math or call-period change.
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel

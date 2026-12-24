@@ -1,0 +1,10 @@
+name: Static matrix routing
+category: Routing & Mixing
+description: Matrix mixer routing, mixes inputs to outputs by gain matrix (matrix is row-major comma-separated gains, identity=diagonal pass-through)
+parameters:
+  channels_in:
+    name: Input channels
+  channels_out:
+    name: Output channels
+  matrix:
+    name: Mixer matrix

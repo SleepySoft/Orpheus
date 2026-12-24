@@ -1,0 +1,11 @@
+name: Linear gain
+category: Gain & Dynamics
+description: Sample-wise multiply by linear gain, delivering downstream explicitly at the algorithm's current position after computing.
+ports:
+  gain_slot:
+    name: Linear gain slot
+parameters:
+  gain:
+    name: Linear gain
+  channels:
+    name: Channels

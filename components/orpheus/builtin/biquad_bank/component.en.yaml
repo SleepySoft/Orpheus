@@ -1,0 +1,32 @@
+name: Dual-stage biquad filter
+category: Filter & EQ
+description: Two cascaded second-order filter stages, each with independent frequency, Q and gain, or five raw coefficients; supports DF1 or DF2T. Unlike configurable-stage iir_bank, this component is fixed at two stages.
+parameters:
+  fc0:
+    name: Stage 1 frequency
+  q0:
+    name: Stage 1 Q
+  gain_db0:
+    name: Stage 1 gain
+  fc1:
+    name: Stage 2 frequency
+  q1:
+    name: Stage 2 Q
+  gain_db1:
+    name: Stage 2 gain
+  channels:
+    name: Channels
+  form:
+    name: Filter structure
+    options:
+      df2t: DF-II transposed (rolling, recommended)
+      df1: DF-I (classic direct form I)
+  bq0_coefs:
+    name: Stage 1 coefficients
+  bq1_coefs:
+    name: Stage 2 coefficients
+bulk_slots:
+  bq0.coefs:
+    name: Stage 1 coefficients
+  bq1.coefs:
+    name: Stage 2 coefficients

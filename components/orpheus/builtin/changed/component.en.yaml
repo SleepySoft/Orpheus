@@ -1,0 +1,3 @@
+name: Change detection
+category: Control
+description: Each tick samples in (f32) and bit-compares with previous tick; any bit change (including NaN payload change) fires one trigger on out. First tick only registers without reporting to avoid false triggers after prepare/reset. Pure trigger output with no payload and no timeline advance.

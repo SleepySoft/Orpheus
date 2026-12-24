@@ -1,0 +1,6 @@
+name: Waveform gain (graph parameter)
+category: Basic/Gain
+description: Driven by audio, reads single-element gain and invert at call entry. The two value ports themselves do not drive execution.
+parameters:
+  channels:
+    name: Channels

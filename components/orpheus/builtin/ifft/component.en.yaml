@@ -1,0 +1,10 @@
+name: Real IFFT
+category: Frequency Domain
+description: 'Half-complex real IFFT with explicit fft_size and batches, including 1/N normalization. Exactly one of in audio view or spectrum half-complex BULK view must be connected; valid input drives once and explicitly delivers out #1.'
+parameters:
+  channels:
+    name: Channels
+  fft_size:
+    name: FFT size per frame
+  batches:
+    name: Sequential batch count

@@ -1,0 +1,17 @@
+name: Array exponential smoothing
+category: Control & Smoothing
+description: Each element independently recurses y=(1-alpha)*x+alpha*y_prev; each of two multiplies rounds separately, no fused multiply-add. absolute_input may take abs first. Optional i32 scalar update holds all history when zero; unconnected updates every call. Cold start/reset is positive zero; changing alpha or abs switch does not clear history; NULL output still advances. Element count independent of call quantum; input required; validate all buffers; input/output overlap forbidden; history allocated only in prepare.
+ports:
+  alpha_slot:
+    name: History coefficients slot
+  absolute_input_slot:
+    name: Input abs first slot
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel
+  alpha:
+    name: History coefficients
+  absolute_input:
+    name: Input abs first

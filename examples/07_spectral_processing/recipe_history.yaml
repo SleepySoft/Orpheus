@@ -1,0 +1,72 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: 固定输入
+    params:
+      elements: 3
+      values: 1,2,3
+    position:
+      x: 370
+      y: 120
+  - id: ema
+    component: orpheus.builtin.bulk_one_pole
+    label: 每点独立 EMA
+    params:
+      channels: 1
+      elements: 3
+      alpha: 0.5
+    position:
+      x: 660
+      y: 120
+  - id: history
+    component: orpheus.builtin.bulk_ring_delay
+    label: 延迟一个完整三点批次
+    params:
+      channels: 1
+      bins: 3
+      batches: 1
+      capacity_elements: 9
+      delay_elements: 3
+    position:
+      x: 950
+      y: 120
+  - id: observe
+    component: example.s07.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 3
+      channels: 1
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: data0:out
+    to: ema:in
+    propagate_drive: false
+  - from: ema:out
+    to: history:in
+  - from: history:out
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: ema:in
+metadata:
+  name: EMA 与整批历史
+  description: EMA 与整批历史。
+imports:
+- components/inspect/component.yaml

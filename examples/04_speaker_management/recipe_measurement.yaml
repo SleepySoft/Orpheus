@@ -1,0 +1,33 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.device_in
+    label: 同钟采集（左参考、右被测）
+    params:
+      channels: 2
+      sample_rate: 48000
+      source: microphone
+    position:
+      x: 80
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 停止后保存双通道
+    params:
+      channels: 2
+      file_path: outputs/measurement.wav
+      sample_rate: 48000
+    position:
+      x: 370
+      y: 120
+  connections:
+  - from: source:out
+    to: output:in
+target: win
+metadata:
+  name: 04D · 同钟双通道测量采集
+  description: 同一采集设备的第 1 路接参考、第 2 路接被测；正常停止后写 outputs/measurement.wav，再用宿主 CLI 分析。

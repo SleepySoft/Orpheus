@@ -1,0 +1,61 @@
+id: example.s02.equalizer
+name: 净空、均衡与峰值控制
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in:
+    direction: input
+    type: audio
+    maps_to: headroom:in
+    process: true
+  out:
+    direction: output
+    type: audio
+    maps_to: limit:out
+  headroom_db:
+    name: 输入净空 / dB
+    type: float
+    default: -12.0
+    update_policy: smoothed
+    maps_to: headroom:gain_db
+    range:
+    - -96.0
+    - 24.0
+    unit: dB
+graph:
+  nodes:
+  - id: headroom
+    component: orpheus.builtin.gain
+    label: 输入净空
+    params:
+      channels: 2
+      gain_db: -12.0
+    position:
+      x: 80
+      y: 120
+  - id: eq
+    component: orpheus.builtin.iir_bank
+    label: 三段温和补偿
+    params:
+      channels: 2
+      num_stages: 3
+      coefs: 0.996194428544,-1.97369576078,0.97774485223,-1.97369576078,0.973939280774,0.991679318392,-1.82423532752,0.855295331957,-1.82423532752,0.846974650349,1.03224569377,-1.16738930755,0.439216324806,-1.16738930755,0.471462018573
+    position:
+      x: 370
+      y: 120
+  - id: limit
+    component: orpheus.builtin.limiter
+    label: 输出峰值控制
+    params:
+      channels: 2
+      threshold_db: -3.0
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: headroom:out
+    to: eq:in
+  - from: eq:out
+    to: limit:in

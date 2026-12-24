@@ -1,0 +1,52 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/wideband.wav
+    position:
+      x: 80
+      y: 120
+  - id: plant
+    component: orpheus.builtin.fir
+    label: 已知路径
+    params:
+      channels: 2
+      coefficients: 0,0.5,-0.2,0.1
+    position:
+      x: 370
+      y: 120
+  - id: negative
+    component: orpheus.builtin.negate
+    label: 反号不等于自动抵消
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/negative.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: plant:in
+  - from: plant:out
+    to: negative:in
+  - from: negative:out
+    to: output:in
+metadata:
+  name: 已知路径的符号对照
+  description: 导出路径的负值，与同一延迟路径逐样本相加应为零。真实抵消还必须对齐路径和时序，不能把反号本身称作 ANC。

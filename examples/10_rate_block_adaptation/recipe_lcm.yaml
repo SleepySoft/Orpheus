@@ -1,0 +1,67 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 24
+flow_mode: dataflow
+graph:
+  nodes:
+  - id: a
+    component: orpheus.builtin.signal_gen
+    label: 24 帧支路
+    params:
+      channels: 1
+      frequency: 100.0
+      amplitude: 0.1
+      duration_s: 2.0
+    position:
+      x: 80
+      y: 120
+    task: a
+  - id: b
+    component: orpheus.builtin.signal_gen
+    label: 32 帧支路
+    params:
+      channels: 1
+      frequency: 100.0
+      amplitude: 0.1
+      duration_s: 2.0
+    position:
+      x: 370
+      y: 120
+    task: b
+  - id: sync
+    component: orpheus.builtin.rate_sync
+    label: LCM 96 帧合流
+    params:
+      channels: 1
+    position:
+      x: 660
+      y: 120
+    task: a
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 1
+      file_path: outputs/merged.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+    task: a
+  connections:
+  - from: a:out
+    to: sync:in0
+  - from: b:out
+    to: sync:in1
+  - from: sync:out
+    to: output:in
+tasks:
+- id: a
+  sample_rate: 48000
+  block_size: 24
+- id: b
+  sample_rate: 48000
+  block_size: 32
+metadata:
+  name: 旧调度路径的 LCM 合流
+  description: 明确使用 dataflow：两条同为 48 kHz 的支路按 24/32 帧交付，LCM=96，schedule.tick=8。

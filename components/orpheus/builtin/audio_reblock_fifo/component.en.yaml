@@ -1,0 +1,12 @@
+name: Audio reblock FIFO
+category: Drive & Buffering
+description: Synchronous buffer within the same Task. in writes a full block; tick reads the requested length and calls downstream. Errors on underrun or overflow; no frame loss or zero filling.
+parameters:
+  channels:
+    name: Channels
+  input_frames:
+    name: Frames written per call
+  output_frames:
+    name: Frames delivered per call
+  capacity_frames:
+    name: Buffer capacity (frames)

@@ -1,0 +1,29 @@
+name: Array direction-holding slew limit
+category: Control & Smoothing
+description: Each element advances once per delivery, independently storing previous output, previous delta and previous change; does not recurse along array rows. delta=in-previous; positive change=min(attack,delta), otherwise max(decay,delta). When previous delta * current delta > 0, keeps previous change as candidate slew, else zero; if bound non-zero and candidate slew is zero, uses signed slow slew limit. When abs(delta)<=threshold and abs(slew)<abs(change), uses slew, then previous+=change. bound is an optional f32 single item marking all elements; unconnected means zero; not a clock and does not implicitly convert integer markers. initial is lazily read on first valid call; reset clears three histories and restores uninitialized state; dynamic parameters do not clear history. NULL output still advances; zero processed does not advance; validate all buffers first, errors do not write or advance; input/output overlap forbidden.
+ports:
+  attack_slot:
+    name: Max positive change per call slot
+  decay_slot:
+    name: Min negative change per call slot
+  threshold_slot:
+    name: Direction hold threshold slot
+  slow_slot:
+    name: Boundary slow slew magnitude slot
+  initial_slot:
+    name: Initial output slot
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel
+  attack:
+    name: Max positive change per call
+  decay:
+    name: Min negative change per call
+  threshold:
+    name: Direction hold threshold
+  slow:
+    name: Boundary slow slew magnitude
+  initial:
+    name: Initial output

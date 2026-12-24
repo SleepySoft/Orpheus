@@ -1,0 +1,43 @@
+name: Linked compression and look-ahead peak limiting
+category: Gain & Dynamics
+description: Driven only by in. By default detects the main signal; with external_key=true, a same-time key must be delivered before in. key stores only peak values, max 2048 frames; out-of-time, missing, overwritten or non-finite audio is rejected, never reusing the previous block. Computes one all-channel gain per frame from max absolute value; after compression applies a fixed 48-frame look-ahead sample-peak limiter on the main signal. Outputs 48 zero frames at start and explicitly appends 48 zero frames to drain at end; no zero-latency bypass. Not true-peak and not physical speaker protection.
+ports:
+  in:
+    name: Main signal
+  key:
+    name: Optional sidechain
+  out:
+    name: 48-frame delayed main signal
+  threshold_db_slot:
+    name: Compression threshold slot
+  ratio_slot:
+    name: Compression ratio (1 = limiter only) slot
+  attack_ms_slot:
+    name: Compressor attack time slot
+  release_ms_slot:
+    name: Compressor release time slot
+  peak_release_ms_slot:
+    name: Limiter release time slot
+parameters:
+  channels:
+    name: Main channels
+  external_key:
+    name: Enable external sync sidechain
+  key_channels:
+    name: External sidechain channels
+  threshold_db:
+    name: Compression threshold
+  ratio:
+    name: Compression ratio (1 = limiter only)
+  attack_ms:
+    name: Compressor attack time
+  release_ms:
+    name: Compressor release time
+  ceiling_db:
+    name: Sample peak ceiling
+  peak_release_ms:
+    name: Limiter release time
+  gain_reduction_db:
+    name: Max total attenuation this block
+  peak_reduction_db:
+    name: Max limiter attenuation this block

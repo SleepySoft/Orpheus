@@ -1,0 +1,24 @@
+name: Host audio sine source
+category: Input & Output
+description: 'Offline substitute source for host_audio: delivers multichannel sine under the same Task tick using frequency/amplitude/offset, with the exact port signature of host_audio, replacing host input via an alter group. The host interface matches host_audio (host submits a full block via Bridge and sets ready); host-fed data takes priority; when no host data, falls back to sine and counts, without error. With upstream connected, passes upstream through and keeps sine phase in sync. Supports debug replay and live-session feeding.'
+ports:
+  tick:
+    name: Processing trigger
+parameters:
+  channels:
+    name: Channels
+  frequency:
+    name: Frequency
+  amplitude:
+    name: Magnitude
+  offset:
+    name: DC offset
+  ready:
+    name: Host has submitted a full new block
+  missing_blocks:
+    name: Sine-fallback missing host block count
+  audio_storage:
+    name: Audio port storage
+bulk_slots:
+  samples:
+    name: Audio port storage

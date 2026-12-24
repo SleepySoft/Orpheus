@@ -1,0 +1,10 @@
+name: Threshold exceeded
+category: Control
+description: 'Schmitt comparator: samples in (f32) each tick. Below threshold-hysteresis is low, above threshold is high, in between holds previous level. mode=0 rising edge triggers, 1 falling edge, 2 both. First tick only initializes level from in without reporting. level outputs a persistent i32 gate (1 high, 0 low). Pure trigger output with no payload and no timeline advance.'
+parameters:
+  threshold:
+    name: Threshold
+  hysteresis:
+    name: Hysteresis
+  mode:
+    name: Edge mode

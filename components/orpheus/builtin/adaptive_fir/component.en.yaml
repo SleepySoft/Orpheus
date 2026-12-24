@@ -1,0 +1,20 @@
+name: FxLMS adaptive FIR core
+category: Adaptive & Noise Reduction
+description: On each x arrival computes output using the raw reference and updates weights with deriv; err is the target mic d, internal error d-secondary_gain*y
+parameters:
+  channels:
+    name: Channels
+  filter_length:
+    name: Order
+  step_size:
+    name: Step size
+  leakage:
+    name: Leak factor
+  eps:
+    name: Regularization
+  secondary_gain:
+    name: Secondary path gain
+  conv_metric:
+    name: Convergence metric
+  detail:
+    name: Details

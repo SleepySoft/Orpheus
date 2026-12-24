@@ -1,0 +1,17 @@
+name: Embedded audio input
+category: Input & Output
+description: Embedded platform full-block entry; host submits interleaved f32 via out's samples binding and sets ready, then advances the owning Task. After one consume clears ready and really delivers out; no repeated old blocks or zero padding fake capture. Missing blocks accumulate underruns and report error. Platform adapter serializes with Task; no hardware IO or internal timer.
+parameters:
+  channels:
+    name: Channels
+  sample_rate:
+    name: Sample rate
+  ready:
+    name: Host has submitted a full new block
+  underruns:
+    name: Underrun count
+  audio_storage:
+    name: Platform input storage
+bulk_slots:
+  samples:
+    name: Platform input storage

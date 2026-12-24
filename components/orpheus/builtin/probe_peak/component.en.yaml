@@ -1,0 +1,8 @@
+name: Peak level meter
+category: Measurement & Observation
+description: Takes one absolute peak across all channels/samples of the audio block, read back via peak; not a per-channel meter. Audio is pass-through with no limiting or gain control.
+parameters:
+  channels:
+    name: Channels
+  peak:
+    name: Peak

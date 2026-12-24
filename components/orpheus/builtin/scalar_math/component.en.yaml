@@ -1,0 +1,21 @@
+name: Scalar base operation
+category: Math & Arrays
+description: 'Single f32 BULK base operation: 0 min, 1 max, 2 greater, 3 not-equal, 4 select (a non-zero takes b else c), 5 pass a, 6 add, 7 subtract, 8 multiply, 9 divide, 10 abs, 11 log10. Each data input processes its current visible value per call; unconnected inputs use a_default/b_default/c_default. Explicit tick can trigger without data drive. Comparison outputs f32 0 or 1, preserving IEEE arithmetic without implicit clamping; NULL outputs still deliver, zero quantum does not.'
+ports:
+  operation_slot:
+    name: Operation (0 min / 1 max / 2 greater / 3 not-equal / 4 select / 5 pass / 6 add / 7 sub / 8 mul / 9 div / 10 abs / 11 log) slot
+  a_default_slot:
+    name: Value when a not connected slot
+  b_default_slot:
+    name: Value when b not connected slot
+  c_default_slot:
+    name: Value when c not connected slot
+parameters:
+  operation:
+    name: Operation (0 min / 1 max / 2 greater / 3 not-equal / 4 select / 5 pass / 6 add / 7 sub / 8 mul / 9 div / 10 abs / 11 log)
+  a_default:
+    name: Value when a not connected
+  b_default:
+    name: Value when b not connected
+  c_default:
+    name: Value when c not connected

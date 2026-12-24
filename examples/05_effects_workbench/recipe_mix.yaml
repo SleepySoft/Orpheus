@@ -1,0 +1,57 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: quiet
+    component: orpheus.builtin.linear_gain
+    label: 湿路暂用一半幅值
+    params:
+      channels: 2
+      gain: 0.5
+    position:
+      x: 370
+      y: 120
+  - id: mix
+    component: orpheus.builtin.mixer
+    label: 加权干湿
+    params:
+      channels: 2
+      gain0: -6.020599913279624
+      gain1: -6.020599913279624
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/mix.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: mix:in0
+    propagate_drive: false
+  - from: source:out
+    to: quiet:in
+  - from: quiet:out
+    to: mix:in1
+  - from: mix:out
+    to: output:in
+metadata:
+  name: 加权混音与触发次数
+  description: 先缓存干路，再由湿路调用混音；两个输入各 -6.02 dB，输出预期为输入的 0.75。

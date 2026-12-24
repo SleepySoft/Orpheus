@@ -1,0 +1,14 @@
+id: orpheus.builtin.slot_gain
+name: 波形增益（图参数）
+version: 1.0.0
+abi_version: 7
+package_type: source
+category: 基础/增益
+description: 由音频驱动，在调用入口读取单元素增益和反相信号。两个值口本身不驱动执行。
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
+  gain: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  invert: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
+  channels: {name: 声道数, type: int, default: 1, range: [1, 32], update_policy: restart_required, affects_signature: true}
+execution: {realtime_safe: true, supports_inplace: false}

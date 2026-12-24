@@ -1,0 +1,15 @@
+name: Audio buffer drive source
+category: Input & Output
+description: 'Buffer + trigger entry: the host writes full interleaved f32 samples and sets ready, then advances this source entry. Consumes one block per tick and drives downstream directly; returns an error when no new data (no zero padding, no waiting, no automatic throughput matching). As a Task source, consumes the full block and explicitly delivers audio out #1. Does not create threads or timers.'
+parameters:
+  channels:
+    name: Channels
+  ready:
+    name: New input block submitted
+  missing_blocks:
+    name: Missing input block count
+  audio_storage:
+    name: Audio port storage
+bulk_slots:
+  samples:
+    name: Audio port storage

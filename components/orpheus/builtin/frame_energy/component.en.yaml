@@ -1,0 +1,8 @@
+name: Audio window total energy
+category: Measurement & Observation
+description: Per-frame, per-channel in declared order accumulates squares within a fixed window, then accumulates in frame order to one f32 BULK scalar. Square, channel add and frame add each round; total starts at negative zero; no average, dB conversion, broadcast or cross-call accumulation. Input is interleaved f32 audio; window size is independent of call tempo. NULL output still validates input; zero processed does not write output.
+parameters:
+  channels:
+    name: Channels
+  frames:
+    name: Window frames

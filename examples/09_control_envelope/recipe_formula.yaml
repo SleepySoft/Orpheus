@@ -1,0 +1,70 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: a
+    params:
+      elements: 1
+      values: '2'
+    position:
+      x: 370
+      y: 120
+  - id: data1
+    component: orpheus.builtin.bulk_constant
+    label: b
+    params:
+      elements: 1
+      values: '3'
+    position:
+      x: 660
+      y: 120
+  - id: formula
+    component: orpheus.builtin.scalar_math
+    label: a×b
+    params:
+      operation: 8
+    position:
+      x: 950
+      y: 120
+  - id: observe
+    component: example.s09.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 1
+      channels: 1
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: data0:out
+    to: formula:a
+    propagate_drive: false
+  - from: data1:out
+    to: formula:b
+    propagate_drive: false
+  - from: formula:out
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: data1:tick
+- from: clock:out
+  to: formula:tick
+metadata:
+  name: 标量公式与侧输入
+  description: 标量公式与侧输入。
+imports:
+- components/inspect/component.yaml

@@ -1,0 +1,69 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 左右标记脉冲
+    params:
+      channels: 2
+      file_path: assets/markers.wav
+    position:
+      x: 80
+      y: 120
+  - id: peq
+    component: orpheus.builtin.iir_bank
+    label: 共享 PEQ · 1 节
+    params:
+      channels: 2
+      num_stages: 1
+      coefs_mode: shared
+      coefs: 0.978977323,-1.84015727,0.877058625,-1.84015727,0.856035948
+    position:
+      x: 370
+      y: 120
+  - id: split
+    component: orpheus.builtin.channel_router
+    label: 左右复制为两组
+    params:
+      channels_in: 2
+      channels_out: 4
+      indices: 0,1,0,1
+    position:
+      x: 660
+      y: 120
+  - id: lr4
+    component: orpheus.builtin.iir_bank
+    label: LR4 · 2000 Hz
+    params:
+      channels: 4
+      num_stages: 2
+      coefs_mode: per_channel
+      initial_coefs_per_channel: 0.0144014405,0.028802881,0.0144014405,-1.63299322,0.690598905,0.0144014405,0.028802881,0.0144014405,-1.63299322,0.690598905,0.0144014405,0.028802881,0.0144014405,-1.63299322,0.690598905,0.0144014405,0.028802881,0.0144014405,-1.63299322,0.690598905,0.830898046,-1.66179609,0.830898046,-1.63299322,0.690598905,0.830898046,-1.66179609,0.830898046,-1.63299322,0.690598905,0.830898046,-1.66179609,0.830898046,-1.63299322,0.690598905,0.830898046,-1.66179609,0.830898046,-1.63299322,0.690598905
+    position:
+      x: 950
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 低左、低右、高左、高右
+    params:
+      channels: 4
+      file_path: outputs/crossover_lr4.wav
+      sample_rate: 48000
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: source:out
+    to: peq:in
+  - from: peq:out
+    to: split:in
+  - from: split:out
+    to: lr4:in
+  - from: lr4:out
+    to: output:in
+metadata:
+  name: 04B · 参数均衡与 LR4 两分频
+  description: 48000 Hz，PEQ：1000 Hz Q=1 -3 dB。LR4 分频点 2000 Hz，两路相对 PEQ 输出各约 −6.02 dB，同相，复数和幅度约 0 dB。四声道依次为低左、低右、高左、高右。变更采样率或设计参数时须整组重新生成、准备。

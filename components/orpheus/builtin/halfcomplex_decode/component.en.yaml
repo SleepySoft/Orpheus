@@ -1,0 +1,14 @@
+name: Half-complex spectrum unpacking
+category: Frequency Domain
+description: 'Explicit layout bridge, no repeated FFT, windowing, scaling or resampling. Each batch has N slots half-complex hc[k]=Re(k), hc[N-k]=Im(k); selects bins non-negative bins starting at first_bin, outputs channel-interleaved Re/Im arrays; index=((batch*bins+bin)*2+real/imag component)*channels+channel. DC/Nyquist imaginary parts are positive zero; all other bit patterns preserved byte-for-byte. in accepts audio-type half-complex payload, spectrum accepts compute data with halfcomplex tag; exactly one must connect. out is complex bulk without layout tag, not PCM, and does not change upstream delivery period. FFT length must be even 2..65536 and bin range within 0..N/2; batches share one delivery, no persistent algorithm state. Zero processed does not write output, unconnected output may be NULL; input/output memory overlap forbidden; bad input does not modify output. Optional tick is an i32 single-item successful-processing flag, written 1 on each non-zero valid call; only establishes same-Task call dependency, does not count, act as clock or cross-Task sync. Validate all outputs first, tick and other buffers may not overlap. Actual data delivery drives once, delivering out #1 then tick #2; failure stops later outputs immediately.'
+parameters:
+  channels:
+    name: Channels
+  fft_size:
+    name: Half-complex slots per frame
+  batches:
+    name: Batch count
+  first_bin:
+    name: First bin (0-based)
+  bins:
+    name: Output bins

@@ -1,0 +1,11 @@
+name: Sound-card audio output
+category: Input & Output
+description: in is the sole drive entry; validates actual delivery for this call; the PC host reads the input buffer after the chain returns and passes it to the playback device. No device IO, no extra copy or automatic resume. Supports short device-period tail blocks and returns errors explicitly.
+parameters:
+  device:
+    name: Playback device
+  channels:
+    name: Channels
+  sample_rate:
+    name: Sample rate
+    description: 0 inherits graph rate; non-zero must match the actual graph rate; device capability is checked by the host.

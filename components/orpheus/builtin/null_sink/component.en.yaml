@@ -1,0 +1,6 @@
+name: Audio discard sink
+category: Input & Output
+description: Receives and discards audio input; terminates unneeded branches (e.g. sidechain level detection).
+parameters:
+  channels:
+    name: Channels

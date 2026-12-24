@@ -1,0 +1,10 @@
+name: Pure task-driven source
+category: Drive & Buffering
+description: Each host advance really delivers out(1) once; trigger only, no PCM buffer. Positive period_frames declares whole-frame tempo, otherwise uses frequency_hz; the component does not time, create threads or wait downstream. Connect consumers' drive entries with explicit trigger interfaces; division must use trigger_divider.
+parameters:
+  frequency_hz:
+    name: Drive frequency
+  period_frames:
+    name: Whole-frame period (0=by frequency)
+  duration_s:
+    name: Offline duration (0=host default)

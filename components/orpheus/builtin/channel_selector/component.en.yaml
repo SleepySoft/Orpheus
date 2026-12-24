@@ -1,0 +1,40 @@
+name: Dual-source channel selector
+category: Routing & Mixing
+description: Selects by runtime integer index from A followed by B logical channel space, with optional per-channel linear gain. Each entry processes its current visible input without waiting; invalid or unconnected input outputs positive zero with no multiply. Output/input overlap forbidden.
+ports:
+  enabled_slot:
+    name: Select branch enable slot
+parameters:
+  channels_a:
+    name: A input channels
+  channels_b:
+    name: B input channels
+  channels_out:
+    name: Output channels
+  index_base:
+    name: Index base
+    options:
+      '0': 0-based
+      '1': 1-based
+  high_index_policy:
+    name: Positive out-of-range policy
+    options:
+      '0': Zero
+      '1': Clamp to last channel
+  apply_gain:
+    name: Apply per-channel gain
+  indices:
+    name: Initial channel index
+    description: Empty CSV maps sequentially from index_base; non-empty strictly requires channels_out items, preserving negative values and int32 extremes without float conversion
+  gains:
+    name: Initial per-channel linear gain
+    description: Empty CSV means all 1; non-empty strictly requires channels_out finite values. Without gain, copies selected input byte-for-byte
+  accumulate:
+    name: Superimpose onto base input
+  enabled:
+    name: Select branch enable
+bulk_slots:
+  indices:
+    name: Initial channel index
+  gains:
+    name: Initial per-channel linear gain

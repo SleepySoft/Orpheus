@@ -1,0 +1,27 @@
+name: Linear and dB conversion
+category: Math & Arrays
+description: Power/amplitude dB conversion for same-shape real data. mode=0 computes log10f(x+epsilon)*factor; mode=1 computes expf((x*2.30258512F)/factor), not rewritten to powf. quantity=0 sets factor=10 (power), 1 sets 20 (amplitude). epsilon only used for forward conversion. No abs, clamp or hiding NaN/Inf; addition, multiplication and division each round. No broadcast, history or tempo change; NULL output still checks input, zero processed does not write.
+ports:
+  mode_slot:
+    name: Conversion direction slot
+  quantity_slot:
+    name: Physical quantity slot
+  epsilon_slot:
+    name: Non-negative offset for forward log slot
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel
+  mode:
+    name: Conversion direction
+    options:
+      '0': Linear to dB
+      '1': dB to linear
+  quantity:
+    name: Physical quantity
+    options:
+      '0': Power
+      '1': Amplitude
+  epsilon:
+    name: Non-negative offset for forward log

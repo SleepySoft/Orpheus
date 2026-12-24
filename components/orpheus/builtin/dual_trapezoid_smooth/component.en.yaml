@@ -1,0 +1,23 @@
+name: Dual-coefficient trapezoid smoothing
+category: Control & Smoothing
+description: 'Two independent trapezoid recursions on the same real vector: y=(x+x_prev)*((1-alpha)*0.5)+y_prev*alpha. Preserves float32 rounding of add and two multiplies, no fused multiply-add or rewrite to ordinary exponential average. Input layout is (batch*bins+point)*channels+channel; each point/channel keeps independent history. batches advance the same history chronologically, not independent filters; state persists across process. The first valid call after cold start/reset fills initial into input and two output histories, defaulting to positive zero. initial must be finite and may update before first valid call; modifying initial/alpha after init neither clears history nor jumps. reset clears initialized flag and keeps configuration; NULL output still initializes and recurses; errors/zero processed do not initialize. fast/slow may each float but still advance state; zero processed does not advance; validate all before updating. Input/output and output-output overlap forbidden; history allocated only in prepare, not process.'
+ports:
+  fast_alpha_slot:
+    name: First recursion history coefficient slot
+  slow_alpha_slot:
+    name: Second recursion history coefficient slot
+  initial_slot:
+    name: Initial input and output history slot
+parameters:
+  channels:
+    name: Channels
+  bins:
+    name: Vector points per batch
+  batches:
+    name: Sequential batch count
+  fast_alpha:
+    name: First recursion history coefficient
+  slow_alpha:
+    name: Second recursion history coefficient
+  initial:
+    name: Initial input and output history

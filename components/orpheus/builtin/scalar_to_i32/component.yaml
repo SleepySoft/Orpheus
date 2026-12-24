@@ -1,0 +1,13 @@
+id: orpheus.builtin.scalar_to_i32
+name: "浮点转32位整数"
+category: 数学与数组
+order: 70
+palette_level: advanced
+version: 1.1.0
+abi_version: 7
+package_type: source
+description: 有限且在int32范围内的f32按C截断为i32；无状态，不隐式判真，非法值报错。
+interfaces:
+  in: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true}
+  out: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 1, drive_divide: 1}
+execution: {realtime_safe: true, supports_inplace: false}

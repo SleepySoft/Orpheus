@@ -1,0 +1,30 @@
+version: 0.1.0
+metadata:
+  name: '16 · 系统立体声：清亮与空间（离线验证）'
+  description: '共同净空、低中频整理、M/S 侧声选择性展宽、同拍 A/B、共享前视峰值保护。与实时入口复用同一核心，离线导出 WAV，不访问声卡。'
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+target: win
+imports:
+  - components/stereo_core/component.yaml
+graph:
+  nodes:
+    - id: source
+      component: orpheus.builtin.wav_in
+      label: '输入：48 kHz 双声道测试素材'
+      params: {channels: 2, file_path: assets/test_stereo.wav}
+      position: {x: 80, y: 140}
+    - id: core
+      component: example.s16.stereo_core
+      label: '清晰度与空间核心（双击展开）'
+      params: {}
+      position: {x: 400, y: 140}
+    - id: sink
+      component: orpheus.builtin.wav_out
+      label: '离线导出增强立体声'
+      params: {channels: 2, sample_rate: 48000, file_path: outputs/stereo_clarity.wav}
+      position: {x: 790, y: 140}
+  connections:
+    - {from: 'source:out', to: 'core:in'}
+    - {from: 'core:out', to: 'sink:in'}

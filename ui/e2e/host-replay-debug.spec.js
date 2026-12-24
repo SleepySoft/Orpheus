@@ -1,0 +1,42 @@
+const { test, expect } = require('@playwright/test');
+
+test('导入双路示例时不替换原输入，显式合成演示只展示输出端波形', async ({ page }) => {
+  test.skip(process.env.ORPHEUS_HOST_REPLAY_E2E !== '1', '需要独立临时根与宿主调试示例');
+  test.setTimeout(210000);
+  const opens = [];
+  await page.route('**/api/devices', (route) => route.abort());
+  await page.route('**/api/projects/**', (route) => {
+    if (!route.request().url().endsWith('/debug/open')) return route.continue();
+    const data = route.request().postDataJSON();
+    opens.push(data);
+    return data.source === 'host_replay' ? route.continue() : route.abort();
+  });
+  const name = 'HostReplayCheck/Run' + Date.now();
+  await page.goto('/');
+  await page.getByRole('button', { name: '工程', exact: true }).click();
+  page.once('dialog', (dialog) => dialog.accept(name));
+  await page.getByLabel('导入示例', { exact: true }).selectOption('13_host_replay_debug');
+  await expect(page.getByLabel('当前工程', { exact: true })).toHaveValue(name);
+  await page.getByRole('button', { name: '构建与运行' }).click();
+  await page.getByRole('button', { name: '音频调试工作台', exact: true }).click();
+  const panel = page.getByRole('dialog', { name: '音频调试工作台' });
+  const btn = (label) => panel.getByRole('button', { name: label, exact: true });
+  await expect(btn('调试原输入')).toBeDisabled();
+  await expect(panel.getByText('当前任务时钟入口没有原输入调试适配器')).toBeVisible();
+  await panel.getByText('使用测试输入', { exact: true }).click();
+  expect(opens).toHaveLength(0);
+  await btn('用合成宿主输入调试').click();
+  await expect(btn('启动宿主调试')).toBeVisible({ timeout: 180000 });
+  expect(opens).toEqual([{ source: 'host_replay', capture_seconds: 1, waveforms_only: false }]);
+  const vehicle = page.locator('.react-flow__node[data-id="vehicle"]');
+  await page.getByRole('group', { name: 'vehicle 的调试栏' }).getByRole('button', { name: '设置断点：vehicle' }).click();
+  await expect(vehicle).toHaveClass(/dbg-break-node/);
+  await btn('启动宿主调试').click();
+  await expect(vehicle).toHaveClass(/dbg-stop-node/);
+  await vehicle.click();
+  await expect(panel.getByRole('region', { name: '输入' }).getByRole('img')).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: '输出' }).getByRole('img')).toHaveCount(2);
+  await btn('停止调试').click();
+  await btn('退出调试').click();
+  await expect(panel).toHaveCount(0);
+});

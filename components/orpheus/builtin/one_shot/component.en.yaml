@@ -1,0 +1,8 @@
+name: One-shot delay
+category: Control
+description: After start triggers, waits delay ticks and sends one trigger on out; delay=0 fires on the same tick. Another start while timing does not retrigger (first request kept); reset cancels immediately. With repeat=true, auto-reloads by delay after firing for periodic one-shot. When multiple entries deliver in one call, settle in reset > start > tick order. Pure trigger output with no payload and no timeline advance.
+parameters:
+  delay:
+    name: Delay (steps)
+  repeat:
+    name: Auto reload

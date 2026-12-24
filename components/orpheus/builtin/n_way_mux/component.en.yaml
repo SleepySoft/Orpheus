@@ -1,0 +1,21 @@
+name: Multi-channel audio selection
+category: Routing & Mixing
+description: Each input arrival selects the current visible candidate at current position and delivers immediately downstream without waiting or merging entries; zero-ramp copies bit-for-bit, selection request clamps to actual input count.
+ports:
+  select_slot:
+    name: Select input (1-based, clamped to actual channels) slot
+  select_index_slot:
+    name: Select input index (0-based, negative config uses select) slot
+parameters:
+  inputs:
+    name: Input count
+  channels:
+    name: Channels
+  select:
+    name: Select input (1-based, clamped to actual channels)
+  select_index:
+    name: Select input index (0-based, negative config uses select)
+  ramp_ms:
+    name: Crossfade duration between adjacent channels
+  select_pos:
+    name: Current selection position (0-based)

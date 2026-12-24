@@ -1,0 +1,59 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: 正跳、保持、下降
+    params:
+      elements: 4
+      values: 0,2,2,0
+    position:
+      x: 370
+      y: 120
+  - id: hold
+    component: orpheus.builtin.delta_hold
+    label: 阈值 1.5、保持 1 批
+    params:
+      channels: 1
+      batches: 4
+      threshold: 1.5
+      hold_ticks: 1
+    position:
+      x: 660
+      y: 120
+  - id: observe
+    component: example.s09.inspect_i32
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 4
+      channels: 1
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: data0:out
+    to: hold:in
+    propagate_drive: false
+  - from: hold:out
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: hold:tick
+metadata:
+  name: 正向增量与批次保持
+  description: 正向增量与批次保持。
+imports:
+- components/inspect_i32/component.yaml

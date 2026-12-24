@@ -1,0 +1,58 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.sweep_gen
+    label: 四秒对数扫频
+    params:
+      channels: 2
+      sample_rate: 48000
+      start_freq: 40.0
+      end_freq: 16000.0
+      duration_s: 4.0
+      amplitude: 0.2
+      log_scale: true
+    position:
+      x: 80
+      y: 120
+  - id: dut
+    component: orpheus.builtin.biquad
+    label: 1 kHz 低通被测系统
+    params:
+      channels: 2
+      type: lowpass
+      fc: 1000.0
+      q: 0.707
+    position:
+      x: 370
+      y: 120
+  - id: measurement
+    component: example.s06.measurement
+    label: 响应观察
+    params: {}
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.null_sink
+    label: 不送扬声器
+    params:
+      channels: 2
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: dut:in
+  - from: dut:out
+    to: measurement:in
+  - from: measurement:out
+    to: output:in
+metadata:
+  name: 06 · 信号与测量工作台
+  description: 对数扫频穿过低通，解释时域、频谱和随频率变化的 RMS。
+imports:
+- components/measurement/component.yaml

@@ -1,0 +1,25 @@
+name: Sweep response recorder
+category: Measurement & Observation
+description: Bins the RMS of the first channel of each real delivery on the configured timeline; audio is pass-through; generates no excitation and is not standard transfer function or WAV recording
+parameters:
+  start_freq:
+    name: Start frequency
+  end_freq:
+    name: End frequency
+  duration_s:
+    name: Sweep duration
+  log_scale:
+    name: Log sweep
+  bins:
+    name: Record points
+  channels:
+    name: Channels
+  sweep:
+    name: Sweep curve
+  progress:
+    name: Sweep progress
+  current_freq:
+    name: Current frequency
+bulk_slots:
+  sweep:
+    name: Sweep curve

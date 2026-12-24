@@ -1,0 +1,37 @@
+version: 0.1.0
+metadata:
+  name: 时钟树 · 子图 Task 入口接线练习
+  description: 在时钟树把同一定义的两个实例分别接到唯一驱动根；默认宿主不运行此配方。
+target: win
+sample_rate: 48000
+block_size: 24
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: main_tick
+    component: orpheus.builtin.task_source
+    label: 主拍 · 48 kHz / 24 帧
+    params: {frequency_hz: 2000}
+  - id: analysis_left
+    component: sub:analysis
+    label: 分析实例 A
+  - id: analysis_right
+    component: sub:analysis
+    label: 分析实例 B
+  connections: []
+subcomponents:
+- id: analysis
+  name: 低速任务
+  ports: []
+  task_entries:
+  - {id: slow, maps_to: paced}
+  graph:
+    nodes:
+    - id: paced
+      component: orpheus.builtin.task_source
+      params: {frequency_hz: 250}
+    - id: work
+      component: orpheus.builtin.scalar_math
+    connections: []
+    drive_connections:
+    - {from: "paced:out", to: "work:tick"}

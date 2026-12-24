@@ -1,0 +1,10 @@
+name: WAV file output
+category: Input & Output
+description: Offline WAV endpoint; in arrivals only buffer audio without resuming; host writes to disk when finishing with destroy. Keeps 16M-sample session capacity, errors explicitly when exceeded without silent truncation; process does not allocate or write files. sample_rate=0 follows input; empty path only collects then releases without creating a file.
+parameters:
+  file_path:
+    name: File path
+  channels:
+    name: Channels
+  sample_rate:
+    name: Sample rate (0=follow input)

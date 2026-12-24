@@ -1,0 +1,71 @@
+id: example.s09.inspect
+name: 教学数值观察器
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 本系列私有观察器：记录数据数组的首尾、和与调用次数；不修改数据，不执行音频算法。
+interfaces:
+  in:
+    direction: input
+    type: bulk
+    sample_format: f32
+    channels: param:channels
+    block_size: param:elements
+    process: true
+  channels:
+    type: int
+    name: 通道数
+    default: 1
+    range:
+    - 1
+    - 128
+    affects_signature: true
+    update_policy: restart_required
+  elements:
+    type: int
+    name: 每通道元素数
+    default: 1
+    range:
+    - 1
+    - 65536
+    affects_signature: true
+    update_policy: restart_required
+  first:
+    name: 首项
+    type: float
+    default: 0.0
+    readback: true
+    access: read
+    kind: probe
+    persistent: false
+    update_policy: immediate
+  last:
+    name: 末项
+    type: float
+    default: 0.0
+    readback: true
+    access: read
+    kind: probe
+    persistent: false
+    update_policy: immediate
+  sum:
+    name: 本次求和
+    type: float
+    default: 0.0
+    readback: true
+    access: read
+    kind: probe
+    persistent: false
+    update_policy: immediate
+  calls:
+    name: 交付次数
+    type: int
+    default: 0
+    readback: true
+    access: read
+    kind: probe
+    persistent: false
+    update_policy: immediate
+execution:
+  realtime_safe: true
+  supports_inplace: false

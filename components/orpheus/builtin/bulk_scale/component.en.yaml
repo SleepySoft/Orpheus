@@ -1,0 +1,8 @@
+name: Array scalar scaling
+category: Math & Arrays
+description: Same-shape real vector times one explicit scalar. gain is f32, integer_gain is i32; exactly one must be connected. Integer is converted to f32 per C then multiplied, not treated as non-zero truth or turned into a zero-select; preserves NaN*0 and signed zero semantics. Scalar inputs explicitly use latest and keep the latest data when producer did not trigger; same trigger still consumes in data-dependency order. Not an end-of-block parameter control link and adds no block delay. No broadcast output or algorithm history; NULL output still validates input, zero processed does not write.
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel

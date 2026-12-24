@@ -1,0 +1,84 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 480
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 100 Hz 数值实验
+    params:
+      frequency_hz: 100
+    position:
+      x: 80
+      y: 120
+  - id: data0
+    component: orpheus.builtin.bulk_constant
+    label: 轴
+    params:
+      elements: 2
+      values: 0,1
+    position:
+      x: 370
+      y: 120
+  - id: data1
+    component: orpheus.builtin.bulk_constant
+    label: 表值
+    params:
+      elements: 2
+      values: 0,2
+    position:
+      x: 660
+      y: 120
+  - id: data2
+    component: orpheus.builtin.bulk_constant
+    label: 查询
+    params:
+      elements: 1
+      values: '0.25'
+    position:
+      x: 950
+      y: 120
+  - id: lookup
+    component: orpheus.builtin.bulk_lookup
+    label: 两点线性插值
+    params:
+      points: 2
+    position:
+      x: 1240
+      y: 120
+  - id: observe
+    component: example.s09.inspect
+    label: 读回首尾、求和、调用次数
+    params:
+      elements: 1
+      channels: 1
+    position:
+      x: 1530
+      y: 120
+  connections:
+  - from: data0:out
+    to: lookup:axis
+    propagate_drive: false
+  - from: data1:out
+    to: lookup:values
+    propagate_drive: false
+  - from: data2:out
+    to: lookup:x
+    propagate_drive: false
+  - from: lookup:out
+    to: observe:in
+drive_connections:
+- from: clock:out
+  to: data0:tick
+- from: clock:out
+  to: data1:tick
+- from: clock:out
+  to: data2:tick
+- from: clock:out
+  to: lookup:x
+metadata:
+  name: 数据表与越界行为
+  description: 数据表与越界行为。
+imports:
+- components/inspect/component.yaml

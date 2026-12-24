@@ -1,0 +1,30 @@
+{
+  "compatibility": {
+    "graph_sha256": "905b8af62ce2d22c0171ccda1a0dbc5028dd26f9435782d3d2331e381e7c0b00",
+    "id_map_sha256": "e86fa509e35b6ece00c06c17c085b526e9ccd4412f9be8f9d744436032705dd1",
+    "plan_sha256": "256155f0ae172291f3b4d86ab62bf54258b997cf591ae63b6f1bf7a3a3b51f09"
+  },
+  "groups": [
+    {
+      "entries": [
+        {
+          "dtype": "i32",
+          "instance_path": [
+            "core",
+            "ab"
+          ],
+          "shape": [],
+          "slot": "select",
+          "value": 1
+        }
+      ],
+      "id": "dry_reference",
+      "metadata": {
+        "intent": "Select the dry path through the same pretrim and linked lookahead",
+        "scope": "offline recipe calibration only"
+      },
+      "name": "Dry A/B reference"
+    }
+  ],
+  "version": 1
+}

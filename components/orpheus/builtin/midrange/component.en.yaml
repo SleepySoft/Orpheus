@@ -1,0 +1,17 @@
+name: Mid tone control
+category: Filter & EQ
+description: Second-order band-pass shelf tone control (Direct Form II Transposed + gain ramp), flat at gain_db=0
+ports:
+  gain_db_slot:
+    name: Gain slot
+parameters:
+  gain_db:
+    name: Gain
+  fc:
+    name: Center frequency
+  q:
+    name: Q factor
+  channels:
+    name: Channels
+  ramp_ms:
+    name: Ramp time

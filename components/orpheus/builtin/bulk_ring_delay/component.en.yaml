@@ -1,0 +1,17 @@
+name: Array ring history
+category: Drive & Buffering
+description: Each batch first writes bins full rows into each channel's independent ring pool, then reads bins rows from batch start-delay_elements. This is circular addressing after writing the full batch, not sample-wise audio delay or whole-frame FIFO. Index modulo capacity_elements, delay_elements may wrap multiple laps; not graph timeline frames. batches advance the same pool chronologically; changing delay does not reorder or clear old history. reset restores zero pool and cursor while keeping configuration; floating outputs still advance history; zero processed does not advance. Input/output overlap forbidden; validate outputs before writing pool; process only copies bit patterns, no memory allocation.
+ports:
+  delay_elements_slot:
+    name: Ring read offset slot
+parameters:
+  channels:
+    name: Channels
+  bins:
+    name: Vector rows per batch
+  batches:
+    name: Sequential batch count
+  capacity_elements:
+    name: Per-channel ring capacity (>= bins)
+  delay_elements:
+    name: Ring read offset

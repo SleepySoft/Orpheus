@@ -1,0 +1,13 @@
+name: Coefficient matrix mixer
+category: Routing & Mixing
+description: Row-major BULK coefficient matrix multiplies each frame's audio vector to mix cols channels into rows; no built-in coefficient ramping or extra output gain, and not arbitrary multiplication of two data matrices.
+parameters:
+  rows:
+    name: Output rows
+  cols:
+    name: Input columns
+  matrix:
+    name: Matrix coefficients
+bulk_slots:
+  matrix:
+    name: Matrix coefficients

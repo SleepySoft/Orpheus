@@ -1,0 +1,15 @@
+name: Sample-wise slew rate limit
+category: Gain & Dynamics
+description: Sample-wise slew limiter; stores last output per channel and limits increment by rise/fall rate. Rate divided by prepare sample rate gives per-sample limit; runtime rate changes update limit without clearing history. Preserves per-step float32 arithmetic and NaN propagation; not noise detection. Supports exact in-place, rejects partial overlap.
+ports:
+  rise_rate_slot:
+    name: Rise rate slot
+  fall_rate_slot:
+    name: Fall rate slot
+parameters:
+  rise_rate:
+    name: Rise rate
+  fall_rate:
+    name: Fall rate
+  channels:
+    name: Channels

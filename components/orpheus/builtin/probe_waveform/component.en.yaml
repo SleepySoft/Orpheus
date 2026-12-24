@@ -1,0 +1,11 @@
+name: Waveform observation
+category: Measurement & Observation
+description: Stores a 1023-slot ring waveform of channel 0 per delivery, explicitly delivering pass-through audio after observation; not file recording, delay line or algorithm feedback storage. reset keeps observation, prepare clears.
+parameters:
+  channels:
+    name: Channels
+  waveform:
+    name: Waveform
+bulk_slots:
+  waveform:
+    name: Waveform

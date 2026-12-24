@@ -1,0 +1,30 @@
+version: 0.1.0
+metadata:
+  name: '16 · 系统立体声：清亮与空间（需配置设备）'
+  description: '共同净空、低中频整理、M/S 侧声选择性展宽、同拍 A/B、共享前视峰值保护。必须先选择不同的系统环回和播放设备。'
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+target: win
+imports:
+  - components/stereo_core/component.yaml
+graph:
+  nodes:
+    - id: source
+      component: orpheus.builtin.device_in
+      label: '配置：系统环回虚拟播放端点'
+      params: {channels: 2, sample_rate: 48000, source: loopback, device: 'CONFIGURE_DISTINCT_LOOPBACK_ENDPOINT'}
+      position: {x: 80, y: 140}
+    - id: core
+      component: example.s16.stereo_core
+      label: '清晰度与空间核心（双击展开）'
+      params: {}
+      position: {x: 400, y: 140}
+    - id: sink
+      component: orpheus.builtin.device_out
+      label: '配置：独立耳机/播放端点'
+      params: {channels: 2, sample_rate: 48000, device: 'CONFIGURE_DISTINCT_PLAYBACK_ENDPOINT'}
+      position: {x: 790, y: 140}
+  connections:
+    - {from: 'source:out', to: 'core:in'}
+    - {from: 'core:out', to: 'sink:in'}

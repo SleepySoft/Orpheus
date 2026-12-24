@@ -1,0 +1,107 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/markers.wav
+    position:
+      x: 80
+      y: 120
+  - id: delay
+    component: orpheus.builtin.pool_delay
+    label: 池容量与独立声道延迟
+    params:
+      channels: 2
+      pool_size_samples: 256
+      delays_i32:
+      - 0
+      - 48
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+      - 0
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/pool.wav
+      sample_rate: 48000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: delay:in
+  - from: delay:out
+    to: output:in
+metadata:
+  name: 共享延迟池的存储约束
+  description: 共享池版本延迟右通道 48 帧；与主图独立 delay_line 对照实际冲激位置和池容量，不是普通回声效果。

@@ -1,0 +1,6 @@
+name: Audio channel merge
+category: Routing & Mixing
+description: Merges N mono inputs (in0..inN-1) into one N-channel interleaved output; input pin count varies with channels; unconnected input pins output silence
+parameters:
+  channels:
+    name: Channels

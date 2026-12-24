@@ -1,0 +1,48 @@
+{
+  "compatibility": {
+    "graph_sha256": "f9d89693ee7718efda4af3f140c999c10d4720b42cc3f77e95fb545e04d0b6e9",
+    "id_map_sha256": "bba732a10d4f0b33aff829529eb8eba27ec35fe220f4bd009cbb288a2ade50cd",
+    "plan_sha256": "f242f185b7d938dc26d226b353c04b1c2a52428c2267d39c3232f02352072c61"
+  },
+  "groups": [
+    {
+      "entries": [
+        {
+          "dtype": "f32",
+          "instance_path": [
+            "core",
+            "pro_presence"
+          ],
+          "shape": [],
+          "slot": "gain_db",
+          "value": 1.600000023841858
+        }
+      ],
+      "id": "natural",
+      "metadata": {
+        "purpose": "StereoClarity Pro product template audition; not loudness matched"
+      },
+      "name": "Natural"
+    },
+    {
+      "entries": [
+        {
+          "dtype": "f32",
+          "instance_path": [
+            "core",
+            "pro_presence"
+          ],
+          "shape": [],
+          "slot": "gain_db",
+          "value": 5.0
+        }
+      ],
+      "id": "presence",
+      "metadata": {
+        "purpose": "StereoClarity Pro product template audition; not loudness matched"
+      },
+      "name": "Presence"
+    }
+  ],
+  "version": 1
+}

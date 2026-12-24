@@ -1,0 +1,17 @@
+id: orpheus.builtin.probe_bulk
+name: 数值数组观察
+category: 测量与观测
+order: 60
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: "Observe a contiguous f32 bulk array as a read-only runtime probe; copies on each explicit input delivery without influencing the producer."
+algorithm: {lifecycle: [validate, prepare, reset]}
+interfaces:
+  in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", process: true}
+  channels: {name: Channels, type: int, default: 1, range: [1, 128], update_policy: restart_required, affects_signature: true}
+  elements: {name: Elements per channel, type: int, default: 1, range: [1, 1024], update_policy: restart_required, affects_signature: true}
+  values: {name: Observed values, type: float, count: 1024, kind: probe, access: read, persistent: false, update_policy: immediate, readback: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

@@ -1,0 +1,91 @@
+id: example.s01.playback
+name: 音量、淡变与静音
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  in:
+    direction: input
+    type: audio
+    maps_to: fade:in
+    process: true
+  out:
+    direction: output
+    type: audio
+    maps_to: mute:out
+  volume_db:
+    name: 主音量 / dB
+    type: float
+    default: -12.0
+    update_policy: smoothed
+    maps_to: volume:gain_db
+    range:
+    - -96.0
+    - 24.0
+    unit: dB
+  fade_db:
+    name: 淡变目标 / dB
+    type: float
+    default: 0.0
+    update_policy: smoothed
+    maps_to: fade:gain_db
+    range:
+    - -96.0
+    - 24.0
+    unit: dB
+  ramp_ms:
+    name: 淡变时间 / ms
+    type: float
+    default: 250.0
+    update_policy: restart_required
+    maps_to: fade:ramp_ms
+    range:
+    - 0.0
+    - 5000.0
+    unit: ms
+  mute:
+    name: 静音：0 播放 / 1 静音
+    type: float
+    default: 0.0
+    update_policy: smoothed
+    maps_to: mute:mute
+    range:
+    - 0.0
+    - 1.0
+    widget: slider
+graph:
+  nodes:
+  - id: fade
+    component: orpheus.builtin.gain_ramper
+    label: 目标增益淡变
+    params:
+      channels: 2
+      gain_db: 0.0
+      ramp_ms: 250.0
+    position:
+      x: 80
+      y: 120
+  - id: volume
+    component: orpheus.builtin.gain
+    label: 主音量
+    params:
+      channels: 2
+      gain_db: -12.0
+    position:
+      x: 370
+      y: 120
+  - id: mute
+    component: orpheus.builtin.mute
+    label: 平滑静音
+    params:
+      channels: 2
+      mute: 0.0
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: fade:out
+    to: volume:in
+  - from: volume:out
+    to: mute:in

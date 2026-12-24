@@ -1,0 +1,83 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.constant_source
+    label: 直流 0.25（禁止直接试听）
+    params:
+      channels: 2
+      value: 0.25
+    position:
+      x: 80
+      y: 120
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 原始 RMS=0.25
+    params:
+      channels: 2
+    position:
+      x: 370
+      y: 120
+  - id: square
+    component: orpheus.builtin.square
+    label: 逐样本平方 0.0625
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: square_rms
+    component: orpheus.builtin.probe_rms
+    label: 平方后 RMS=0.0625
+    params:
+      channels: 2
+    position:
+      x: 950
+      y: 120
+  - id: discard
+    component: orpheus.builtin.null_sink
+    label: 不送耳机
+    params:
+      channels: 2
+    position:
+      x: 1240
+      y: 120
+  - id: energy
+    component: orpheus.builtin.frame_energy
+    label: 128 帧、两通道平方和
+    params:
+      channels: 2
+      frames: 128
+    position:
+      x: 1530
+      y: 120
+  - id: observe
+    component: example.s06.inspect
+    label: 观察能量 16
+    params:
+      channels: 1
+      elements: 1
+    position:
+      x: 80
+      y: 360
+  connections:
+  - from: source:out
+    to: rms:in
+  - from: rms:out
+    to: square:in
+  - from: square:out
+    to: square_rms:in
+  - from: square_rms:out
+    to: discard:in
+  - from: rms:out
+    to: energy:in
+  - from: energy:out
+    to: observe:in
+metadata:
+  name: 幅值、平方与帧能量
+  description: 恒定幅值 0.25：原始 RMS=0.25，逐样本平方后为 0.0625；128 帧×2 通道的原始总能量为 16。
+imports:
+- components/inspect/component.yaml

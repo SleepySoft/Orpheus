@@ -1,0 +1,8 @@
+name: Array channel split
+category: Math & Arrays
+description: Deinterleaves an interleaved f32 array by channel into multiple mono arrays; each keeps elements items in order; no audio resampling or call-period change.
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel

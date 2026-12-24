@@ -1,0 +1,6 @@
+name: Divider tick picker
+category: Drive & Buffering
+description: 'Cycles the tick pattern on each received trigger, left to right: 1 passes, 0 skips. 01 passes every second tick; 0111 skips the first of every four. Pure trigger only, no data carried; reset restarts at first pattern bit.'
+parameters:
+  pattern:
+    name: Tick pattern (0 skip, 1 execute)

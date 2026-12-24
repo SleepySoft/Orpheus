@@ -1,0 +1,16 @@
+name: Array stepped slice
+category: Math & Arrays
+description: 'Treats interleaved f32 input as a linear slot array: out[i]=in[offset+i*stride], then interprets layout by output channels. Copies original bit pattern; no computation, complex decode, zero padding or call-period change; last accessed slot must be within input range. Input required; NULL output allowed but input still validated; input/output overlap forbidden. Invalid configuration does not modify existing configuration.'
+parameters:
+  input_channels:
+    name: Input channels
+  input_elements:
+    name: Input elements per channel
+  channels:
+    name: Output channels
+  elements:
+    name: Output elements per channel
+  offset:
+    name: First slot index
+  stride:
+    name: Slot stride

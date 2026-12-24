@@ -1,0 +1,30 @@
+name: RMS and peak detection
+category: Measurement & Observation
+description: 'execution_mode=0 keeps the original smoothed peak/RMS envelope; execution_mode=1 is unsmoothed: accumulate mean square per channel from the first sample, reduce in declared channel order with a less-than comparison, output 10log10(max channel mean square + db_epsilon) and 20log10(full-block peak + db_epsilon). Default positive epsilon is 2.22044605e-16 (stored as float32), not a noise gate; no sqrt or all-channel average, preserving NaN-position semantics. rms0/peak0 are 1×1 control data ports readable by same-period downstream via ordinary sync links; parameter control links still have one-block delay. level aliases rms_db in statistics mode; statistics-mode audio out may be left unconnected, and when connected passes through byte-for-byte. Zero frames do not advance; reset restores silence dB values. timing_mode=0 keeps historical envelope and parameter cache; 1 applies only in smoothed mode, computing millisecond envelope from actual sample rate and frame count; hot changes take effect on next delivery.'
+ports:
+  attack_ms_slot:
+    name: Attack time slot
+  release_ms_slot:
+    name: Release time slot
+parameters:
+  mode:
+    name: Mode
+  attack_ms:
+    name: Attack time
+  release_ms:
+    name: Release time
+  channels:
+    name: Channels
+  level:
+    name: Level
+  execution_mode:
+    name: Execution mode (0 smoothed envelope, 1 block-level dual-dB statistics)
+  db_epsilon:
+    name: dB statistics positive epsilon
+  rms_db:
+    name: Max channel mean-square dB
+  peak_db:
+    name: Full-block peak dB
+  timing_mode:
+    name: Envelope timing (0 compatible, 1 real milliseconds)
+    description: Only selectable as 1 when execution_mode=0; peak per sample, RMS per block duration, attack and release for rise and fall respectively. Statistics mode must be 0.

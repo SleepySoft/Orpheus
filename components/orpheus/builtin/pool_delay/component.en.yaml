@@ -1,0 +1,19 @@
+name: Shared-pool channel delay
+category: Delay & Resampling
+description: Channels locate a shared circular pool by current delay prefix sum; variable length reinterprets the old pool, unlike independent channel history. enabled defaults true keeping old behavior; false outputs dry signal byte-for-byte and freezes the whole pool/cursor, re-enabling continues from old history. reset clears pool and cursor while keeping delay and enabled config; not always-on delay then selecting dry.
+ports:
+  enabled_slot:
+    name: Enable delay (disabling freezes history and uses dry signal) slot
+parameters:
+  channels:
+    name: Channels
+  pool_size_samples:
+    name: Shared-pool sample capacity
+  delays_i32:
+    name: Per-channel integer delay
+    description: Initially all zero; int32 array, each item 0..pool capacity. Pool addresses may overlap; old history is not auto-compacted
+  enabled:
+    name: Enable delay (disabling freezes history and uses dry signal)
+bulk_slots:
+  delays_i32:
+    name: Per-channel integer delay

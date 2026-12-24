@@ -1,0 +1,53 @@
+version: 0.1.0
+metadata:
+  name: Task 发布适配器 · 双路径证明
+sample_rate: 48000
+block_size: 24
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    params: {frequency_hz: 2000}
+  - id: source_in
+    component: orpheus.builtin.host_audio
+    params: {channels: 1, mode: 0}
+  - id: source_out
+    component: orpheus.builtin.host_audio
+    params: {channels: 1, mode: 1}
+  - id: analysis
+    component: sub:analysis_task
+  connections:
+  - {from: "source_in:out", to: "source_out:in"}
+drive_connections:
+- {from: "clock:out", to: "source_in:tick"}
+subcomponents:
+- id: analysis_task
+  name: 低速处理实例
+  ports: []
+  task_entries:
+  - {id: block, maps_to: clock}
+  graph:
+    nodes:
+    - id: clock
+      component: orpheus.builtin.task_source
+      params: {frequency_hz: 250}
+    - id: input
+      component: orpheus.builtin.host_audio
+      params: {channels: 1, mode: 0}
+    - id: times_two
+      component: orpheus.builtin.gain
+      params: {channels: 1, gain_mode: 1, gain_linear: 2.0}
+    - id: output
+      component: orpheus.builtin.host_audio
+      params: {channels: 1, mode: 1}
+    connections:
+    - {from: "input:out", to: "times_two:in"}
+    - {from: "times_two:out", to: "output:in"}
+    drive_connections:
+    - {from: "clock:out", to: "input:tick"}
+task_release_routes:
+- id: analysis_release
+  from: {root_source_path: [clock]}
+  cadence: {every: 8, phase: 7}
+  to: {instance_path: [analysis], entry: block}

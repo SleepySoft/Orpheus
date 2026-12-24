@@ -1,0 +1,15 @@
+name: Two-way weighted mix
+category: Routing & Mixing
+description: 'Two same-channel audio signals multiplied by gain0/gain1 then summed; computes and explicitly delivers out #1 on either input arrival, no rendezvous or dedup. Preserves original per-sample gain approach and float32 mul-then-add order; no in-place or partial overlap; both inputs required, not arbitrary channel matrix routing.'
+ports:
+  gain0_slot:
+    name: Gain 0 slot
+  gain1_slot:
+    name: Gain 1 slot
+parameters:
+  gain0:
+    name: Gain 0
+  gain1:
+    name: Gain 1
+  channels:
+    name: Channels

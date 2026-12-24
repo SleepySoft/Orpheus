@@ -1,0 +1,41 @@
+version: 0.1.0
+metadata:
+  name: 多路参数测试面板
+  description: 用复合组件公开参数，把多个参数源组合成一个带独立输出的面板。
+target: win
+flow_mode: task_sequence
+sample_rate: 48000
+block_size: 128
+subcomponents:
+  - id: source_panel
+    name: 多路参数面板
+    ports:
+      - {id: audio_tick, direction: input, maps_to: "first:audio_tick"}
+    public_parameters:
+      - {id: first_gain, name: 第一级增益, direction: output, maps_to: "first:float_value", type: float, control_source: true}
+      - {id: second_gain, name: 第二级增益, direction: output, maps_to: "second:float_value", type: float, control_source: true}
+    graph:
+      nodes:
+        - {id: first, component: orpheus.builtin.parameter_source, params: {channels: 1, float_value: -6}, position: {x: 40, y: 120}}
+        - {id: second, component: orpheus.builtin.parameter_source, params: {float_value: -12}, position: {x: 360, y: 120}}
+      connections: []
+      drive_connections:
+        - {from: "first:next", to: "second:tick"}
+drive_connections:
+  - {from: "sine:out", to: "panel:audio_tick"}
+  - {from: "sine:out", to: "gain_a:in"}
+control_connections:
+  - {from: "panel:first_gain", to: "gain_a:gain_db"}
+  - {from: "panel:second_gain", to: "gain_b:gain_db"}
+graph:
+  nodes:
+    - {id: sine, component: orpheus.builtin.signal_gen, params: {channels: 1}, position: {x: 40, y: 180}}
+    - {id: panel, component: "sub:source_panel", position: {x: 350, y: 20}}
+    - {id: gain_a, component: orpheus.builtin.gain, params: {channels: 1, smoothing_ms: 0}, position: {x: 670, y: 180}}
+    - {id: gain_b, component: orpheus.builtin.gain, params: {channels: 1, smoothing_ms: 0}, position: {x: 970, y: 180}}
+    - {id: sink, component: orpheus.builtin.null_sink, params: {channels: 1}, position: {x: 1270, y: 180}}
+  connections:
+    - {from: "sine:out", to: "panel:audio_tick"}
+    - {from: "sine:out", to: "gain_a:in"}
+    - {from: "gain_a:out", to: "gain_b:in"}
+    - {from: "gain_b:out", to: "sink:in"}

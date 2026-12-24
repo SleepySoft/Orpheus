@@ -1,0 +1,23 @@
+name: Two-way trapezoid smoothing ratio
+category: Control & Smoothing
+description: Trapezoid-smooths numerator and denominator arrays separately, then computes smoothed numerator/(smoothed denominator+epsilon); optional direct division or reciprocal-then-multiply. Each element keeps independent history; no resampling.
+ports:
+  alpha_slot:
+    name: History coefficients slot
+  epsilon_slot:
+    name: Denominator addend slot
+  division_mode_slot:
+    name: Ratio order (0 direct divide / 1 reciprocal then multiply) slot
+parameters:
+  channels:
+    name: Channels
+  bins:
+    name: Vector rows per batch
+  batches:
+    name: Sequential batch count
+  alpha:
+    name: History coefficients
+  epsilon:
+    name: Denominator addend
+  division_mode:
+    name: Ratio order (0 direct divide / 1 reciprocal then multiply)

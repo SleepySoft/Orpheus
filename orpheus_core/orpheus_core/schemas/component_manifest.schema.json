@@ -1,0 +1,358 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Orpheus Component Manifest",
+  "type": "object",
+  "required": ["id", "version", "abi_version"],
+  "allOf": [
+    {
+      "if": { "properties": { "package_type": { "const": "composite" } }, "required": ["package_type"] },
+      "then": { "properties": { "ports": { "items": { "required": ["maps_to"] } } } },
+      "else": { "properties": { "ports": { "items": { "required": ["type"] } } } }
+    }
+  ],
+  "properties": {
+    "id": { "type": "string", "pattern": "^[a-z0-9_]+(\\.[a-z0-9_]+)+$" },
+    "name": { "type": "string", "description": "Human-readable display name (UI palette)" },
+    "category": { "type": "string", "description": "Palette category path, '/'-separated levels, e.g. 基础/滤波 or 高级/频域" },
+    "test_fixture": { "type": "boolean", "description": "仅允许在显式测试或调试编译中使用；不改变组件的执行类型" },
+    "order": { "type": "integer", "description": "分类内排序权重（小的在前，缺省按名字排）" },
+    "palette_level": { "type": "string", "enum": ["common", "advanced"], "default": "common", "description": "组件库展示层级，不改变执行行为或接口" },
+    "description": { "type": "string" },
+    "version": { "type": "string" },
+    "layout": { "type": "object", "description": "复合组件默认布局，支持内嵌或相对file引用" },
+    "abi_version": { "type": "integer", "minimum": 1 },
+    "package_type": { "type": "string", "enum": ["source", "binary", "composite", "placeholder"], "default": "source" },
+    "blockers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "gate", "reason"],
+        "properties": {
+          "id": { "type": "string" },
+          "gate": { "type": "string", "enum": ["boundary", "schedule", "algorithm", "state", "parameters", "golden", "runtime"] },
+          "reason": { "type": "string" },
+          "source_ref": { "type": "string" }
+        },
+        "additionalProperties": false
+      },
+      "description": "未实现算法的显式阻塞项；placeholder 必须由编译器拒绝"
+    },
+    "user_owned": {
+      "type": "boolean",
+      "default": false,
+      "description": "用户自定义组件（脚手架创建）：可从 UI 删除（需确认）或提升为公共库（提升后不可直接删除）"
+    },
+    "platforms": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "平台限制标签（缺省=无指定平台，可移植、任何平台可用）；如 [win] / [dsp]"
+    },
+    "codegen_template": {
+      "type": "string",
+      "description": "execution.none 组件的代码生成模板（如 platform_hooks / uart_link）；缺省按组件 id 回退，未匹配则跳过代码生成"
+    },
+    "bridge_config": {
+      "type": "boolean",
+      "default": false,
+      "description": "无端口 Bridge 配置节点；UI 保存时投影为工程顶层 bridges"
+    },
+    "ui_hidden": {
+      "type": "boolean",
+      "default": false,
+      "description": "从组件 Palette 隐藏；已存在工程仍可加载（用于兼容迁移组件）"
+    },
+    "sources": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "deps": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "依赖：第三方（miniaudio）或组件 id（如 orpheus.builtin.biquad），生成工程递归复制"
+    },
+    "headers": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "binaries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["platform", "compiler", "artifact"],
+        "properties": {
+          "platform": { "type": "string" },
+          "compiler": { "type": "string" },
+          "artifact": { "type": "string" },
+          "kind": { "enum": ["shared", "static"], "default": "shared" }
+        }
+      }
+    },
+    "input_alternatives": {
+      "type": "array",
+      "items": {
+        "type": "array",
+        "minItems": 2,
+        "uniqueItems": true,
+        "items": { "type": "string" }
+      },
+      "description": "互斥的输入端口组：每组必须且只能连接一个输入；成员使用展开后的端口 ID"
+    },
+    "ports": {
+      "type": "array",
+      "description": "计算数据端口，通过 process 的 inputs/outputs 交换 buffer；不使用参数槽的更新策略",
+      "items": {
+        "type": "object",
+        "required": ["id", "direction"],
+        "properties": {
+          "id": { "type": "string" },
+          "description": { "type": "string", "description": "数据含义、布局、单位及与参数共存时的优先级/未连接行为" },
+          "direction": { "type": "string", "enum": ["input", "output"] },
+          "type": { "type": "string", "enum": ["audio", "control", "bulk", "debug", "trigger"] },
+          "process": { "type": "boolean" },
+          "drive_port_no": { "type": "integer", "minimum": 1, "maximum": 4294967294 },
+          "propagate_drive": {
+            "type": "boolean",
+            "description": "是否沿该计算数据端口传播驱动；audio/bulk缺省true，control/debug缺省false。false声明执行解耦，不自动提供跨线程Buffer安全"
+          },
+          "timing": {
+            "type": "string",
+            "enum": ["sync", "latest"],
+            "default": "sync",
+            "description": "输入交付语义：sync 参与调度周期约束；latest 仅限同 Task 非音频输入，读取最近结果，不驱动执行周期；尚未产出时为零"
+          },
+          "cadence": {
+            "type": "object",
+            "description": "显式输出交付节拍，单位为本节点调用次数；缺省同调用节拍。不分析实现代码",
+            "properties": {
+              "period": { "type": ["integer", "string"], "minimum": 1 },
+              "phase": { "type": ["integer", "string"], "minimum": 0 }
+            },
+            "additionalProperties": false
+          },
+          "sample_format": { "type": "string", "enum": ["f32", "i16", "i24", "i32"] },
+          "channels": { "type": ["integer", "string"] },
+          "sample_rate": { "type": ["integer", "string"] },
+          "block_size": { "type": ["integer", "string"] },
+          "layout": { "type": "string", "minLength": 1, "description": "非音频数据布局标识；连接两端须完全相同，不隐式转换" },
+          "frame_size": { "type": ["integer", "string"], "minimum": 0, "description": "非音频数组内部的分帧长度；须整除 block_size，0 表示整个数组为一帧；连接两端须相同" },
+          "count": { "type": ["integer", "string"], "description": "Variable pin count expression, e.g. param:channels; port is replicated as <id>0..<id>N-1" },
+          "optional": { "type": "boolean", "default": false, "description": "显式允许count=0时省略整个端口组；负数仍无效。不是未连接输入的运行期默认值。" },
+          "host_binding": {
+            "type": "object",
+            "required": ["slot", "access", "status"],
+            "properties": {
+              "slot": { "type": "string", "minLength": 1 },
+              "access": { "type": "string", "enum": ["write", "read"] },
+              "status": { "type": "string", "minLength": 1 },
+              "when": { "type": "object", "additionalProperties": { "type": ["integer", "boolean", "string", "number"] } }
+            },
+            "additionalProperties": false,
+            "description": "宿主访问此音频端口的已声明 BULK 存储；write 交付完整块并置提交状态，read 读取并消费有效状态。已连接上游的输入禁止宿主写入。when 仅引用重启生效的配置参数。"
+          },
+          "is_variable": { "type": "boolean" },
+          "channels_param": { "type": "string" },
+          "maps_to": { "type": "string", "description": "Composite implementation boundary target: direct_child:port" },
+          "bindable": false,
+          "control_source": false,
+          "update_policy": false,
+          "bulk_slot": false
+        },
+        "allOf": [
+          {
+            "if": { "required": ["host_binding"] },
+            "then": { "properties": { "type": { "const": "audio" } } }
+          },
+          {
+            "if": { "required": ["cadence"] },
+            "then": { "properties": { "direction": { "const": "output" } } }
+          },
+          {
+            "if": { "anyOf": [{ "required": ["layout"] }, { "required": ["frame_size"] }] },
+            "then": { "properties": { "type": { "enum": ["control", "bulk", "debug"] } } }
+          },
+          {
+            "if": { "required": ["timing"] },
+            "then": { "properties": { "direction": { "const": "input" } } }
+          },
+          {
+            "if": { "properties": { "timing": { "const": "latest" } }, "required": ["timing"] },
+            "then": { "properties": { "type": { "enum": ["control", "bulk", "debug"] } } }
+          }
+        ]
+      }
+    },
+    "parameters": {
+      "type": "array",
+      "description": "组件持有的参数/可寻址状态；控制连接按 bindable/control_source/shape/update_policy 校验，不作为计算数据 buffer",
+      "items": {
+        "type": "object",
+        "required": ["id", "type"],
+        "properties": {
+          "id": { "type": "string" },
+          "description": { "type": "string", "description": "参数用途、生效策略及与同功能数据输入共存时的仲裁规则" },
+          "name": { "type": "string" },
+          "access": { "type": "string", "enum": ["read", "write", "read_write"], "description": "外部读写权限；readback 仅表示可读回，不代表只读" },
+          "type": { "type": "string", "enum": ["float", "int", "bool", "string"] },
+          "count": { "type": "integer", "minimum": 1, "description": "固定长度数组数据点；count > 1 时使用 BULK form 传输。" },
+          "default": {},
+          "range": { "type": "array", "minItems": 2, "maxItems": 2 },
+          "unit": { "type": "string" },
+          "widget": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "UI control hint: builtin number|text|slider|select|checkbox|file|placeholder_ports, or a pluggable widget registered in the UI (e.g. segmented, n_select); unknown names fall back to type inference" },
+          "file_ext": { "type": "string", "description": "Extension filter for the file widget, e.g. .mp3" },
+          "options": { "type": "array", "description": "Static options for select widget: [{value,label}] or scalars" },
+          "options_source": { "type": "string", "enum": ["devices"], "description": "Dynamic options provider" },
+          "readonly": { "type": "boolean", "description": "Display-only parameter" },
+          "update_policy": { "type": "string", "enum": ["immediate", "block_boundary", "smoothed", "transactional", "restart_required"] },
+          "readback": { "type": "boolean" },
+          "persistent": { "type": "boolean" },
+          "affects_signature": { "type": "boolean" },
+          "replay_when": { "type": "object", "minProperties": 1,
+            "additionalProperties": { "type": ["integer", "boolean", "string", "number"] },
+            "description": "Prepared configuration predicates for scalar tuning replay; normal parameter addressing is unchanged" },
+          "kind": {
+            "type": "string",
+            "enum": ["setting", "command", "bulk", "probe", "state"],
+            "description": "数据点类别：调音参数 / 一次性命令 / 大块数据(Bulk) / 探针 / 内部状态。缺省按 readback+persistent 推断（探针），否则为 setting。UI 参数面板据此分类组织。"
+          },
+          "bindable": {
+            "type": "boolean",
+            "description": "允许作为控制连接目标（缺省 false）。约束：update_policy ∈ immediate/smoothed/block_boundary，且不得 affects_signature（编译期校验）"
+          },
+          "control_source": {
+            "type": "boolean",
+            "description": "允许作为控制连接源（缺省 false）。约束：必须可读（readback: true 或 kind 为 probe/state）"
+          },
+          "shape": {
+            "type": "array",
+            "items": { "type": ["integer", "string"] },
+            "description": "参数维度声明：整数常量或 param:xxx 表达式（复用端口表达式语法）；缺省 = 标量 []"
+          },
+          "bulk": { "type": "object", "description": "Numeric resource registration metadata; optional update_policy applies to the numeric BULK slot rather than its initializer.",
+            "properties": {"update_policy": {"type": "string", "enum": ["immediate", "block_boundary", "smoothed", "transactional", "restart_required"]}} },
+          "bulk_slot": { "type": "string", "description": "kind=bulk 控制端点映射到的运行期 bulk_slots id；缺省同参数 id" },
+          "direction": { "type": "string", "enum": ["input", "output"], "description": "Composite public parameter direction" },
+          "maps_to": { "type": "string", "description": "Composite public parameter target: direct_child:param" },
+          "timing": false,
+          "sample_format": false,
+          "layout": false,
+          "frame_size": false,
+          "channels": false,
+          "block_size": false
+        }
+      }
+    },
+    "clock_source": { "type": "boolean", "description": "This component binds the graph to an external clock (device/file/timer)" },
+    "clock_domain": { "type": "string", "description": "Clock domain id, e.g. device/file; equal domains are compatible" },
+    "scheduling": {
+      "type": "object",
+      "properties": {
+        "history": { "type": "boolean", "description": "输出包含显式冷启动零历史的重叠窗口；本地窗口时间线从零起算" },
+        "split": { "type": "boolean", "description": "以输出小块为执行量子；prepare仍接收输入大块长度" },
+        "input_block_size": { "type": ["integer", "string"], "description": "输入批次约束表达式，例如窗口的帧移乘窗口数" },
+        "divisor": { "type": ["integer", "string"], "description": "Rate divisor expression for the OUTPUT domain, e.g. param:factor" }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "properties": {
+        "state_size": { "type": "integer" },
+        "scratch_size": { "type": "integer" },
+        "alignment": { "type": "integer" }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "properties": {
+        "none": {
+          "type": "boolean",
+          "default": false,
+          "description": "声明式平台节点（如 platform_hook）：不参与运行时执行，仅代码生成，供用户程序引用"
+        },
+        "sample_rate_independent": { "type": "boolean" },
+        "latency_samples": { "type": "integer" },
+        "supports_inplace": { "type": "boolean" },
+        "realtime_safe": { "type": "boolean" }
+      }
+    },
+    "graph": { "type": "object" },
+    "task_entries": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["id", "maps_to"], "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$", "maxLength": 64 },
+          "maps_to": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "imports": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "required": ["component"],
+            "properties": {
+              "component": { "type": "string" },
+              "package": { "type": "string", "minLength": 1 },
+              "version": { "type": "string" },
+              "sha256": { "type": "string" }
+            }
+          }
+        ]
+      },
+      "description": "Additional local files/directories, package exports or global component IDs"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["file"],
+        "properties": {
+          "file": { "type": "string" },
+          "format": { "type": "string", "enum": ["json", "csv", "f32le"] },
+          "shape": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+          "sha256": { "type": "string" }
+        }
+      }
+    },
+    "public_ports": { "type": "array" },
+    "public_parameters": { "type": "array" },
+    "custom_handles": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "reply"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "reply": {
+            "type": "boolean",
+            "description": "true=response（同步返回内容）；false=notification（单向消息）"
+          }
+        }
+      },
+      "description": "CUSTOM 类消息入口声明（进 id_map，供二进制 MSG 协议路由到组件 hook；用户完全自处理）。"
+    },
+    "bulk_slots": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "count"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "type": { "type": "string", "enum": ["float", "int", "bool", "string"] },
+          "count": { "type": "integer", "minimum": 1 },
+          "access": { "type": "string", "enum": ["read", "write", "read_write"] },
+          "shape": { "type": "array", "items": { "type": ["integer", "string"] }, "description": "有效形状；config:frames 指节点处理帧数，param:xxx 引用配置参数；有效元素数不得超过 count 容量" },
+          "update_policy": { "type": "string", "enum": ["immediate", "block_boundary", "smoothed", "transactional", "restart_required"] },
+          "double_bank": { "type": "boolean" },
+          "unit": { "type": "string" }
+        }
+      },
+      "description": "运行期 BULK 槽声明：组件 register_slots 注册的数组槽（如 biquad_bank 系数），供参数面板展示并在实时会话中写入（BULK 协议），不随工程保存。"
+    }
+  }
+}

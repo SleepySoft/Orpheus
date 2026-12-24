@@ -1,0 +1,6 @@
+name: Sample-wise multiply
+category: Math & Arrays
+description: Sample-wise product of two same-shape audio signals; no envelope or control history stored.
+parameters:
+  channels:
+    name: Channels

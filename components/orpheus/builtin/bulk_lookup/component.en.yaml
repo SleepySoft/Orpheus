@@ -1,0 +1,6 @@
+name: Data table linear interpolation
+category: Control & Smoothing
+description: On each f32 scalar x delivery reads current axis/values table; the axis and value tables themselves do not trigger computation. axis must be finite and strictly monotonic, ascending or descending; out-of-range or NaN x outputs positive zero. Endpoints take exact table values, flat segments skip extra arithmetic, other points use (1-t)*left+t*right. No implicit x clipping, persistent history or process allocation; NULL output still validates and delivers, zero quantum does not deliver, output/input overlap forbidden.
+parameters:
+  points:
+    name: Table points

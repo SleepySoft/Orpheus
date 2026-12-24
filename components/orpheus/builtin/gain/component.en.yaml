@@ -1,0 +1,29 @@
+name: Gain
+category: Gain & Dynamics
+description: 'Audio gain processing: supports shared dB gain, shared linear target or per-channel linear coefficients, smoothed by selected mode; does not measure loudness or auto-compute compensation targets.'
+ports:
+  gain_db_slot:
+    name: dB gain slot
+parameters:
+  gain_db:
+    name: Gain
+  channels:
+    name: Channels
+  smoothing_ms:
+    name: Smoothing time
+  gain_mode:
+    name: Gain mode (0=dB, 1=shared linear, 2=per-channel linear)
+  gain_linear:
+    name: Linear target gain
+    description: Only effective in linear mode; allows zero and negative values; computed once per frame and applied to all channels together
+  linear_b0:
+    name: Linear control smoothing numerator
+  linear_a1:
+    name: Linear control smoothing feedback coefficient
+    description: Linear mode recurses y=b0*target+z, z=-a1*y; requires -1<a1<1. When b0=1 and a1=0, multiplies directly without smoothing
+  gains:
+    name: Per-channel linear gain
+    description: Used by mode 2; empty CSV means all 1, non-empty strictly requires channels finite values. Runtime writes the whole float BULK of the same name; no dB conversion or smoothing
+bulk_slots:
+  gains:
+    name: Per-channel linear gain

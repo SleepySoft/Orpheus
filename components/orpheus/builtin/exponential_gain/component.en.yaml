@@ -1,0 +1,30 @@
+name: Exponential gain ramp
+category: Gain & Dynamics
+description: Exponential gain core with explicit target, per-sample multiplier and remaining call blocks; does not auto-convert milliseconds to request. All channels share one per-sample envelope.
+ports:
+  target_gain_slot:
+    name: Target gain slot
+  ramp_coefficient_slot:
+    name: Per-sample exponential multiplier slot
+  remaining_blocks_slot:
+    name: Remaining call blocks slot
+parameters:
+  channels:
+    name: Channels
+  target_gain:
+    name: Target gain
+  ramp_coefficient:
+    name: Per-sample exponential multiplier
+  remaining_blocks:
+    name: Remaining call blocks
+  initial_gain:
+    name: Initial gain
+  min_gain:
+    name: Exponential start lower bound
+  snap_threshold:
+    name: Target snap threshold
+  remaining:
+    name: Remaining blocks
+    unit: blocks
+  current_gain:
+    name: Current gain

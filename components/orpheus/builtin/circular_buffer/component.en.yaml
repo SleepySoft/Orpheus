@@ -1,0 +1,12 @@
+name: Overlap audio framing
+category: Frequency Domain
+description: 'Each in arrival receives hop_size*num_frames new samples, expands num_frames windows of frame_size frames with history, saves trailing history, then explicitly delivers out #1. Zero initial history; not triggered by water level or static schedule.'
+parameters:
+  channels:
+    name: Channels
+  frame_size:
+    name: Frame size
+  hop_size:
+    name: Hop size
+  num_frames:
+    name: Output frames per call

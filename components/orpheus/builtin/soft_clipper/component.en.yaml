@@ -1,0 +1,11 @@
+name: Soft clipping
+category: Gain & Dynamics
+description: tanh soft clipping (drive controls input gain; small signals near-linear, large signals saturate)
+ports:
+  drive_db_slot:
+    name: Drive slot
+parameters:
+  drive_db:
+    name: Drive
+  channels:
+    name: Channels

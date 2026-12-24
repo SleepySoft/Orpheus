@@ -1,0 +1,67 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/levels.wav
+    position:
+      x: 80
+      y: 120
+  - id: detect
+    component: orpheus.builtin.probe_rms
+    label: 本块线性 RMS
+    params:
+      channels: 2
+    position:
+      x: 370
+      y: 120
+  - id: control
+    component: orpheus.builtin.loudness_gain_control
+    label: RMS 换算目标 dB
+    params:
+      channels: 2
+      target_db: -20.0
+    position:
+      x: 660
+      y: 120
+  - id: gain
+    component: orpheus.builtin.gain
+    label: 执行自动增益
+    params:
+      channels: 2
+    position:
+      x: 950
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/decomposed.wav
+      sample_rate: 48000
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: source:out
+    to: detect:in
+  - from: detect:out
+    to: control:in
+  - from: control:out
+    to: gain:in
+  - from: gain:out
+    to: output:in
+control_connections:
+- from: detect:rms
+  to: control:level
+- from: control:gain_db
+  to: gain:gain_db
+metadata:
+  name: 展开控制链与调用时机
+  description: RMS → loudness_gain_control → gain 的分解对照。

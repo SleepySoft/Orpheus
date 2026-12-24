@@ -1,0 +1,45 @@
+.debug-pipeline { flex: 0 0 auto; min-width: 0; color: #e0eaf5; background: #111e2c;
+  border-top: 1px solid #4e6379; padding: 6px 12px 4px; font: 13px/1.4 system-ui, "Microsoft YaHei", sans-serif;
+  color-scheme: dark; }
+.debug-pipeline header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.debug-pipeline header label { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+.pipeline-location, .pipeline-message { color: #b6c7db; }
+.pipeline-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: thin; scrollbar-color: #506984 transparent; overflow-anchor: none; }
+.pipeline-plan { display: flex; align-items: center; width: max-content; gap: 5px;
+  padding: 5px max(6px, calc(50% - 66px)); margin: 0; list-style: none; }
+.pipeline-plan li { flex: 0 0 auto; }
+.pipeline-plan .pipeline-active { margin-inline: 18px; }
+.pipeline-chip { display: block; box-sizing: border-box; width: 132px; min-height: 30px; padding: 4px 8px;
+  border: 1px solid #506984; border-radius: 5px; background: #213349; color: inherit; font: inherit;
+  text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+button.pipeline-chip { cursor: pointer; }
+button.pipeline-chip:hover { background: #304b64; }
+.pipeline-chip:focus-visible { outline: 2px solid #b0d3ff; outline-offset: 1px; }
+.pipeline-active .pipeline-chip { border-color: #ffc475; background: #684522; color: #fff0d6;
+  font-weight: 650; animation: pipeline-arrive 240ms ease-out both; }
+@keyframes pipeline-arrive {
+  from { transform: scale(.94); box-shadow: 0 0 0 3px #ffc47555; }
+  to { transform: scale(1); box-shadow: 0 0 0 0 #ffc47500; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pipeline-active .pipeline-chip { animation: none; }
+}
+
+.pipeline-switch { border: 1px solid #506984; border-radius: 4px; background: #213349;
+  padding: 2px 6px; color: inherit; font: inherit; cursor: pointer; }
+.pipeline-runtime-chip { width: auto; max-width: clamp(148px, 40vw, 380px); }
+.pipeline-return .pipeline-chip { color: #d1c3ff; border-style: dashed; }
+.pipeline-gap { padding-inline: 5px; color: #b6c7db; font-size: 12px; }
+.debugging .dbg-live-edge.react-flow__edge-drive .react-flow__edge-path {
+  stroke: #b26b04 !important; stroke-width: 5 !important;
+}
+.debugging .dbg-return-edge .audio-edge-path:not(.mismatch) .react-flow__edge-path,
+.debugging .dbg-return-edge.react-flow__edge-drive .react-flow__edge-path {
+  stroke: #7857b5 !important; stroke-width: 5 !important; stroke-dasharray: 6 4 !important;
+  animation: dbg-return-flow 420ms ease-out both;
+}
+@keyframes dbg-return-flow { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 20; } }
+@media (prefers-reduced-motion: reduce) {
+  .debugging .dbg-return-edge .react-flow__edge-path { animation: none; }
+}

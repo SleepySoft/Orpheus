@@ -1,0 +1,25 @@
+name: Sweep signal source
+category: Input & Output
+description: Generates linear or logarithmic swept sine audio, reporting progress and current frequency; start/end frequency, duration, amplitude and sample rate are configurable.
+ports:
+  amplitude_slot:
+    name: Magnitude slot
+parameters:
+  progress:
+    name: Sweep progress
+  current_freq:
+    name: Current frequency
+  sample_rate:
+    name: Sample rate
+  start_freq:
+    name: Start frequency
+  end_freq:
+    name: End frequency
+  duration_s:
+    name: Sweep duration
+  amplitude:
+    name: Magnitude
+  log_scale:
+    name: Log sweep
+  channels:
+    name: Channels

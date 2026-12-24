@@ -1,0 +1,19 @@
+name: Parameter table interpolation
+category: Control & Smoothing
+description: Parameter x is linearly interpolated in the component's x_axis/y_axis table; result y is readable and shows history; audio is pass-through only. Use bulk_lookup when the lookup table must come through data ports.
+ports:
+  x_slot:
+    name: Input value slot
+parameters:
+  x_axis:
+    name: X axis
+  y_axis:
+    name: Y axis
+  x:
+    name: Input value
+  y:
+    name: Output value
+  history:
+    name: Output history
+  channels:
+    name: Channels

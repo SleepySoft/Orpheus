@@ -1,0 +1,12 @@
+name: Complex power and dB energy
+category: Frequency Domain
+description: 'Point-wise re*re+im*im over Re/Im interleaved BULK, preserving two multiply roundings; no fused multiply-add. Each batch/channel starts at negative zero and accumulates in bin order; energy=log10f(sum+epsilon)*10.0f. No mean, FFT-length division, spectrum scaling or NaN/Inf truncation; epsilon finite and non-negative. Index=((batch*bins+point)*2+real/imag component)*channels+channel. Batches reduce independently, not pooling batches into one energy; array size does not change timeline. Each in delivery drives once, delivering from power out #1 then energy out #2; failure stops later outputs immediately. Both outputs may float; validate all outputs before writing; overlap with input or the other output forbidden. No persistent algorithm state or runtime allocation; zero processed does not write output.'
+parameters:
+  channels:
+    name: Channels
+  bins:
+    name: Complex points per batch
+  batches:
+    name: Batch count
+  epsilon:
+    name: Log offset

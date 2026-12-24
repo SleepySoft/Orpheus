@@ -1,0 +1,11 @@
+name: Constant signal source
+category: Input & Output
+description: Delivers a tunable float constant on the Task tempo, explicitly driving downstream connected to this outlet.
+ports:
+  value_slot:
+    name: Constant value slot
+parameters:
+  value:
+    name: Constant value
+  channels:
+    name: Channels

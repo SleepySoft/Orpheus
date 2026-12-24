@@ -1,0 +1,10 @@
+name: Complement coefficient expand
+category: Math & Arrays
+description: For each row of N channel coefficients x, outputs [x, total-x]; first N channels copy the original bit pattern, last N do one float32 subtraction. Default total=1, for complementary mix weights, remaining coefficients and crossfades; input is not restricted to 0..1, no clipping or smoothing. IEEE special values propagate via native float32 subtraction; total must be finite. Row count is data size, not upstream timeline. No persistent algorithm state or runtime allocation; zero processed does not write output, unconnected output may be NULL, memory overlap forbidden.
+parameters:
+  channels:
+    name: Input channels
+  elements:
+    name: Elements per channel
+  total:
+    name: Complement total

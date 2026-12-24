@@ -1,0 +1,22 @@
+name: SPORT/TDM input
+category: Project & Platform
+description: SPORT/TDM DMA slot to in-graph interleaved f32 input boundary; physical slot mapping and format are configured by top-level sport_bindings. The generated SPORT adapter decodes slots and submits a full block via out's samples binding and sets ready, then advances the owning Task. After one consume, clears ready and really delivers out; never repeats old blocks or zero-pads fake capture; missing blocks saturate-count underruns and report an error.
+parameters:
+  channels:
+    name: Logical channels
+    description: In-graph logical channel count; unrelated to total SPORT TDM slots, which are declared by top-level sport_bindings
+  sample_rate:
+    name: Sample rate
+    description: Graph port sample rate; must match its clock domain and Task
+  clock_domain:
+    name: Clock domain
+    description: Clock domain identifier of the node; compiler uses it for clock-chain grouping; the component does not interpret its value
+  ready:
+    name: Host has submitted a full new block
+  underruns:
+    name: Underrun count
+  audio_storage:
+    name: SPORT input storage
+bulk_slots:
+  samples:
+    name: SPORT input storage

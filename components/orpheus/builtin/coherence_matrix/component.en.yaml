@@ -1,0 +1,14 @@
+name: Coherence matrix
+category: Measurement & Observation
+description: Per-channel FFT and cross-power spectrum EMA for explicit fft_size payload; audio is pass-through with delivery; coherence matrix and history read in non-realtime getter
+parameters:
+  channels:
+    name: Channels
+  fft_size:
+    name: FFT size
+  smoothing:
+    name: Smoothing blocks
+  coherence:
+    name: Coherence matrix
+  history:
+    name: Coherence history

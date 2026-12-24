@@ -1,0 +1,58 @@
+name: Peak gain limiter
+category: Gain & Dynamics
+description: Shared/per-channel peak envelope, or per-channel feedback-gain limiting for two-parameter groups
+ports:
+  threshold_db_slot:
+    name: Threshold slot
+  attack_ms_slot:
+    name: Attack time slot
+  release_ms_slot:
+    name: Release time slot
+  parameter_set_slot:
+    name: Feedback parameter group slot
+  disabled_slot:
+    name: Feedback limiter bypass slot
+parameters:
+  mode:
+    name: Mode
+  threshold_db:
+    name: Threshold
+  attack_ms:
+    name: Attack time
+  release_ms:
+    name: Release time
+  attack_coeffs:
+    name: Per-channel start coefficient
+  release_coeffs:
+    name: Per-channel release coefficient
+  k1:
+    name: Per-channel k1
+  max_attack:
+    name: Max attenuation per channel
+  channels:
+    name: Channels
+  parameter_set:
+    name: Feedback parameter group
+  disabled:
+    name: Feedback limiter bypass
+  feedback_attack:
+    name: Feedback attack coefficient (two groups)
+  feedback_release:
+    name: Feedback release multiplier (two groups)
+  feedback_k1:
+    name: Feedback detector coefficient (two groups)
+  feedback_min_factor:
+    name: Feedback minimum multiplier (two groups)
+  active_mask:
+    name: Limiter channel bitmap this block
+  gain:
+    name: Last channel current gain
+bulk_slots:
+  feedback_attack:
+    name: Feedback attack coefficient (two groups)
+  feedback_release:
+    name: Feedback release multiplier (two groups)
+  feedback_k1:
+    name: Feedback detector coefficient (two groups)
+  feedback_min_factor:
+    name: Feedback minimum multiplier (two groups)

@@ -1,0 +1,6 @@
+name: Per-sample square
+category: Math & Arrays
+description: Per-sample square y=x² (for power / PSD / coherence calculations)
+parameters:
+  channels:
+    name: Channels

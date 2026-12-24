@@ -1,0 +1,13 @@
+name: On/off fade
+category: Gain & Dynamics
+description: 'Audio switch: enable>=0.5 on, <0.5 off; advances the original exponential ramp per interleaved sample. Computes on in arrival and explicitly delivers out #1; supports exact in-place, rejects partial overlap. reset restores enable and unity gain while keeping original ramp coefficients.'
+ports:
+  enable_slot:
+    name: Enable slot
+parameters:
+  enable:
+    name: Enable
+  channels:
+    name: Channels
+  ramp_ms:
+    name: Ramp time

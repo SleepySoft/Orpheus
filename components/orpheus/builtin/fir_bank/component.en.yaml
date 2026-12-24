@@ -1,0 +1,39 @@
+name: Multi-channel FIR filter bank
+category: Filter & EQ
+description: Shared, per-channel, or index-selected coefficient set; preserves reverse accumulation and heterogeneous active taps; explicitly delivers downstream after completion
+ports:
+  processing_enabled_slot:
+    name: Process enable (0 outputs positive zero and freezes history) slot
+parameters:
+  channels:
+    name: Channels
+  num_taps:
+    name: Per-channel coefficient span
+  taps_per_channel:
+    name: Effective taps per channel (empty uses common span)
+  coefs_mode:
+    name: Coefficient mode
+  num_filters:
+    name: Number of coefficient sets (banked mode)
+  filter_indices:
+    name: Initial coefficient set index (empty uses integer array)
+  filter_indices_i32:
+    name: Active coefficient set index per channel
+  coefs:
+    name: Initial coefficients (newest sample to oldest sample)
+    description: All three modes may provide initial values; empty values give a unit impulse per group
+  initial_coefs_per_channel:
+    name: Per-channel initial coefficients (empty uses coefs)
+  initial_coefs_banked:
+    name: Initial coefficient set values (empty uses coefs)
+  processing_enabled:
+    name: Process enable (0 outputs positive zero and freezes history)
+bulk_slots:
+  filter_indices_i32:
+    name: Active coefficient set index per channel
+  coefs:
+    name: Initial coefficients (newest sample to oldest sample)
+  coefs_per_channel:
+    name: Per-channel initial coefficients (empty uses coefs)
+  coefs_banked:
+    name: Initial coefficient set values (empty uses coefs)

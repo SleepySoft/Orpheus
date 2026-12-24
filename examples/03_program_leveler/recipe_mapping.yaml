@@ -1,0 +1,44 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/levels.wav
+    position:
+      x: 80
+      y: 120
+  - id: map
+    component: orpheus.builtin.interp_lut
+    label: 检测值到目标增益
+    params:
+      channels: 2
+      x_axis: -60,-30,-12
+      y_axis: 0,6,-6
+      x: -30.0
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/mapping.wav
+      sample_rate: 48000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: map:in
+  - from: map:out
+    to: output:in
+metadata:
+  name: 参数表的目标映射
+  description: 参数型表对 x=-30 输出 y=6，越界钳位端点；音频保持透传。

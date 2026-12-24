@@ -1,0 +1,12 @@
+name: Two-way buffer merge
+category: Drive & Buffering
+description: FIFO-buffers two audio signals already at the same sample rate, aligning and summing when available; buffer length derived from block-size LCM or set explicitly. Not sample-rate conversion or a cross-Task async bridge. Explicit buffer length must be >= merge block size, otherwise rejected at prepare.
+parameters:
+  channels:
+    name: Channels
+  mode:
+    name: Buffer mode (0=auto, 1=fixed)
+    description: 0=auto (alignment window = merge block size), 1=fixed (use buffer_length, must be >= merge block size)
+  buffer_length:
+    name: Buffer length
+    description: In mode=1 manually specify the alignment window (frames); 0=auto; must be >= merge block size

@@ -1,0 +1,127 @@
+id: orpheus.builtin.biquad_bank
+name: "双段二阶滤波器"
+category: 滤波与均衡
+order: 60
+palette_level: advanced
+description: "两段级联二阶滤波，每段独立设置频率、Q和增益，也可提交五项原始系数；支持DF1或DF2T结构。与可配置级数的iir_bank不同，本组件固定两段。"
+version: 1.1.0
+abi_version: 7
+package_type: source
+algorithm:
+  lifecycle: [prepare, reset, set_parameter]
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_format: f32
+    channels: param:channels
+    process: true
+  out:
+    direction: output
+    type: audio
+    sample_format: f32
+    channels: param:channels
+    drive_port_no: 1
+    drive_divide: 1
+  fc0:
+    name: 第 1 段频率
+    type: float
+    default: 1000.0
+    range: [20.0, 20000.0]
+    unit: Hz
+    readback: false
+    update_policy: restart_required
+  q0:
+    name: 第 1 段 Q
+    type: float
+    default: 1.0
+    range: [0.1, 10.0]
+    readback: false
+    update_policy: restart_required
+  gain_db0:
+    name: 第 1 段增益
+    type: float
+    default: 0.0
+    range: [-24.0, 24.0]
+    unit: dB
+    readback: false
+    update_policy: restart_required
+  fc1:
+    name: 第 2 段频率
+    type: float
+    default: 3000.0
+    range: [20.0, 20000.0]
+    unit: Hz
+    readback: false
+    update_policy: restart_required
+  q1:
+    name: 第 2 段 Q
+    type: float
+    default: 1.0
+    range: [0.1, 10.0]
+    readback: false
+    update_policy: restart_required
+  gain_db1:
+    name: 第 2 段增益
+    type: float
+    default: 0.0
+    range: [-24.0, 24.0]
+    unit: dB
+    readback: false
+    update_policy: restart_required
+  channels:
+    name: 通道数
+    type: int
+    default: 2
+    range: [1, 32]
+    update_policy: restart_required
+    affects_signature: true
+  form:
+    name: 滤波结构
+    type: string
+    capacity: 8
+    default: df2t
+    widget: select
+    options:
+      - {value: df2t, label: "DF-II 转置（滚动，推荐）"}
+      - {value: df1, label: "DF-I（传统直接 I 型）"}
+    update_policy: restart_required
+  bq0_coefs:
+    name: 第 1 段系数
+    type: string
+    default: ""
+    kind: bulk
+    persistent: false
+    readback: false
+    update_policy: restart_required
+    bulk:
+      update_policy: block_boundary
+      slot_key: bq0.coefs
+      sample_format: f32
+      capacity: 5
+      storage: algorithm.stage0.coefs
+      double_bank: true
+  bq1_coefs:
+    name: 第 2 段系数
+    type: string
+    default: ""
+    kind: bulk
+    persistent: false
+    readback: false
+    update_policy: restart_required
+    bulk:
+      update_policy: block_boundary
+      slot_key: bq1.coefs
+      sample_format: f32
+      capacity: 5
+      storage: algorithm.stage1.coefs
+      double_bank: true
+memory:
+  state_size: 0
+  scratch_size: 0
+  alignment: 8
+execution:
+  sample_rate_independent: false
+  latency_samples: 0
+  supports_inplace: false
+  realtime_safe: true

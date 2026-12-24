@@ -1,0 +1,59 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/markers.wav
+    position:
+      x: 80
+      y: 120
+  - id: map
+    component: orpheus.builtin.channel_router
+    label: 交换左右作为 B
+    params:
+      channels_in: 2
+      channels_out: 2
+      indices: 1,0
+    position:
+      x: 370
+      y: 120
+  - id: select
+    component: orpheus.builtin.channel_selector
+    label: 从 A/B 逻辑通道选择
+    params:
+      channels_a: 2
+      channels_b: 2
+      channels_out: 2
+      indices: 0,3
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/selector.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: select:a
+    propagate_drive: false
+  - from: source:out
+    to: map:in
+  - from: map:out
+    to: select:b
+  - from: select:out
+    to: output:in
+metadata:
+  name: 双源逻辑通道选择
+  description: 逻辑索引按 A 后 B 编号；0 与 3 对应 A 左与 B 右。

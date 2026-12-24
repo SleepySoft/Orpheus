@@ -1,0 +1,13 @@
+name: MP3 file input
+category: Input & Output
+description: Decoded during prepare and converted to graph sample rate/channels, then outputs by actual calls with tail zero padding; no file read or decode in process
+ports:
+  tick:
+    name: Trigger after audio delivery
+parameters:
+  file_path:
+    name: MP3 file
+  channels:
+    name: Channels
+  total_frames:
+    name: Total frames

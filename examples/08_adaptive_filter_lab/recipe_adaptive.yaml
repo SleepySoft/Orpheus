@@ -1,0 +1,62 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/wideband.wav
+    position:
+      x: 80
+      y: 120
+  - id: plant
+    component: orpheus.builtin.fir
+    label: 目标 d：已知短路径
+    params:
+      channels: 2
+      coefficients: 0.5,0.25
+    position:
+      x: 370
+      y: 120
+  - id: learn
+    component: orpheus.builtin.adaptive_fir
+    label: 单位次路模型的滤波参考
+    params:
+      channels: 2
+      filter_length: 32
+      step_size: 0.05
+    position:
+      x: 660
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/adaptive.wav
+      sample_rate: 48000
+    position:
+      x: 950
+      y: 120
+  connections:
+  - from: source:out
+    to: learn:deriv
+  - from: source:out
+    to: plant:in
+  - from: plant:out
+    to: learn:err
+  - from: source:out
+    to: learn:x
+    propagate_drive: false
+  - from: learn:out
+    to: output:in
+drive_connections:
+- from: source:tick
+  to: learn:x
+metadata:
+  name: 目标 d 与滤波参考的区别
+  description: err 端口实际接目标 d，deriv 接单位次路模型的参考。

@@ -1,0 +1,6 @@
+name: Edge detection
+category: Control
+description: 'Each tick samples in gate (i32, non-zero is active level) and compares with previous tick: mode=0 any change triggers, 1 rising edge only (0→non-zero), 2 falling edge only (non-zero→0). First tick only registers without reporting to avoid false triggers after prepare/reset. Pure trigger output with no payload and no timeline advance.'
+parameters:
+  mode:
+    name: Edge mode

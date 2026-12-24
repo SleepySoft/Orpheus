@@ -1,0 +1,19 @@
+id: orpheus.builtin.audio_block_latch
+name: "按块时钟反馈记忆"
+category: 驱动与缓冲
+order: 55
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: "Read emits the previous committed block (initially zero); commit snapshots a latest numeric audio block. Both triggers belong to one Task, read before compute before commit. No synchronous drive feedback."
+algorithm: {lifecycle: [validate, prepare, reset, destroy]}
+interfaces:
+  in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:frames", process: false, timing: latest}
+  read: {direction: input, type: trigger, process: true}
+  commit: {direction: input, type: trigger, process: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:frames", drive_port_no: 1}
+  channels: {name: Channels, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  frames: {name: Frames per block, type: int, default: 24, range: [1, 8192], update_policy: restart_required, affects_signature: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

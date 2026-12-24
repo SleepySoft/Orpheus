@@ -1,0 +1,14 @@
+name: Array element-wise operation
+category: Math & Arrays
+description: 'Element-wise operation on same-shape arrays, no history or broadcast. operation 0 add, 1 subtract, 2 multiply, 3 divide, 4 robust norm. Each data input operates on actual arrival without waiting for the other; unconnected a/b use a_default/b_default; explicit tick can trigger if both unconnected. No implicit size fixing; input/output overlap forbidden. Norm preserves the existing order: scale by abs branch then sqrtf, multiplying by single-precision sqrt(2) when equal.'
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Element count
+  operation:
+    name: Operation
+  a_default:
+    name: Value when a not connected
+  b_default:
+    name: Value when b not connected

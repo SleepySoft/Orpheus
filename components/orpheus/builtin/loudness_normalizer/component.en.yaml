@@ -1,0 +1,49 @@
+name: RMS loudness leveling
+category: Gain & Dynamics
+description: 'RMS program-level auto leveling (not standard LUFS): slowly raises quiet material, quickly lowers loud material, with silence gate and gain limits'
+ports:
+  target_db_slot:
+    name: Target RMS level slot
+  min_gain_db_slot:
+    name: Max attenuation slot
+  max_gain_db_slot:
+    name: Max boost slot
+  gate_db_slot:
+    name: Silence gate slot
+  detector_attack_ms_slot:
+    name: Detector attack time slot
+  detector_release_ms_slot:
+    name: Detector release time slot
+  gain_attack_ms_slot:
+    name: Release time slot
+  gain_release_ms_slot:
+    name: Attack release time slot
+parameters:
+  target_db:
+    name: Target RMS level
+  min_gain_db:
+    name: Max attenuation
+    description: Minimum applicable gain; negative means attenuation
+  max_gain_db:
+    name: Max boost
+  gate_db:
+    name: Silence gate
+    description: Below this input level the current gain is held, avoiding noise floor amplification
+  detector_attack_ms:
+    name: Detector attack time
+  detector_release_ms:
+    name: Detector release time
+  gain_attack_ms:
+    name: Release time (gain decrease)
+    description: How fast gain decreases on loud content
+  gain_release_ms:
+    name: Attack release time (rise)
+    description: How fast gain increases on quiet content; slower reduces pumping
+  channels:
+    name: Channels
+  input_db:
+    name: Current input RMS
+  gain_db:
+    name: Current automatic gain
+  output_db:
+    name: Estimated output RMS

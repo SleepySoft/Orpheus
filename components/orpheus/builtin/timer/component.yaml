@@ -1,0 +1,25 @@
+id: orpheus.builtin.timer
+name: 定时器
+category: 控制
+order: 20
+palette_level: common
+description: >-
+  start 触发时装入 duration 并开始倒计时，tick 每收到一次触发推进一个时间步，
+  剩余步数归零时在 out 发一次触发并停止。reset 触发立即中止（剩余清零、不再发触发）。
+  同一次调用多个入口同时交付时按 reset > start > tick 结算。
+  remaining 输出当前剩余步数（0 表示未在计时），供 UI/下游观测运行状态；
+  duration 是无状态配置参数，运行状态只经 remaining 观测，不回写参数。
+  纯触发输出，不带载荷、不推进时间线。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, reset]}
+interfaces:
+  tick: {direction: input, type: trigger, process: true}
+  start: {direction: input, type: trigger, process: true}
+  reset: {direction: input, type: trigger, process: true, optional: true}
+  out: {direction: output, type: trigger, drive_port_no: 1}
+  remaining: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
+  duration: {name: 计时时长(步), type: int, default: 1, range: [1, 2147483647], update_policy: block_boundary, readback: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

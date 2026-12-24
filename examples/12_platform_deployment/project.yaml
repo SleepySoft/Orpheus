@@ -1,0 +1,89 @@
+version: 0.1.0
+metadata:
+  name: 12 · 同图部署与设备调音
+  description: 同一增益图通过 alters 选择 PC 声卡或 DSP embed 边界。
+target: auto
+sample_rate: 48000
+block_size: 128
+tasks:
+- id: default
+  name: Default
+  sample_rate: 48000
+  block_size: 128
+  priority: 0
+graph:
+  nodes:
+  - id: in_pc
+    component: orpheus.builtin.device_in
+    alters:
+    - in_dsp
+    params:
+      channels: 2
+    position:
+      x: 80
+      y: 120
+    label: PC 线路输入
+  - id: in_dsp
+    component: orpheus.builtin.embed_in
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 80
+      y: 320
+    label: DSP 采集边界
+  - id: gain
+    component: orpheus.builtin.gain
+    params:
+      gain_db: -6.0
+      channels: 2
+      smoothing_ms: 0.0
+    position:
+      x: 370
+      y: 120
+    label: 可调净空
+  - id: eq
+    component: orpheus.builtin.biquad_bank
+    label: 两段参数/BULK 均衡
+    params:
+      channels: 2
+    position:
+      x: 660
+      y: 120
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 部署侧输出电平
+    params:
+      channels: 2
+    position:
+      x: 950
+      y: 120
+  - id: out_pc
+    component: orpheus.builtin.device_out
+    alters:
+    - out_dsp
+    params:
+      channels: 2
+    position:
+      x: 1240
+      y: 120
+    label: PC 耳机输出
+  - id: out_dsp
+    component: orpheus.builtin.embed_out
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 1240
+      y: 320
+    label: DSP 播放边界
+  connections:
+  - from: in_pc:out
+    to: gain:in
+  - from: gain:out
+    to: eq:in
+  - from: eq:out
+    to: rms:in
+  - from: rms:out
+    to: out_pc:in
+flow_mode: task_sequence

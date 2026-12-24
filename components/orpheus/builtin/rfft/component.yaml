@@ -1,0 +1,22 @@
+id: orpheus.builtin.rfft
+name: 实数FFT
+category: 频域处理
+order: 20
+palette_level: common
+description: >-
+  显式fft_size和batches的实数FFT；in完整载荷驱动一次，全部结果写完后依次交付out(1)、spectrum(2)。
+  spectrum始终为未归一化半复数数据，out按output_mode选择半复数/对称幅度/对称功率。
+version: 1.2.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [normalize, prepare]}
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", process: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", drive_port_no: 1}
+  spectrum: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", layout: halfcomplex, frame_size: "param:fft_size", drive_port_no: 2}
+  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  fft_size: {name: 每帧FFT点数, type: int, default: 256, range: [4, 1024], update_policy: restart_required, affects_signature: true}
+  batches: {name: 顺序批次数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  output_mode: {name: 输出模式, type: string, capacity: 12, default: halfcomplex, widget: select, options: [halfcomplex, magnitude, power], update_policy: restart_required}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: false, realtime_safe: true}

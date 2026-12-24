@@ -1,0 +1,24 @@
+name: Single-ended noise feature detection
+category: Measurement & Observation
+description: Spectral flatness, noise floor, same-channel spikes and cumulative clipping ratio of explicit FFT windows and batches; pass-through with delivery; JSON generated only in non-realtime getter
+parameters:
+  channels:
+    name: Channels
+  fft_size:
+    name: FFT window size
+  batches:
+    name: Sequential window count
+  clip_level:
+    name: Clipping threshold
+  click_thres:
+    name: Spike threshold
+  flatness:
+    name: Spectral flatness
+  noise_floor_db:
+    name: Noise floor
+  clicks:
+    name: Spike count
+  clip_pct:
+    name: Clipping ratio
+  detail:
+    name: Details

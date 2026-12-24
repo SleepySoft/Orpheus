@@ -1,0 +1,8 @@
+name: Audio data snapshot
+category: Drive & Buffering
+description: 'Copies the audio block into a read-only compute data snapshot in the same call, then explicitly delivers out #1. Bit pattern and interleaved layout unchanged, no added block delay; not a clock source or control parameter link. elements is expected frames per channel, 0 follows actual audio; mismatch is explicitly rejected. Unconnected output only validates input without resuming; no in-place or partial overlap.'
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Expected frames (0 follows audio)

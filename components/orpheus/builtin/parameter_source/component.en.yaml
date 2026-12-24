@@ -1,0 +1,12 @@
+name: Parameter source
+category: Control
+description: Called by explicit drive, provides stored float, int and bool parameters through control links.
+parameters:
+  channels:
+    name: Audio-driven channels
+  float_value:
+    name: Float value
+  int_value:
+    name: Integer value
+  bool_value:
+    name: Switch value

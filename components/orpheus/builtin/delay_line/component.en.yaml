@@ -1,0 +1,29 @@
+name: Independent channel delay
+category: Delay & Resampling
+description: Independent per-channel delay, supporting BULK vector or runtime common integer sample delay; switching preserves history
+ports:
+  delay_samples_slot:
+    name: Common delay samples (-1 uses per-channel configuration) slot
+parameters:
+  channels:
+    name: Channels
+  max_delay_samples:
+    name: Max delay samples
+  delays_samples:
+    name: Delay samples per channel
+  delay_samples:
+    name: Common delay samples (-1 uses per-channel configuration)
+    description: Non-negative integer uniformly controls all channels and may not exceed this instance's max_delay_samples; -1 restores per-channel BULK config without clearing history
+  delay_vector_mode:
+    name: Per-channel configuration type (0 float sample, 1 integer sample)
+  initial_delays_i32:
+    name: Initial integer delay array
+    description: Empty string keeps delays_i32 config array (default all zero); otherwise must provide a full integer CSV per channel count, only used for initialization
+  delays_i32:
+    name: Integer delay samples per channel
+    description: int32 array, each element in 0..this instance's max_delay_samples; whole set validated and committed at block boundary without clearing history
+bulk_slots:
+  delays_samples:
+    name: Delay samples per channel
+  delays_i32:
+    name: Integer delay samples per channel

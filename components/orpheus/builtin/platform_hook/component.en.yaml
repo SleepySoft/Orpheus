@@ -1,0 +1,10 @@
+name: Platform resource hook
+category: Project & Platform
+description: 'Declarative platform integration node: does not participate in runtime execution; generates init/read/write hooks (filled in USER CODE) for user code references (e.g. amixer/communication/sensors)'
+parameters:
+  hook_name:
+    name: Hook name
+  interface:
+    name: Interface
+  note:
+    name: Notes

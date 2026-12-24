@@ -1,0 +1,25 @@
+name: Direct-form arbitrary-order IIR
+category: Filter & EQ
+description: Normalized direct-form II transposed IIR preserving polynomial order and state recursion, not converted to biquad cascade
+ports:
+  processing_enabled_slot:
+    name: Process enable (0 outputs positive zero and freezes history) slot
+parameters:
+  channels:
+    name: Channels
+  order:
+    name: Polynomial order
+  coefs_mode:
+    name: Coefficient mode
+  coefs:
+    name: Coefficients (b0..bN, then a1..aN, a0 fixed 1)
+  initial_coefs_per_channel:
+    name: Per-channel initial coefficients (empty uses coefs)
+    description: In per_channel mode, non-empty values override the coefs initial values; compact CSV expands to fixed 33 items per channel as 2*order+1 entries
+  processing_enabled:
+    name: Process enable (0 outputs positive zero and freezes history)
+bulk_slots:
+  coefs:
+    name: Coefficients (b0..bN, then a1..aN, a0 fixed 1)
+  coefs_per_channel:
+    name: Per-channel initial coefficients (empty uses coefs)

@@ -1,0 +1,15 @@
+name: Window function
+category: Frequency Domain
+description: Each delivery weights samples sequentially from the start of the coefficient array; single mode multiplies the part beyond window length by 1, repeat mode repeats with period window_size. Initial coefficients may be shorter than window, remainder zero-filled; empty list uses first 1, rest 0. Supports in-place, rejects partial overlap; coefficients may update as a whole via BULK.
+parameters:
+  window_size:
+    name: Window length
+  coefficients:
+    name: Coefficient
+  channels:
+    name: Channels
+  mode:
+    name: Mode
+bulk_slots:
+  coefficients:
+    name: Coefficient

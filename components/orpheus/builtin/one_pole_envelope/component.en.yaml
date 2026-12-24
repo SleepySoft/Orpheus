@@ -1,0 +1,6 @@
+name: Per-sample gain envelope
+category: Gain & Dynamics
+description: No cross-call state; explicit start value recurses per sample as (1-alpha)*target+alpha*gain, holding start value when frozen. Audio reference determines frame length and sample rate; when driven by a start value, audio input is data-only. Publishes original audio, same-rate envelope and last-sample gain.
+parameters:
+  channels:
+    name: Envelope channels

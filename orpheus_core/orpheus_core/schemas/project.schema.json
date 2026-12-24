@@ -1,0 +1,377 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Orpheus Project",
+  "type": "object",
+  "required": ["version", "graph"],
+  "properties": {
+    "version": { "type": "string" },
+    "compile_macros": {"type": "object"},
+    "compile_configs": {"type": "object"},
+    "active_compile_config": {"type": "string"},
+    "layout": { "type": "object", "description": "内嵌布局或相对file引用；默认保存为独立布局文件" },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "description": { "type": "string" },
+        "author": { "type": "string" },
+        "created_at": { "type": "string" },
+        "updated_at": { "type": "string" }
+      }
+    },
+    "sample_rate": { "type": "integer", "default": 48000 },
+    "block_size": { "type": "integer", "default": 128 },
+    "buffer_size": { "type": "integer", "default": 0 },
+    "double_bank": {
+      "type": "string",
+      "enum": ["auto", "on", "off"],
+      "default": "auto",
+      "description": "BULK 双 bank：auto=按组件声明 / on=全部开启 / off=关闭（直写即时生效，部署内存紧张时用）"
+    },
+    "target": {
+      "type": "string",
+      "enum": ["auto", "win", "dsp", "sharc", "adsp21593"],
+      "default": "auto",
+      "description": "期望目标平台：auto 自动判定 / win（Windows PC）/ dsp（通用 DSP）"
+    },
+    "debug_mode": {
+      "type": "boolean",
+      "default": false,
+      "description": "调试旁路：忽略完全孤立节点，以及存在显式时钟源时未接入任何时钟源的残留音频流"
+    },
+    "flow_mode": {
+      "enum": ["dataflow", "task_sequence"],
+      "default": "dataflow",
+      "description": "dataflow 保留旧数据拓扑/块末控制语义；task_sequence 使用显式驱动连接"
+    },
+    "drive_connections": {
+      "type": "array",
+      "items": { "$ref": "#/definitions/drive_connection" }
+    },
+    "tasks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "sample_rate": { "type": "integer" },
+          "block_size": { "type": "integer" },
+          "priority": { "type": "integer" },
+          "clock_domain": { "type": "string" },
+          "trigger_group": { "type": "string" }
+        }
+      }
+    },
+    "clock_domains": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "sample_rate"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$" },
+          "sample_rate": { "type": "integer", "minimum": 1 },
+          "assurance": { "enum": ["derived", "user_guaranteed", "measured"] }
+        }
+      }
+    },
+    "trigger_groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "clock_domain"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$" },
+          "clock_domain": { "type": "string" },
+          "dispatch": { "enum": ["caller", "master"] },
+          "master": { "type": "string" },
+          "members": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "sport_bindings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["node", "streams"],
+        "properties": {
+          "node": { "type": "string" },
+          "streams": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": ["resource", "slots", "channels", "slot_count"],
+              "properties": {
+                "resource": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+                "slots": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                "channels": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+                "slot_count": { "type": "integer", "minimum": 1 },
+                "format": { "enum": ["q1_31", "s24_left_in_s32", "s24_right_in_s32", "f32"] }
+              }
+            }
+          }
+        }
+      }
+    },
+    "bridges": {
+      "type": "array",
+      "description": "声明式外部访问桥；由无端口配置节点编辑，不进入音频执行图",
+      "items": {
+        "type": "object",
+        "required": ["id", "transport"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$" },
+          "transport": { "type": "string", "enum": ["uart", "pipe", "shm", "tcp", "callback"] },
+          "codec": { "type": "string", "enum": ["olink", "length_prefixed", "datagram", "none"], "default": "olink" },
+          "enabled": { "type": "boolean", "default": true },
+          "params": { "type": "object" },
+          "todos": {
+            "type": "array",
+            "items": { "$ref": "#/definitions/todo" }
+          },
+          "position": {
+            "type": "object",
+            "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+          }
+        }
+      }
+    },
+    "imports": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          { "type": "string" },
+          {
+            "type": "object",
+            "required": ["component"],
+            "properties": {
+              "component": { "type": "string" },
+              "package": { "type": "string", "minLength": 1 },
+              "version": { "type": "string" },
+              "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+            }
+          },
+          {
+            "type": "object",
+            "required": ["shared"],
+            "properties": { "shared": { "type": "string", "minLength": 1 } },
+            "additionalProperties": false
+          }
+        ]
+      },
+      "description": "Component definitions imported by local path, package export, global ID or parent export ID"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["file"],
+        "properties": {
+          "file": { "type": "string" },
+          "format": { "type": "string", "enum": ["json", "csv", "f32le"], "default": "json" },
+          "shape": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+          "sha256": { "type": "string", "pattern": "^[0-9a-fA-F]{64}$" }
+        }
+      }
+    },
+    "graph": { "$ref": "#/definitions/graph" },
+    "graph_parameter_slots": {
+      "type": "object",
+      "additionalProperties": { "type": ["number", "boolean"] },
+      "description": "图持有的本地标量初值，以节点:端口寻址；不创建执行节点"
+    },
+    "control_connections": {
+      "type": "array",
+      "description": "控制连接：源节点可读参数 → 目标节点 bindable 参数（from/to 均为 node:param）",
+      "items": {
+        "type": "object",
+        "required": ["from", "to"],
+        "properties": {
+          "from": { "type": "string", "description": "node:param，源参数须声明 control_source" },
+          "to": { "type": "string", "description": "node:param，目标参数须声明 bindable" }
+        }
+      }
+    },
+    "task_release_routes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "from", "to"],
+        "properties": {
+          "id": { "$ref": "#/definitions/task_release_id" },
+          "from": {
+            "type": "object",
+            "required": ["root_source_path"],
+            "additionalProperties": false,
+            "properties": {
+              "root_source_path": { "$ref": "#/definitions/task_instance_path" },
+              "branch_path": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+            }
+          },
+          "to": {
+            "type": "object",
+            "required": ["instance_path", "entry"],
+            "additionalProperties": false,
+            "properties": {
+              "instance_path": { "$ref": "#/definitions/task_instance_path" },
+              "entry": { "$ref": "#/definitions/task_release_id" }
+            }
+          },
+          "cadence": {
+            "type": "object",
+            "required": ["every", "phase"],
+            "additionalProperties": false,
+            "properties": {
+              "every": { "type": "integer", "minimum": 1, "maximum": 192000 },
+              "phase": { "type": "integer", "minimum": 0, "maximum": 191999 }
+            }
+          },
+          "capture": { "type": ["string", "null"], "minLength": 1 }
+        }
+      }
+    },
+    "subcomponents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "graph"],
+        "properties": {
+          "id": { "type": "string" },
+          "name": { "type": "string" },
+          "description": { "type": "string" },
+          "read_only": { "type": "boolean" },
+          "task_entries": { "$ref": "#/definitions/task_entries" },
+          "ports": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "direction", "maps_to"],
+              "properties": {
+                "id": { "type": "string" },
+                "direction": { "enum": ["input", "output"] },
+                "maps_to": { "type": "string" },
+                "propagate_drive": { "type": "boolean" }
+              }
+            }
+          },
+          "public_parameters": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["id", "direction", "maps_to"],
+              "properties": {
+                "id": { "type": "string" },
+                "direction": { "enum": ["input", "output"] },
+                "maps_to": { "type": "string" },
+                "name": { "type": "string" },
+                "type": { "enum": ["float", "int", "bool", "string"] },
+                "default": {},
+                "shape": { "type": "array", "items": { "type": ["integer", "string"] } },
+                "update_policy": {
+                  "enum": ["immediate", "block_boundary", "smoothed", "transactional", "restart_required"]
+                }
+              }
+            }
+          },
+          "graph": { "$ref": "#/definitions/graph" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "task_release_id": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_-]*$", "maxLength": 64 },
+    "task_instance_path": {
+      "type": "array", "minItems": 1, "maxItems": 64, "items": { "type": "string", "minLength": 1 }
+    },
+    "task_entries": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["id", "maps_to"], "additionalProperties": false,
+        "properties": {
+          "id": { "$ref": "#/definitions/task_release_id" },
+          "maps_to": { "type": "string", "minLength": 1 }
+        }
+      }
+    },
+    "drive_connection": {
+      "type": "object",
+      "required": ["from", "to"],
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" },
+        "every": { "type": "integer", "minimum": 1, "default": 1 },
+        "phase": { "type": "integer", "minimum": 0 }
+      },
+      "additionalProperties": false
+    },
+    "todo": {
+      "type": "object",
+      "required": ["id", "title", "status"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "pattern": "^[A-Za-z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["pending", "in_progress", "blocked", "done"] },
+        "source_ref": { "type": "string" },
+        "source_hash": { "type": "string" },
+        "intent": { "type": "string" },
+        "next_step": { "type": "string" },
+        "acceptance": { "type": "string" },
+        "blocker": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "graph": {
+      "type": "object",
+      "required": ["nodes", "connections"],
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "component"],
+            "properties": {
+              "id": { "type": "string" },
+              "component": { "type": "string" },
+              "label": { "type": "string", "description": "节点显示名（可重命名，空=用 id 显示）" },
+              "version": { "type": "string" },
+              "task": { "type": "string" },
+              "params": { "type": "object" },
+              "compile_condition": {"type": "string", "pattern": "^!?[A-Za-z_][A-Za-z0-9_]*$"},
+              "alters": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "用户声明的替代组：本节点与同图内这些节点二选一（按目标平台解析）"
+              },
+              "position": {
+                "type": "object",
+                "properties": {
+                  "x": { "type": "number" },
+                  "y": { "type": "number" }
+                }
+              }
+            }
+          }
+        },
+        "connections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["from", "to"],
+            "properties": {
+              "from": { "type": "string" },
+              "to": { "type": "string" },
+              "propagate_drive": { "type": "boolean" }
+            },
+            "drive_connections": {
+              "type": "array",
+              "items": { "$ref": "#/definitions/drive_connection" }
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,91 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/music.wav
+    position:
+      x: 80
+      y: 120
+  - id: mono
+    component: orpheus.builtin.channel_router
+    label: 左声道算法实验
+    params:
+      channels_in: 2
+      channels_out: 1
+      indices: '0'
+    position:
+      x: 370
+      y: 120
+  - id: analysis
+    component: example.s07.analysis
+    label: 分析
+    params: {}
+    position:
+      x: 660
+      y: 120
+  - id: weights
+    component: orpheus.builtin.bulk_constant
+    label: 2 kHz 以上衰减十二分贝
+    params:
+      elements: 129
+      values: 1,1,1,1,1,1,1,1,1,1,1,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25
+    position:
+      x: 950
+      y: 120
+  - id: split
+    component: orpheus.builtin.complex_gain_split
+    label: 保留谱与差值谱
+    params:
+      channels: 1
+      elements: 129
+    position:
+      x: 1240
+      y: 120
+  - id: synthesis
+    component: example.s07.synthesis
+    label: 重建
+    params: {}
+    position:
+      x: 1530
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 1
+      file_path: outputs/result.wav
+      sample_rate: 48000
+    position:
+      x: 80
+      y: 360
+  connections:
+  - from: source:out
+    to: mono:in
+  - from: mono:out
+    to: analysis:in
+  - from: analysis:out
+    to: split:in
+    propagate_drive: false
+  - from: weights:out
+    to: split:gain
+  - from: source:tick
+    to: weights:tick
+  - from: source:tick
+    to: split:tick
+  - from: split:reverb
+    to: synthesis:in
+  - from: synthesis:out
+    to: output:in
+metadata:
+  name: 07 · 可展开频域处理
+  description: 频带衰减后重建，逐层看清 FFT 布局、权重和重叠相加。
+imports:
+- components/analysis/component.yaml
+- components/synthesis/component.yaml

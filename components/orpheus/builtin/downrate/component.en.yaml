@@ -1,0 +1,19 @@
+name: Audio blocker
+category: Drive & Buffering
+description: 'Each in arrival receives one full small block and appends to private storage without calling downstream; tick (pure trigger entry) independently reads a full large block and delivers out #1. Full storage does not trigger a read; underrun and overwrite-before-read are explicit errors; no resampling, zero padding or automatic call-rate matching.'
+ports:
+  tick:
+    name: Read large block
+parameters:
+  factor:
+    name: Concatenated blocks
+  channels:
+    name: Channels
+  input_frames:
+    name: Frames written per call
+  available_frames:
+    name: Written frames
+  underflows:
+    name: Underrun count
+  overflows:
+    name: Unread overwrite count

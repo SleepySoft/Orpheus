@@ -1,0 +1,12 @@
+.observation-dialog { width: min(880px, 100%); }
+.observation-dialog input { font: inherit; min-height: 28px; padding: 3px 6px; border: 1px solid #b6c5d6; border-radius: 5px; }
+.observation-dialog input[type=search] { flex: 1 1 180px; min-width: 0; }
+.observation-dialog input[type=number] { width: 100px; max-width: 100%; }
+.observation-targets { max-height: 245px; overflow-y: auto; margin-top: 6px; }
+.observation-target { padding: 6px 4px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; border-bottom: 1px solid #e4ebf4; }
+.observation-target b, .observation-selected b { overflow-wrap: anywhere; display: block; font-family: monospace; }
+.observation-target small { display:block; }
+.observation-selected { padding: 8px 4px; border-bottom: 1px solid #e4ebf4; }
+.observation-selected > div, .observation-links { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.observation-links a { color:#17688b; }
+.observation-dialog footer { gap:8px; }

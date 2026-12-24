@@ -1,0 +1,13 @@
+name: Array control relay
+category: Control & Smoothing
+description: Fixed-capacity float array control source/target with atomic block-boundary commit
+parameters:
+  count:
+    name: Effective elements
+  initial_values:
+    name: Initial array
+  values:
+    name: Array value
+bulk_slots:
+  values_storage:
+    name: Array value

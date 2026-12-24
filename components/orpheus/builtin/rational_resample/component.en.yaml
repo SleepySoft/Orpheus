@@ -1,0 +1,14 @@
+name: Rational sample-rate conversion
+category: Delay & Resampling
+description: 'L/M polyphase FIR conversion; each in arrival receives a full input_frames payload then explicitly delivers out #1. Output length is input_frames×up/down; up/down must be positive integers, no truncation or waiting for rendezvous.'
+parameters:
+  channels:
+    name: Channels
+  up:
+    name: Interpolation factor
+  down:
+    name: Decimation factor
+  taps:
+    name: Filter taps per phase
+  input_frames:
+    name: Input frames per call

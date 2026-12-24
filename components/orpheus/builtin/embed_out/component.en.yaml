@@ -1,0 +1,15 @@
+name: Embedded audio output
+category: Input & Output
+description: Embedded platform full-block exit; in is the sole drive entry; each real arrival copies to samples and sets valid. Host reads latest full block via in's read binding; multiple arrivals keep last block; no waiting for consumption or auto queuing. No longer depends on host-private State layout and never silently drops invalid input; no hardware IO.
+parameters:
+  channels:
+    name: Channels
+  sample_rate:
+    name: Sample rate
+  valid:
+    name: Captured output blocks
+  audio_storage:
+    name: Platform output storage
+bulk_slots:
+  samples:
+    name: Platform output storage

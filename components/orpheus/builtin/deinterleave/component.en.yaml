@@ -1,0 +1,6 @@
+name: Audio channel split
+category: Routing & Mixing
+description: Splits one N-channel interleaved signal into N mono outputs (out0..outN-1); output pin count varies with channels
+parameters:
+  channels:
+    name: Channels

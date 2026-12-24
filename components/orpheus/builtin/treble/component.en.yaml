@@ -1,0 +1,15 @@
+name: High tone control
+category: Filter & EQ
+description: First-order high-shelf tone control (pass-through + gain*high-pass), gain ramped smoothly, flat at gain_db=0
+ports:
+  gain_db_slot:
+    name: Gain slot
+parameters:
+  gain_db:
+    name: Gain
+  fc:
+    name: Cutoff frequency
+  channels:
+    name: Channels
+  ramp_ms:
+    name: Ramp time

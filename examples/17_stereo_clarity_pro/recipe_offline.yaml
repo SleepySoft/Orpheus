@@ -1,0 +1,44 @@
+version: 0.1.0
+metadata:
+  name: StereoClarity Pro (offline)
+  description: Natural clarity and stable center; same-tick Dry/Original/Pro comparison, frequency-dependent spatial
+    detail, shared peak protection.
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+target: win
+imports:
+- components/stereo_core_pro/component.yaml
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 输入：48 kHz 双声道测试素材
+    params:
+      channels: 2
+      file_path: assets/test_stereo.wav
+    position:
+      x: 80
+      y: 140
+  - id: core
+    component: example.s17.stereo_core_pro
+    label: StereoClarity Pro | 1 Dry 2 Original 3 Pro
+    params: {}
+    position:
+      x: 400
+      y: 140
+  - id: sink
+    component: orpheus.builtin.wav_out
+    label: 离线导出增强立体声
+    params:
+      channels: 2
+      sample_rate: 48000
+      file_path: outputs/stereo_clarity.wav
+    position:
+      x: 790
+      y: 140
+  connections:
+  - from: source:out
+    to: core:in
+  - from: core:out
+    to: sink:in

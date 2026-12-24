@@ -1,0 +1,70 @@
+const { test, expect } = require('./editor-test');
+
+test.use({ viewport: { width: 1280, height: 800 } });
+const name = `e2e_canvas_style_${Date.now()}`;
+test.beforeAll(async ({ request }) => {
+  expect((await request.post('/api/projects', { data: { name } })).ok()).toBeTruthy();
+  expect((await request.put(`/api/projects/${name}`, { data: {
+    version: '0.1.0', metadata: { name }, sample_rate: 48000, block_size: 128,
+    graph: { nodes: [
+      { id: 'source', component: 'orpheus.builtin.signal_gen', label: '测试音源',
+        params: { channels: 2 }, position: { x: 0, y: 0 } },
+      { id: 'gain', component: 'orpheus.builtin.gain', label: '输出音量',
+        params: { channels: 2 }, position: { x: 450, y: 0 } },
+    ], connections: [{ from: 'source:out', to: 'gain:in' }] },
+  } })).ok()).toBeTruthy();
+});
+test.afterAll(async ({ request }) => { await request.delete(`/api/projects/${name}`); });
+
+test('小屏切换只改变画布密度，端口连线对齐，经典风格可恢复且偏好可持久化', async ({ page, request }, testInfo) => {
+  await page.route('**/api/devices', (route) => route.fulfill({ json: { capture: [], playback: [] } }));
+  await page.route('**/api/projects', (route) => route.request().method() === 'GET'
+    ? route.fulfill({ json: [{ name }] }) : route.continue());
+  await page.goto('/');
+  await expect(page.getByText(`已打开工程 ${name}`, { exact: true })).toBeVisible();
+  await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+  const picker = page.getByRole('combobox', { name: '画布图形风格' });
+  const node = page.locator('.react-flow__node[data-id="gain"]');
+  const measure = () => node.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const scale = new DOMMatrixReadOnly(getComputedStyle(element.closest('.react-flow__viewport')).transform).a;
+    return { width: box.width / scale, height: box.height / scale };
+  });
+  await expect(picker).toHaveValue('classic');
+  await expect(node.locator('.ch-badge').first()).toContainText('audio');
+  await node.locator('.node-title').click();
+  const sidebar = page.locator('.selection-context');
+  await expect(sidebar).toBeVisible();
+  const sidebarBefore = await sidebar.boundingBox();
+  const documentBefore = await (await request.get(`/api/projects/${name}`)).json();
+  const classic = await measure();
+  await page.screenshot({ path: testInfo.outputPath('classic-1280.png') });
+  await picker.selectOption('compact');
+  await expect(page.locator('.canvas')).toHaveClass(/canvas-style-compact/);
+  await expect.poll(async () => (await measure()).width).toBeLessThan(classic.width * 0.9);
+  expect((await measure()).height).toBeLessThan(classic.height * 0.8);
+  await expect(node.locator('.node-title')).toHaveText('工程用途输出音量');
+  await expect(node.locator('.node-subtitle')).toContainText('组件名称');
+  await expect(node.locator('.ch-badge').first()).toContainText('2ch');
+  await expect(node.locator('[data-port="in"]')).toHaveAttribute('title', /audio.*128帧/);
+  expect(await sidebar.boundingBox()).toEqual(sidebarBefore);
+  // 通过 SVG 的实际屏幕坐标验证缩小后连线仍连接到端口，而非旧锚点。
+  await expect.poll(() => page.evaluate(() => {
+    const path = document.querySelector('.audio-edge-path .react-flow__edge-path');
+    const target = document.querySelector('[data-id="gain"] [data-port="in"] .react-flow__handle');
+    if (!path || !target) return 999;
+    const point = path.getPointAtLength(path.getTotalLength()).matrixTransform(path.getScreenCTM());
+    const box = target.getBoundingClientRect();
+    // React Flow 的 Left 端口终点位于圆点外缘中点。
+    return Math.hypot(point.x - box.x, point.y - box.y - box.height / 2);
+  })).toBeLessThan(2);
+  await page.screenshot({ path: testInfo.outputPath('compact-1280.png') });
+  expect(await (await request.get(`/api/projects/${name}`)).json()).toEqual(documentBefore);
+  await picker.selectOption('classic');
+  await expect.poll(async () => (await measure()).width).toBeCloseTo(classic.width, 1);
+  expect((await measure()).height).toBeCloseTo(classic.height, 1);
+  await picker.selectOption('compact');
+  await page.reload();
+  await expect(picker).toHaveValue('compact');
+  await expect(node.locator('.node-title')).toContainText('输出音量');
+});

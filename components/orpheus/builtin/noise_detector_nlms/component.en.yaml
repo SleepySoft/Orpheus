@@ -1,0 +1,30 @@
+name: NLMS residual analysis
+category: Measurement & Observation
+description: ref is data-only / in drives NLMS to learn the linear path, passes the measured signal through and reports residual/ERLE; residual includes model mismatch and non-convergence error and is not standard THD+N
+parameters:
+  channels:
+    name: Channels
+  filter_length:
+    name: Filter length
+  step_size:
+    name: Step size
+  leakage:
+    name: Leak factor
+  eps:
+    name: Regularization
+  time_thres:
+    name: Time-domain residual threshold
+  frame_thres_db:
+    name: Call residual budget (dB)
+  residue_db:
+    name: Residual energy (dB)
+  noise_frames:
+    name: Noise calls
+  noise_ratio:
+    name: Noise ratio
+  clicks:
+    name: Spike count
+  residue_pk:
+    name: Residual peak
+  detail:
+    name: Details

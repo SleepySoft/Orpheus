@@ -1,0 +1,8 @@
+name: Trigger divider
+category: Drive & Buffering
+description: Counts each actually received trigger, delivering out synchronously only when the count phase matches. No PCM payload, timeline advance or rendezvous wait; downstream errors do not roll back consumed triggers. factor/phase are reconstruction parameters; reset restarts counting from phase 0.
+parameters:
+  factor:
+    name: Divide ratio
+  phase:
+    name: Delivery phase

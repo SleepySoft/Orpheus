@@ -1,0 +1,17 @@
+name: Serial access bridge (legacy entry)
+category: Platform & Communication
+description: 'Non-audio component: generates OLINK serial access bridge; half-duplex observed by host polling, full-duplex supports active reporting'
+parameters:
+  link_name:
+    name: Symbol prefix
+  baud:
+    name: Baud rate (comment only)
+  duplex:
+    name: Duplex capability
+    options:
+      half: Half-duplex (compatible baseline)
+      full: Full duplex
+  probe_interval_ms:
+    name: Observation period
+  note:
+    name: Notes

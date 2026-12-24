@@ -1,0 +1,13 @@
+name: Left/right balance
+category: Gain & Dynamics
+description: Left/right balance gain ramp (even channels=left, odd=right); balance=-1 full left, +1 full right
+ports:
+  balance_slot:
+    name: Balance slot
+parameters:
+  balance:
+    name: Balance
+  channels:
+    name: Channels
+  ramp_ms:
+    name: Ramp time

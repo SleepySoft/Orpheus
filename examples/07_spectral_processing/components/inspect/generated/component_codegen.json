@@ -1,0 +1,10 @@
+{
+  "configuration_sha256": "7968e6728410c3b68c2343360c3521694d43670931a28c4800a96776c313259b",
+  "files": {
+    "component_api.h": "4d25f65f161938607c7166fb0adc4f1ed937005615a51ec36b3c0a6456f862dd",
+    "component_shell.c": "cc01e0069088f4f0193c5d341a2c740cf31642f57817e06cdeca80358881f9ae",
+    "component_sources.cmake": "396ececfdef8638d495b23e7a4ddd1a2bf6c1bc245fc6e9ddce4dc511e1a6871",
+    "component_state.h": "f81a5b83c7ade304323454d13b13281477a2fc56f102932cd613828c3fdf734a"
+  },
+  "tool": "orpheus.component_codegen.v1"
+}

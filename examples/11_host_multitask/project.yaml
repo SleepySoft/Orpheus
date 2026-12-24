@@ -1,0 +1,62 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 32
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: producer
+    component: orpheus.builtin.task_source
+    label: 生产 Task：1500 Hz
+    params:
+      frequency_hz: 1500
+    position:
+      x: 80
+      y: 120
+  - id: input
+    component: orpheus.builtin.host_audio
+    label: 宿主提交 32 帧后触发
+    params:
+      channels: 2
+      mode: 0
+    position:
+      x: 370
+      y: 120
+  - id: bridge
+    component: orpheus.builtin.async_bridge
+    label: SPSC：容量 128 帧
+    params:
+      channels: 2
+      capacity_frames: 128
+    position:
+      x: 660
+      y: 120
+  - id: consumer
+    component: orpheus.builtin.task_source
+    label: 消费 Task：1500 Hz
+    params:
+      frequency_hz: 1500
+    position:
+      x: 950
+      y: 120
+  - id: output
+    component: orpheus.builtin.host_audio
+    label: 读取一次有效输出
+    params:
+      channels: 2
+      mode: 1
+    position:
+      x: 1240
+      y: 120
+  connections:
+  - from: input:out
+    to: bridge:in
+  - from: bridge:out
+    to: output:in
+drive_connections:
+- from: producer:out
+  to: input:tick
+- from: consumer:out
+  to: bridge:tick
+metadata:
+  name: 11 · 宿主与双任务管线
+  description: 宿主提交、推进生产 Task、推进消费 Task、读取；双 Task 不会自动创建线程。

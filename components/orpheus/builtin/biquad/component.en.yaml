@@ -1,0 +1,25 @@
+name: Second-order filter (Biquad)
+category: Filter & EQ
+description: Single-stage second-order IIR filter with low-pass, high-pass, band-pass, notch, peaking and shelf responses; frequency, Q and gain determine coefficients; optional DF1 or DF2T structure. Biquad means both numerator and denominator are quadratic, not two second-order stages.
+parameters:
+  type:
+    name: Filter type
+    options:
+      lowpass: Low-pass
+      highpass: High-pass
+      bandpass: Band-pass
+      notch: Notch
+      peaking: Peak
+      lowshelf: Low shelf
+      highshelf: High shelf
+  fc:
+    name: Cutoff frequency
+  gain_db:
+    name: Gain
+  channels:
+    name: Channels
+  form:
+    name: Filter structure
+    options:
+      df2t: DF-II transposed (rolling, recommended)
+      df1: DF-I (classic direct form I)

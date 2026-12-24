@@ -1,0 +1,50 @@
+name: RMS automatic gain control
+category: Gain & Dynamics
+description: Generates target dB gain from linear RMS level, including detector smoothing, silence gate, limits and fast-down/slow-up; audio is pass-through only and gain must be applied downstream. Not standard LUFS loudness control.
+ports:
+  level_slot:
+    name: Input linear RMS slot
+  target_db_slot:
+    name: Target RMS level slot
+  min_gain_db_slot:
+    name: Max attenuation slot
+  max_gain_db_slot:
+    name: Max boost slot
+  gate_db_slot:
+    name: Silence gate slot
+  detector_attack_ms_slot:
+    name: Detector attack time slot
+  detector_release_ms_slot:
+    name: Detector release time slot
+  gain_attack_ms_slot:
+    name: Release time slot
+  gain_release_ms_slot:
+    name: Attack release time slot
+parameters:
+  level:
+    name: Input linear RMS
+    description: Driven by probe_rms.rms control link; 0.1 equals -20 dBFS
+  target_db:
+    name: Target RMS level
+  min_gain_db:
+    name: Max attenuation
+  max_gain_db:
+    name: Max boost
+  gate_db:
+    name: Silence gate
+  detector_attack_ms:
+    name: Detector attack time
+  detector_release_ms:
+    name: Detector release time
+  gain_attack_ms:
+    name: Release time (gain decrease)
+  gain_release_ms:
+    name: Attack release time (rise)
+  channels:
+    name: Channels
+  input_db:
+    name: Smooth input level
+  gain_db:
+    name: Current target gain
+  output_db:
+    name: Estimated output level

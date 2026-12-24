@@ -1,0 +1,12 @@
+name: Real FFT
+category: Frequency Domain
+description: Real FFT with explicit fft_size and batches; full in payload drives once; after all results are written delivers out(1) then spectrum(2). spectrum is always unnormalized half-complex data; out selects half-complex / symmetric magnitude / symmetric power by output_mode.
+parameters:
+  channels:
+    name: Channels
+  fft_size:
+    name: FFT size per frame
+  batches:
+    name: Sequential batch count
+  output_mode:
+    name: Output mode

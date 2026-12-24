@@ -1,0 +1,13 @@
+name: Audio placeholder stub
+category: Project & Platform
+description: Runnable audio skeleton stub with no model algorithm. Port signature is declared per instance by the interface JSON parameter (variable signature) and expanded into real ports by the compiler; record source index, next step and acceptance criteria via node TODO.
+parameters:
+  interface:
+    name: Placeholder interface
+  mode:
+    name: Stub behavior
+    options:
+      passthrough: Explicit routing pass-through
+      silence: Zero all outputs
+  routes:
+    name: Output routing (input index per output order, comma separated; -1 zeros)

@@ -1,0 +1,15 @@
+name: Saturation limiter
+category: Gain & Dynamics
+description: Saturation limiter (limit ceiling, soft=0 hard clip / 1 soft saturation curve)
+ports:
+  limit_slot:
+    name: Ceiling slot
+  soft_slot:
+    name: Soft saturation slot
+parameters:
+  limit:
+    name: Ceiling
+  soft:
+    name: Soft saturation
+  channels:
+    name: Channels

@@ -1,0 +1,8 @@
+name: Complex gain and difference split
+category: Frequency Domain
+description: 'Each complex point first multiplies Re/Im separately by real gain to get reverb, then subtracts the rounded product from original Re/Im to get impulse. Preserves two float32 operations, not rewritten as (1-gain)*x or fused multiply-subtract; no gain clipping, smoothing or history. Complex layout index=(point*2+real/imag component)*channels+channel, gain index=point*channels+channel. elements covers all batches delivered this call, not time quantum; in drives, gain is latest side input. Delivers impulse #1 then reverb #2; failure stops later outputs immediately. IEEE special values propagate through native multiply/subtract. Both outputs may float independently; validate all outputs before writing; overlap with either input or the other output forbidden. No persistent algorithm state or runtime allocation.'
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Complex points per channel

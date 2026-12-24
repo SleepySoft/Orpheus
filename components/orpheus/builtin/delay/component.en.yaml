@@ -1,0 +1,13 @@
+name: Audio delay and dry/wet mix
+category: Delay & Resampling
+description: Sets audio delay in milliseconds with the same delay for all channels; mix controls dry/wet blend. Storage model differs from per-channel independent delay and shared-pool delay.
+ports:
+  mix_slot:
+    name: Mix ratio slot
+parameters:
+  delay_ms:
+    name: Delay time
+  mix:
+    name: Mix ratio
+  channels:
+    name: Channels

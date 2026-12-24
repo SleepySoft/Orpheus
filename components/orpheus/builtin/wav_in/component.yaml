@@ -1,0 +1,49 @@
+id: orpheus.builtin.wav_in
+name: WAV 文件输入
+category: 输入与输出
+order: 10
+palette_level: common
+description: "离线WAV文件音频源，准备阶段读入文件后逐块输出；配置文件路径和通道数。组件自身不执行采样率转换，文件采样率须与图的输入时间线匹配。"
+version: 1.1.0
+abi_version: 7
+package_type: source
+clock_source: true
+clock_domain: file
+algorithm:
+  lifecycle: [prepare, reset, destroy]
+interfaces:
+  out:
+    direction: output
+    type: audio
+    sample_format: f32
+    channels: param:channels
+    drive_port_no: 1
+  tick:
+    name: 音频交付后触发
+    direction: output
+    type: trigger
+    drive_port_no: 2
+  file_path:
+    name: 文件路径
+    type: string
+    capacity: 512
+    default: ""
+    widget: file
+    update_policy: restart_required
+  channels:
+    name: 通道数
+    type: int
+    default: 2
+    range: [1, 64]
+    update_policy: restart_required
+    affects_signature: true
+memory:
+  state_size: 0
+  scratch_size: 0
+  alignment: 8
+execution:
+  emission_order: {ports: [out, tick], may_skip: true}
+  sample_rate_independent: false
+  latency_samples: 0
+  supports_inplace: false
+  realtime_safe: false

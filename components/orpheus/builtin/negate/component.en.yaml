@@ -1,0 +1,6 @@
+name: Audio invert
+category: Math & Arrays
+description: 'Invert: out = -in. Useful for active noise cancellation and other sign-inverting cases.'
+parameters:
+  channels:
+    name: Channels

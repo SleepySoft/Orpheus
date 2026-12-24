@@ -1,0 +1,19 @@
+name: Multi-channel same-tick audio switcher
+category: Routing & Mixing
+description: Candidate audio is stored per block; commit trigger selects a channel by same epoch and frame position and delivers once. Keeps current channel until new selection is ready; error if a channel already participating in output lacks a block.
+ports:
+  select_slot:
+    name: Request channel (1-based) slot
+parameters:
+  inputs:
+    name: Candidate count
+  channels:
+    name: Channels per path
+  frames:
+    name: Frames per tick
+  base:
+    name: Start reference channel (1-based)
+  select:
+    name: Request channel (1-based)
+  ramp_ms:
+    name: Crossfade duration (0 = hard switch)

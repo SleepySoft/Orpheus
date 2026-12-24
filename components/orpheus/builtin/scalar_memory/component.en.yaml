@@ -1,0 +1,11 @@
+name: Scalar sample and hold
+category: Control & Smoothing
+description: tick explicitly triggers an f32 storage cell; in/update/initial are all latest side inputs. By default updates in from update before delivery; with write_after_call, delivers the old value first (initial port or initial_value on first call) and commits in only after downstream returns successfully, allowing explicitly ordered same-call feedback without cross-Task sync. ready emits a pure trigger after out delivery, able to drive the next history read without carrying a scalar. In delayed mode downstream failure does not commit; default mode committed before delivery. Updates when update is unconnected or non-zero, otherwise holds. enabled only passes through this call's i32 gate and drives no other node; NULL outputs still deliver and update; zero quantum does not deliver.
+ports:
+  initial_value_slot:
+    name: First feedback read value slot
+parameters:
+  initial_value:
+    name: First feedback read value
+  write_after_call:
+    name: Commit feedback after delivery returns

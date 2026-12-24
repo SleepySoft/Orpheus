@@ -1,0 +1,28 @@
+name: Dual-end noise and distortion estimation
+category: Measurement & Observation
+description: ref is data-only, in drives explicit FFT batches of cross-power spectrum and coherence estimation; per-window noise ratio, pass-through with delivery, JSON generated only in non-realtime getter
+parameters:
+  channels:
+    name: Channels
+  fft_size:
+    name: FFT window size
+  batches:
+    name: Sequential window count
+  smoothing:
+    name: Smoothing windows
+  threshold_db:
+    name: Distortion/noise threshold
+  time_thres:
+    name: Time-domain residual threshold
+  thd_n_db:
+    name: Distortion + noise
+  noise_frames:
+    name: Noise windows
+  noise_ratio:
+    name: Noise ratio
+  clicks:
+    name: Spike count
+  residue_pk:
+    name: Residual peak
+  detail:
+    name: Band details

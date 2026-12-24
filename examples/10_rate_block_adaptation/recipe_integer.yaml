@@ -1,0 +1,47 @@
+version: 0.1.0
+sample_rate: 48000
+block_size: 384
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 演示素材
+    params:
+      channels: 2
+      file_path: assets/wideband.wav
+    position:
+      x: 80
+      y: 120
+  - id: convert
+    component: orpheus.builtin.resample
+    label: 三点平均与选点对照
+    params:
+      channels: 2
+      factor: 3
+      input_frames: 384
+      output_frames: 128
+      mode: 0
+    position:
+      x: 370
+      y: 120
+  - id: output
+    component: orpheus.builtin.wav_out
+    label: 导出处理结果
+    params:
+      channels: 2
+      file_path: outputs/integer.wav
+      sample_rate: 16000
+    position:
+      x: 660
+      y: 120
+  connections:
+  - from: source:out
+    to: convert:in
+  - from: source:tick
+    to: convert:tick
+  - from: convert:out
+    to: output:in
+metadata:
+  name: 整数平均与独立读取
+  description: 每块先写 384 帧，再读 128 帧；mode=0 平均、1 选点。三点平均只提供有限抗混叠，不能替代多相 FIR。

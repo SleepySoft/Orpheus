@@ -1,0 +1,28 @@
+name: Access bridge
+category: Project & Platform
+description: External access-bridge configuration entry with no audio ports; saved as top-level bridges and not part of audio execution
+parameters:
+  transport:
+    name: Transport type
+    options:
+      uart: UART / serial
+  codec:
+    name: Framing protocol
+  duplex:
+    name: Duplex capability
+    description: Half-duplex uses single request and host polling; full-duplex allows active observation and request pipelining
+    options:
+      half: Half-duplex (compatible baseline)
+      full: Full duplex
+  enabled:
+    name: Enable
+  resource:
+    name: Platform resource
+    description: Logical resource name, e.g. uart2; actual driver bound by target-platform Adapter
+  baud:
+    name: Baud rate
+  probe_interval_ms:
+    name: Observation period
+    description: Half-duplex is host polling period, full-duplex is device report period; 0 disables periodic observation
+  note:
+    name: Notes

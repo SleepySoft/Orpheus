@@ -1,0 +1,6 @@
+name: RMS level meter
+category: Measurement & Observation
+description: Computes one linear RMS across all channels/samples of the audio block, read back via rms; not a per-channel meter. Audio is pass-through; no dB conversion, LUFS measurement or automatic leveling.
+parameters:
+  channels:
+    name: Channels

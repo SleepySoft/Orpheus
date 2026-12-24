@@ -1,0 +1,12 @@
+name: Fixed-index channel selection
+category: Routing & Mixing
+description: 1-based channel mapping; non-positive or out-of-range values are muted. Empty or short base mapping keeps the remaining sequential channels; a 0 override keeps the base value. Validated on each actual delivery; invalid CSV is rejected explicitly.
+parameters:
+  channels_in:
+    name: Input channels
+  channels_out:
+    name: Output channels
+  select:
+    name: Selection map
+  override_select:
+    name: Runtime override map (0=keep base map)

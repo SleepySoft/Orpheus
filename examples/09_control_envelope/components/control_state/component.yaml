@@ -1,0 +1,122 @@
+id: example.s09.control_state
+name: 目标、冻结与跨块状态
+category: 示例模块
+version: 1.0.0
+abi_version: 7
+package_type: composite
+interfaces:
+  target_values:
+    name: 目标线性增益
+    type: string
+    default: '0.25'
+    update_policy: restart_required
+    maps_to: target:values
+  alpha_values:
+    name: 每样本历史系数
+    type: string
+    default: '0.99895887568'
+    update_policy: restart_required
+    maps_to: alpha:values
+  freeze_values:
+    name: 冻结：0 跟随 / 1 保持
+    type: string
+    default: '0'
+    update_policy: restart_required
+    maps_to: gate:values
+  tick:
+    direction: input
+    type: trigger
+    maps_to: sequence:in
+    process: true
+  target:
+    direction: output
+    type: bulk
+    maps_to: target:out
+  alpha:
+    direction: output
+    type: bulk
+    maps_to: alpha:out
+  freeze:
+    direction: output
+    type: bulk
+    maps_to: freeze:out
+    sample_format: i32
+  start:
+    direction: output
+    type: bulk
+    maps_to: state:out
+  next:
+    direction: input
+    type: bulk
+    maps_to: state:in
+    process: false
+    timing: latest
+graph:
+  nodes:
+  - id: sequence
+    component: orpheus.builtin.trigger_divider
+    label: 按声明顺序准备侧输入再调用状态
+    params:
+      factor: 1
+      phase: 0
+    position:
+      x: 80
+      y: 120
+  - id: target
+    component: orpheus.builtin.bulk_constant
+    label: 目标线性增益 0.25
+    params:
+      elements: 1
+      values: '0.25'
+    position:
+      x: 660
+      y: 120
+  - id: alpha
+    component: orpheus.builtin.bulk_constant
+    label: 约 20 ms 时间常数
+    params:
+      elements: 1
+      values: '0.99895887568'
+    position:
+      x: 950
+      y: 120
+  - id: gate
+    component: orpheus.builtin.bulk_constant
+    label: 冻结请求 0 或 1
+    params:
+      elements: 1
+      values: '0'
+    position:
+      x: 1240
+      y: 120
+  - id: freeze
+    component: orpheus.builtin.scalar_to_i32
+    label: 显式冻结门（0）
+    params: {}
+    position:
+      x: 1530
+      y: 120
+  - id: state
+    component: orpheus.builtin.scalar_memory
+    label: 先读前值、下游完成后保存末值
+    params:
+      initial_value: 0.0
+      write_after_call: true
+    position:
+      x: 80
+      y: 360
+  connections:
+  - from: gate:out
+    to: freeze:in
+    propagate_drive: false
+  drive_connections:
+  - from: sequence:out
+    to: target:tick
+  - from: sequence:out
+    to: alpha:tick
+  - from: sequence:out
+    to: gate:tick
+  - from: sequence:out
+    to: freeze:in
+  - from: sequence:out
+    to: state:tick

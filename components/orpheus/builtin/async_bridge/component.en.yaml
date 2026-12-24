@@ -1,0 +1,14 @@
+name: Async task bridge
+category: Drive & Buffering
+description: Fixed-capacity SPSC buffer boundary across Tasks; producer Task writes, consumer Task reads at its own block size
+parameters:
+  channels:
+    name: Channels
+  capacity_frames:
+    name: Buffer capacity (frames)
+  level_frames:
+    name: Current level (frames)
+  underruns:
+    name: Underrun count
+  overruns:
+    name: Overflow count

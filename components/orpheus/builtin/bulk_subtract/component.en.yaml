@@ -1,0 +1,8 @@
+name: Array element-wise subtract
+category: Math & Arrays
+description: Point-wise a-b on two same-shape f32 BULK inputs, rounded to f32, no clipping or fusion into downstream arithmetic. elements is data rows per channel, not host time quantum; no persistent history or process allocation. Both inputs required; they may share storage; output may be floating, but overlap with either input is forbidden.
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel

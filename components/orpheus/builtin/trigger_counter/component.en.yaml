@@ -1,0 +1,8 @@
+name: Trigger counter
+category: Control
+description: Each tick increments count by one; when reaching target, fires one trigger on out. With wrap=true, clears and restarts (periodic every target ticks); otherwise stops at target without firing until reset. count outputs current count for UI/downstream observation. Pure trigger output with no payload and no timeline advance.
+parameters:
+  target:
+    name: Count target
+  wrap:
+    name: Loop after reaching target

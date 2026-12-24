@@ -1,0 +1,17 @@
+name: Sine signal source
+category: Input & Output
+description: Generates multichannel sine audio from frequency, amplitude, sample rate and duration; not an arbitrary waveform generator; use sweep_gen for sweeps.
+ports:
+  amplitude_slot:
+    name: Magnitude slot
+parameters:
+  sample_rate:
+    name: Sample rate
+  frequency:
+    name: Frequency
+  amplitude:
+    name: Magnitude
+  duration_s:
+    name: Run duration
+  channels:
+    name: Channels

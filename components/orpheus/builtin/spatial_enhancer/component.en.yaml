@@ -1,0 +1,21 @@
+name: M/S stereo width adjustment
+category: Routing & Mixing
+description: 'Same-frame M/S spatial enhancement: side width, high-pass clarity and mono blend; three knobs smoothed per sample, preserving original high-pass recursion and float32 operation order. Each in arrival computes then explicitly delivers out #1 with no time-domain latency; no in-place or partial overlap; out-of-range parameters are explicitly rejected.'
+ports:
+  width_slot:
+    name: Width slot
+  air_slot:
+    name: Clarity slot
+  mono_mix_slot:
+    name: Mono compatible slot
+parameters:
+  width:
+    name: Width
+  air:
+    name: Clarity
+  mono_mix:
+    name: Mono compatible
+  air_fc:
+    name: Clarity cutoff frequency
+  channels:
+    name: Channels

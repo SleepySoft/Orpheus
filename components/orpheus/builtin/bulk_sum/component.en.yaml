@@ -1,0 +1,8 @@
+name: Array ordered sum
+category: Math & Arrays
+description: Each channel sums independently in element order, initialized from the first item, rounding each addition to f32 without reordering or adding initial zero. Outputs one item per channel; no broadcast, no FFT or cross-call accumulation; element count is independent of the call quantum. Input required; NULL output still validates input; input/output overlap forbidden. Single-item sum preserves original bit pattern.
+parameters:
+  channels:
+    name: Channels
+  elements:
+    name: Elements per channel
