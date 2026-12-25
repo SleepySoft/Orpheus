@@ -10,6 +10,10 @@ from test_interface_delivery import ROOT, audio, compile_delivery_backends, crea
 
 
 HARNESS = r'''
+/* Assertions perform setup as well as validation. Keep them active in Release. */
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>

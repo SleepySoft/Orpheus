@@ -35,6 +35,22 @@ def wire(source, target):
     return Connection(PortRef(source, "out"), PortRef(target, "in"))
 
 
+def call(node, output_port=1, input_port=0, source_interface="out", target_interface="in"):
+    return {"node": node, "every": 1, "phase": 0,
+            "output_port": output_port, "input_port": input_port,
+            "source_interface": source_interface, "target_interface": target_interface}
+
+
+def without_gain_delivery(registry):
+    local = registry.fork()
+    info = copy.deepcopy(local.get("orpheus.builtin.gain"))
+    # Interface-driven components use drive_port_no, not legacy propagate_drive.
+    next(port for port in info.manifest["ports"] if port["id"] == "out").pop("drive_port_no")
+    info.manifest["interfaces"]["out"].pop("drive_port_no")
+    local._components[info.id] = info
+    return local
+
+
 def audio_chain():
     return Project(flow_mode="task_sequence", block_size=32, graph=Graph(
         nodes={
@@ -50,8 +66,8 @@ def test_audio_chain_inherits_drive_without_manual_call_edges(registry):
     source = audio_chain()
     plan = GraphCompiler(registry).compile(source)
     assert plan.call_graph == {
-        "source": [{"node": "gain", "every": 1, "phase": 0}],
-        "gain": [{"node": "sink", "every": 1, "phase": 0}],
+        "source": [call("gain")],
+        "gain": [call("sink")],
         "sink": [],
     }
     assert source.drive_connections == []
@@ -60,23 +76,21 @@ def test_audio_chain_inherits_drive_without_manual_call_edges(registry):
 
 def test_explicit_entry_wins_without_duplicate_inherited_calls(registry):
     source = audio_chain()
-    source.drive_connections = [
-        DriveConnection(PortRef("source", "out"), PortRef("sink", "in"), 2, 1),
-    ]
+    source.drive_connections = [DriveConnection(PortRef("source", "out"), PortRef("sink", "in"), 2, 1)]
+    # The interface owns delivery frequency; re-dividing a connection is invalid.
+    with pytest.raises(CompileError, match=".*/?\u5206\u9891"):
+        GraphCompiler(registry).compile(source)
+    source.graph.drive_barriers.add(("gain:out", "sink:in"))
+    source.drive_connections = [DriveConnection(PortRef("source", "out"), PortRef("gain", "in")),
+                                DriveConnection(PortRef("source", "out"), PortRef("sink", "in"))]
     plan = GraphCompiler(registry).compile(source)
     assert plan.call_graph["gain"] == []
-    assert plan.call_graph["source"] == [
-        {"node": "gain", "every": 1, "phase": 0},
-        {"node": "sink", "every": 2, "phase": 1},
-    ]
-    assert (plan.node_configs["sink"]["period"], plan.node_configs["sink"]["phase"]) == (2, 1)
+    assert plan.call_graph["source"] == [call("gain"), call("sink")]
+    assert (plan.node_configs["sink"]["period"], plan.node_configs["sink"]["phase"]) == (1, 0)
 
 
 def test_declared_output_boundary_requires_an_independent_entry(registry):
-    local = registry.fork()
-    info = copy.deepcopy(local.get("orpheus.builtin.gain"))
-    info.manifest["ports"][1]["propagate_drive"] = False
-    local._components[info.id] = info
+    local = without_gain_delivery(registry)
     with pytest.raises(CompileError, match="没有驱动来源"):
         GraphCompiler(local).compile(audio_chain())
     source = audio_chain()
@@ -123,7 +137,7 @@ def test_composite_entry_and_boundary_survive_flattening(registry):
     flat = flatten_project(source, registry)
     assert ("gain__b:out", "sink:in") in flat.graph.drive_barriers
     plan = GraphCompiler(registry).compile(flat)
-    assert plan.call_graph["gain__a"] == [{"node": "gain__b", "every": 1, "phase": 0}]
+    assert plan.call_graph["gain__a"] == [call("gain__b")]
     assert plan.call_graph["gain__b"] == []
     document = project_to_dict(source)
     assert document["subcomponents"][0]["ports"][1]["propagate_drive"] is False
@@ -134,8 +148,8 @@ def test_async_buffer_domains_are_separate_and_read_chain_propagates(registry):
     source = ProjectLoader(registry).load(ROOT / "examples/test_fixtures/trigger_async_buffer_demo.yaml")
     plan = GraphCompiler(registry).compile(flatten_project(source))
     assert plan.call_graph["writer"] == []
-    assert plan.call_graph["consumer"] == [{"node": "buffer", "every": 1, "phase": 0}]
-    assert plan.call_graph["buffer"] == [{"node": "reader", "every": 1, "phase": 0}]
+    assert plan.call_graph["consumer"] == [call("buffer", input_port=1, target_interface="tick")]
+    assert plan.call_graph["buffer"] == [call("reader")]
     assert plan.node_configs["writer"]["task"] == "task_producer"
     assert plan.node_configs["buffer"]["task"] == "task_consumer"
     edge = next(buffer for buffer in plan.buffers.values() if buffer.get("task_bridge"))
@@ -145,10 +159,7 @@ def test_async_buffer_domains_are_separate_and_read_chain_propagates(registry):
         GraphCompiler(registry).compile(source)
 
 def test_composite_entry_does_not_reseed_nodes_after_an_internal_boundary(registry):
-    local = registry.fork()
-    info = copy.deepcopy(local.get("orpheus.builtin.gain"))
-    info.manifest["ports"][1]["propagate_drive"] = False
-    local._components[info.id] = info
+    local = without_gain_delivery(registry)
     source = audio_chain()
     source.graph.nodes.pop("sink")
     source.graph.connections = [wire("source", "gain")]
@@ -170,10 +181,8 @@ def test_composite_entry_does_not_reseed_nodes_after_an_internal_boundary(regist
 
 def test_debug_prunes_undriven_nodes_beyond_declared_boundary(registry):
     source = audio_chain()
-    source.graph.nodes["gain"].component = "orpheus.builtin.downrate"
-    source.graph.nodes["gain"].params = {"channels": 1, "factor": 2}
     source.debug_mode = True
-    plan = GraphCompiler(registry).compile(source)
+    plan = GraphCompiler(without_gain_delivery(registry)).compile(source)
     assert plan.ignored_nodes == ["sink"]
     assert plan.call_graph["gain"] == []
 

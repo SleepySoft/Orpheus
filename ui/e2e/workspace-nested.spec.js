@@ -1,6 +1,7 @@
 const { test, expect } = require('./editor-test');
 const fs = require('fs');
 const path = require('path');
+const { execFileSync } = require('child_process');
 
 const group = `e2e_workspace_${Date.now()}`;
 const source = `${group}_source`;
@@ -14,9 +15,19 @@ test.beforeAll(async ({ request }) => {
     data: { name: source, from_example: 'test_fixtures/placeholder_demo' },
   });
   expect(response.ok()).toBeTruthy();
-  fs.cpSync(path.join(workspace, source), path.join(workspace, ...name.split('/')), { recursive: true });
-  fs.mkdirSync(path.join(workspace, group, '克隆 repo', '.git'), { recursive: true });
+  const original = path.join(workspace, source);
+  const target = path.join(workspace, ...name.split('/'));
+  expect(fs.existsSync(path.join(original, 'project.yaml')), `source ${original}`).toBeTruthy();
+  // Use Python's filesystem APIs to simulate an externally cloned repository;
+  // Windows Node cpSync may return without a usable Unicode destination.
+  execFileSync(process.env.ORPHEUS_PYTHON || 'python', ['-c',
+    'import pathlib,shutil,sys; src,dst=map(pathlib.Path,sys.argv[1:]); shutil.copytree(src,dst); (dst.parent.parent/".git").mkdir(); assert (dst/"project.yaml").is_file()',
+    original, target], { encoding: 'utf8', windowsHide: true });
   expect((await request.post('/api/projects', { data: { name: other } })).ok()).toBeTruthy();
+  const projects = await (await request.get('/api/projects')).json();
+  expect(projects.map(project => project.name)).toContain(name);
+  const cloned = await request.get(url(name));
+  expect(cloned.ok(), await cloned.text()).toBeTruthy();
 });
 
 test.afterAll(async ({ request }) => {
@@ -36,6 +47,7 @@ test('递归发现复制到 workspace 的工程，按完整路径打开、保存
   await expect(page.locator('.react-flow__node[data-id="pending"]')).toBeVisible();
   await page.getByRole('button', { name: 'TODO', exact: true }).click();
   await page.getByRole('button', { name: 'main/pending#implement', exact: true }).click();
+  await page.locator('.rightbar details.node-notes-section > summary').filter({ hasText: /^TODO/ }).click();
   await page.locator('.rightbar').getByLabel('下一步（从哪里继续、做什么）').fill('从克隆工程继续实现');
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByText(`已保存 ${name} ·`)).toBeVisible();

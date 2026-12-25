@@ -159,143 +159,115 @@ def test_clock_free_graph_runs_on_implicit_clock(compiler):
 # ------------------------------------------------------------------ rate scheduling
 
 
+def buffered_chain(stages, *, output_component="orpheus.builtin.null_sink", output_params=None):
+    """Real buffered interfaces: write audio, then release reads on source ticks.
+
+    The divider is a component; its runtime release cadence is not the static
+    plan's legacy divisor field. Order source.tick branches by data dependency.
+    """
+    nodes = {"sig": Node("sig", "orpheus.builtin.wav_in", params={"channels": 1, "file_path": "unused.wav"})}
+    connections = []
+    previous, frames, period = "sig", 128, 1
+    for name, kind, factor in stages:
+        period *= factor
+        params = {"channels": 1, "factor": factor, "input_frames": frames}
+        if kind == "resample":
+            params["output_frames"] = frames
+        else:
+            assert kind == "downrate"
+            frames *= factor
+        nodes[name] = Node(name, "orpheus.builtin." + kind, params=params)
+        divider = name + "_release"
+        nodes[divider] = Node(divider, "orpheus.builtin.trigger_divider", params={"factor": period, "phase": period - 1})
+        connections += [conn(previous + ":out", name + ":in"),
+                        conn("sig:tick", divider + ":in"), conn(divider + ":out", name + ":tick")]
+        previous = name
+    nodes["out"] = Node("out", output_component, params={"channels": 1, **(output_params or {})})
+    connections.append(conn(previous + ":out", "out:in"))
+    return Project(flow_mode="task_sequence", block_size=128, graph=Graph(nodes=nodes, connections=connections))
+
+
+def assert_release(plan, stage, factor):
+    release = stage + "_release"
+    cfg = plan.node_configs[release]
+    assert int(cfg["params"]["factor"]) == factor
+    assert int(cfg["params"]["phase"]) == factor - 1
+    assert any(call["node"] == release and call["source_interface"] == "tick" for call in plan.call_graph["sig"])
+    assert [(call["node"], call["target_interface"]) for call in plan.call_graph[release]] == [(stage, "tick")]
+
+
 def test_resample_divisor_propagation(compiler):
-    project = make_project(
-        [
-            sig("sig"),
-            Node(id="rs", component="orpheus.builtin.resample",
-                 params={"factor": 2, "channels": 1}),
-            Node(id="out", component="orpheus.builtin.wav_out",
-                 params={"file_path": "o.wav", "channels": 1, "sample_rate": 24000}),
-        ],
-        [conn("sig:out", "rs:in"), conn("rs:out", "out:in")],
-    )
-    plan = compiler.compile(project)
-    assert plan.node_configs["sig"]["divisor"] == 1
-    assert plan.node_configs["rs"]["divisor"] == 1  # runs every block at input rate
-    assert plan.node_configs["out"]["divisor"] == 2  # downstream fires every 2 blocks
+    plan = compiler.compile(buffered_chain([("rs", "resample", 2)], output_component="orpheus.builtin.wav_out",
+                                          output_params={"file_path": "o.wav", "sample_rate": 24000}))
+    assert_release(plan, "rs", 2)
+    assert next(buf["frame_count"] for buf in plan.buffers.values() if buf["to"] == "rs:in") == 128
+    assert plan.node_configs["out"]["frames"] == 128
     assert plan.node_configs["out"]["sample_rate"] == 24000
 
 
 def test_resample_then_superblock_inherits_local_rate(compiler):
-    project = make_project(
-        [
-            Node(id="out", component="orpheus.builtin.wav_out",
-                 params={"file_path": "o.wav", "channels": 1}),
-            Node(id="gain", component="orpheus.builtin.gain", params={"channels": 1}),
-            Node(id="batch", component="orpheus.builtin.downrate",
-                 params={"channels": 1, "factor": 4}),
-            Node(id="rs", component="orpheus.builtin.resample",
-                 params={"channels": 1, "factor": 16}),
-            sig("sig"),
-        ],
-        [conn("sig:out", "rs:in"), conn("rs:out", "batch:in"),
-         conn("batch:out", "gain:in"), conn("gain:out", "out:in")],
-    )
-    plan = compiler.compile(project)
-    for key in ("batch", "gain", "out"):
-        assert plan.node_configs[key]["sample_rate"] == 3000
-    assert plan.node_configs["gain"]["frames"] == plan.block_size * 4
-    assert plan.node_configs["out"]["params"]["sample_rate"] == "3000"
-    assert plan.schedule["periods"]["gain"] == 64
+    plan = compiler.compile(buffered_chain([("rs", "resample", 16), ("batch", "downrate", 4)],
+                                          output_component="orpheus.builtin.wav_out", output_params={"file_path": "o.wav"}))
+    assert_release(plan, "rs", 16)
+    assert_release(plan, "batch", 64)
+    for name in ("batch", "out"):
+        assert plan.node_configs[name]["sample_rate"] == 3000
+    assert plan.node_configs["out"]["frames"] == 128 * 4
+    assert int(plan.node_configs["out"]["params"]["sample_rate"]) == 3000
 
 
 def test_cascaded_resample_uses_input_rate_not_task_rate(compiler):
-    project = make_project(
-        [
-            sig("sig"),
-            Node(id="a", component="orpheus.builtin.resample",
-                 params={"channels": 1, "factor": 2}),
-            Node(id="b", component="orpheus.builtin.resample",
-                 params={"channels": 1, "factor": 3}),
-            Node(id="out", component="orpheus.builtin.null_sink", params={"channels": 1}),
-        ],
-        [conn("sig:out", "a:in"), conn("a:out", "b:in"), conn("b:out", "out:in")],
-    )
-    plan = compiler.compile(project)
+    plan = compiler.compile(buffered_chain([("a", "resample", 2), ("b", "resample", 3)]))
+    assert_release(plan, "a", 2)
+    assert_release(plan, "b", 6)
     assert plan.node_configs["b"]["sample_rate"] == 24000
     assert plan.node_configs["out"]["sample_rate"] == 8000
-    assert plan.schedule["periods"]["out"] == 6
+    assert plan.node_configs["out"]["frames"] == 128
 
 
 def test_explicit_audio_rate_is_not_overridden_by_upstream(compiler):
     manifest = compiler.registry.get("orpheus.builtin.gain").manifest
     manifest["ports"][0]["sample_rate"] = "task:sample_rate"
-    project = make_project(
-        [
-            sig("sig"),
-            Node(id="rs", component="orpheus.builtin.resample",
-                 params={"channels": 1, "factor": 2}),
-            Node(id="out", component="orpheus.builtin.gain", params={"channels": 1}),
-        ],
-        [conn("sig:out", "rs:in"), conn("rs:out", "out:in")],
-    )
-    with pytest.raises(CompileError, match="sample rate mismatch"):
-        compiler.compile(project)
+    try:
+        project = buffered_chain([("rs", "resample", 2)], output_component="orpheus.builtin.gain")
+        with pytest.raises(CompileError, match="sample rate mismatch"):
+            compiler.compile(project)
+    finally:
+        manifest["ports"][0].pop("sample_rate", None)
 
 
 def test_downrate_superblock(compiler):
-    project = make_project(
-        [
-            sig("sig"),
-            Node(id="dr", component="orpheus.builtin.downrate",
-                 params={"factor": 4, "channels": 1}),
-            Node(id="m", component="orpheus.builtin.probe_rms", params={"channels": 1}),
-        ],
-        [conn("sig:out", "dr:in"), conn("dr:out", "m:in")],
-    )
-    plan = compiler.compile(project)
-    assert plan.node_configs["m"]["divisor"] == 4
-    assert plan.node_configs["m"]["frames"] == 128 * 4  # superblock quantum
-    assert plan.node_configs["m"]["sample_rate"] == 48000  # rate unchanged
+    plan = compiler.compile(buffered_chain([("dr", "downrate", 4)]))
+    assert_release(plan, "dr", 4)
+    assert plan.node_configs["out"]["frames"] == 128 * 4
+    assert plan.node_configs["out"]["sample_rate"] == 48000
 
 
-
-def test_downrate_block_size_auto_aligned(compiler):
-    """downrate output block = input block x factor (auto-discovered via in:block_size).
-
-    Cascaded downrates enlarge the super-block step by step from the actual
-    input, never from the global task block_size; a passthrough (gain) after a
-    rate change inherits the super-block automatically.
-    """
-    project = make_project(
-        [
-            sig("sig"),
-            Node(id="d1", component="orpheus.builtin.downrate",
-                 params={"factor": 2, "channels": 1}),
-            Node(id="d2", component="orpheus.builtin.downrate",
-                 params={"factor": 3, "channels": 1}),
-            Node(id="g", component="orpheus.builtin.gain",
-                 params={"gain_db": 0.0, "channels": 1}),
-        ],
-        [conn("sig:out", "d1:in"), conn("d1:out", "d2:in"), conn("d2:out", "g:in")],
-    )
-    plan = compiler.compile(project)
-    base = plan.block_size
-    # d1: output = input(base) x 2, derived from the input port, not task*factor
-    assert plan.node_configs["d1"]["output_port_block_sizes"]["out"] == base * 2
-    # d2: output = input(256) x 3 = 768, cascaded from d1, NOT task*3 (384)
-    assert plan.node_configs["d2"]["output_port_block_sizes"]["out"] == base * 2 * 3
-    # passthrough gain inherits the super-block; fires every 6 blocks (2 x 3)
-    assert plan.node_configs["g"]["frames"] == base * 2 * 3
-    assert plan.node_configs["g"]["output_port_block_sizes"]["out"] == base * 2 * 3
-    assert plan.node_configs["g"]["divisor"] == 6
-
+def test_downrate_explicit_cascaded_block_sizes(compiler):
+    plan = compiler.compile(buffered_chain([("d1", "downrate", 2), ("d2", "downrate", 3)]))
+    assert_release(plan, "d1", 2)
+    assert_release(plan, "d2", 6)
+    assert plan.node_configs["d1"]["output_port_block_sizes"]["out"] == 128 * 2
+    assert next(buf["frame_count"] for buf in plan.buffers.values() if buf["to"] == "d2:in") == 128 * 2
+    assert plan.node_configs["d2"]["output_port_block_sizes"]["out"] == 128 * 2 * 3
+    assert plan.node_configs["out"]["frames"] == 128 * 2 * 3
 
 
 def test_divisor_merge_mismatch_rejected(compiler):
     project = make_project(
-        [
-            sig("s0"),
-            sig("s1"),
-            Node(id="dr", component="orpheus.builtin.downrate",
-                 params={"factor": 4, "channels": 1}),
-            Node(id="mix", component="orpheus.builtin.mixer",
-                 params={"gain0": 1.0, "gain1": 1.0, "channels": 1}),
-        ],
+        [sig("s0"), sig("s1"), Node(id="dr", component="orpheus.builtin.downrate",
+            params={"factor": 4, "channels": 1, "input_frames": 128}),
+         Node(id="mix", component="orpheus.builtin.mixer", params={"gain0": 1.0, "gain1": 1.0, "channels": 1})],
         [conn("s0:out", "dr:in"), conn("dr:out", "mix:in0"), conn("s1:out", "mix:in1")],
     )
-    with pytest.raises(CompileError, match="rate mismatch"):
+    with pytest.raises(CompileError, match=r"block size mismatch: dr:out \(512\) -> mix:in0 \(128\)"):
+        compiler.compile(project)
+
+
+def test_explicit_mismatched_buffer_write_size_is_rejected(compiler):
+    project = buffered_chain([("dr", "downrate", 2)])
+    project.graph.nodes["dr"].params["input_frames"] = 32
+    with pytest.raises(CompileError, match=r"block size mismatch: sig:out \(128\) -> dr:in \(32\)"):
         compiler.compile(project)
 
 

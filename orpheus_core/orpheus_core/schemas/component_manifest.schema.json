@@ -108,6 +108,7 @@
           "description": { "type": "string", "description": "数据含义、布局、单位及与参数共存时的优先级/未连接行为" },
           "direction": { "type": "string", "enum": ["input", "output"] },
           "type": { "type": "string", "enum": ["audio", "control", "bulk", "debug", "trigger"] },
+          "ui_role": { "enum": ["primary", "auxiliary"], "description": "Editor presentation only; defaults to primary" },
           "process": { "type": "boolean" },
           "drive_port_no": { "type": "integer", "minimum": 1, "maximum": 4294967294 },
           "propagate_drive": {

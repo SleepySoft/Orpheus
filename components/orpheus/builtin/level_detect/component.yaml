@@ -36,7 +36,7 @@ interfaces:
     default: 0
     range: [0, 1]
     update_policy: restart_required
-  attack_ms_slot: {name: 启动时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  attack_ms_slot: {name: 启动时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   attack_ms:
     name: 启动时间
     type: float
@@ -44,7 +44,7 @@ interfaces:
     range: [0.1, 1000.0]
     unit: ms
     update_policy: smoothed
-  release_ms_slot: {name: 释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  release_ms_slot: {name: 释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   release_ms:
     name: 释放时间
     type: float

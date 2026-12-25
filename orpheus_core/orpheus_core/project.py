@@ -117,6 +117,7 @@ class SubPort:
     maps_to: str    # "inner_node:inner_port", must reference an atomic internal node
     propagate_drive: bool | None = None
     signature: dict[str, Any] = field(default_factory=dict)
+    ui_role: str | None = None
 
 
 @dataclass
@@ -457,6 +458,7 @@ def project_to_dict(
                 "ports": [
                     {"id": p.id, "direction": p.direction, "maps_to": p.maps_to,
                      **({"propagate_drive": p.propagate_drive} if p.propagate_drive is not None else {}),
+                     **({"ui_role": p.ui_role} if p.ui_role is not None else {}),
                      **p.signature}
                     for p in s.ports
                 ],
@@ -554,6 +556,7 @@ def _subcomponent_from_manifest(info: ComponentInfo) -> Subcomponent:
         ports.append(SubPort(
             id=port["id"], direction=port["direction"], maps_to=port["maps_to"],
             propagate_drive=port.get("propagate_drive"),
+            ui_role=port.get("ui_role"),
             signature={key: port[key] for key in
                        COMPOSITE_PORT_CONTRACT
                        if key in port},
@@ -909,6 +912,7 @@ class ProjectLoader:
                 ports=[
                     SubPort(id=p["id"], direction=p["direction"], maps_to=p["maps_to"],
                             propagate_drive=p.get("propagate_drive"),
+                            ui_role=p.get("ui_role"),
                             signature={key: p[key] for key in
                                        COMPOSITE_PORT_CONTRACT
                                        if key in p})

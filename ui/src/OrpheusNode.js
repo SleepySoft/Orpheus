@@ -26,7 +26,9 @@ export default function OrpheusNode({ id, data, selected }) {
   identity.tooltip += $t("\n归属：{0}", [componentOriginLabel(data.componentOrigin)]);
   const interfaces = data.interfaces || interfaceState({ id, data });
   const ports = (data.ports || []).filter((port) => interfaces.exposedPorts.includes(port.id)
-    || data.stepCandidatePorts?.includes(port.id));
+    || data.stepCandidatePorts?.includes(port.id)
+    || data.debugVisiblePorts?.includes(port.id)
+    || (data.highlightedEndpoint?.kind === 'audio' && data.highlightedEndpoint.id === port.id));
   // 定位公开参数时临时显露对应行，不改写用户保存的显露配置。
   const visibleParameters = (data.parameters || []).filter((p) => interfaces.exposedParameters.includes(p.id)
     || (data.highlightedEndpoint?.kind === 'control' && data.highlightedEndpoint.id === p.id));

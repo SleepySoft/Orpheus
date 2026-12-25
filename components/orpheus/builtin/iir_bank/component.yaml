@@ -82,7 +82,7 @@ interfaces:
       storage: algorithm.per_channel
       double_bank: true
       auto_register: false
-  processing_enabled_slot: {name: 处理使能（0输出正零并冻结历史）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
+  processing_enabled_slot: {name: 处理使能（0输出正零并冻结历史）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   processing_enabled:
     name: 处理使能（0输出正零并冻结历史）
     type: int

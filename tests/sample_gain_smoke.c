@@ -33,8 +33,8 @@ int main(void) {
     }
     OrpheusBuffer in={.data=input,.channels=4,.frame_capacity=4,.frame_count=4,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
     OrpheusBuffer out={.data=output,.channels=4,.frame_capacity=4,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
-    const OrpheusBuffer* inputs[]={&in}; OrpheusBuffer* outputs[]={&out};
-    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=1,.output_count=1,.frame_count=4};
+    const OrpheusBuffer* inputs[]={&in,NULL,NULL}; OrpheusBuffer* outputs[]={&out};
+    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=3,.output_count=1,.frame_count=4};
     CHECK(iface->process(&state,&context)==ORPHEUS_OK && !memcmp(output,expected,sizeof(output)));
     CHECK(state.algorithm.remaining_blocks[0]==0 && state.algorithm.remaining_blocks[1]==0 && state.algorithm.remaining_blocks[2]==1 &&
           !memcmp(state.algorithm.current_gains,gains,sizeof(gains)) && state.algorithm.current_gains[0]!=state.algorithm.target_gains[0]);

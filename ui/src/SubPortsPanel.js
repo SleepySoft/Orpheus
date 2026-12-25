@@ -9,7 +9,7 @@ import { t as $t } from './i18n';
  */
 export default function SubPortsPanel({
   sub, viewNodes, onAddPort, onRemovePort, onAddParameter, onRemoveParameter,
-  highlightedExport, onSelectExport, visible = true,
+  highlightedExport, onSelectExport, onChangePortRole, visible = true,
 }) {
   const [direction, setDirection] = useState('input');
   const [mapsTo, setMapsTo] = useState('');
@@ -62,6 +62,12 @@ export default function SubPortsPanel({
           <span className="subport-id">{p.id}</span>
           <span className="subport-maps">→ {p.maps_to}</span>
           </button>
+          <select aria-label={`${$t("端口呈现")} ${p.id}`} value={p.ui_role || "primary"}
+            disabled={sub.read_only || !onChangePortRole}
+            onChange={(e) => onChangePortRole?.(p.id, e.target.value)}>
+            <option value="primary">{$t("主端口")}</option>
+            <option value="auxiliary">{$t("辅助端口")}</option>
+          </select>
           <button type="button" className="subport-del" title={$t("删除端口")}
             onClick={(event) => onRemovePort(p.id, event.currentTarget.ownerDocument.defaultView)}>
             ×

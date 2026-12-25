@@ -3,6 +3,7 @@
 import re
 import struct
 import subprocess
+from pathlib import Path
 
 import pytest
 
@@ -21,14 +22,19 @@ def test_embed_native_contract(tmp_path, component):
     assert match
     directory = ROOT / "components" / "orpheus" / "builtin" / component
     executable = tmp_path / (component + ".exe")
-    result = subprocess.run([
-        match[1], "-std=c11", "-Wall", "-Wextra", "-Werror",
-        "-DORPHEUS_BUILDING_COMPONENT", f"-DEMBED_INPUT={int(component == 'embed_in')}",
-        "-I" + str(ROOT / "orpheus_abi" / "include"),
-        "-I" + str(directory / "generated"), "-I" + str(directory / "user"),
-        str(directory / "generated" / "component_shell.c"), str(directory / "user" / "algorithm.c"),
-        str(ROOT / "tests" / "embed_boundary_smoke.c"), "-o", str(executable),
-    ], capture_output=True, text=True, encoding="utf-8")
+    source_files = [str(directory / "generated" / "component_shell.c"),
+                    str(directory / "user" / "algorithm.c"), str(ROOT / "tests" / "embed_boundary_smoke.c")]
+    includes = [str(ROOT / "orpheus_abi" / "include"), str(directory / "generated"), str(directory / "user")]
+    defines = ["ORPHEUS_BUILDING_COMPONENT", f"EMBED_INPUT={int(component == 'embed_in')}"]
+    if Path(match[1]).name.lower() in ("cl.exe", "cl"):
+        args = [match[1], "/nologo", "/std:c11", "/utf-8", "/W3", "/WX",
+                *["/D" + value for value in defines], *["/I" + path for path in includes],
+                *source_files, "/Fe:" + str(executable)]
+    else:
+        args = [match[1], "-std=c11", "-Wall", "-Wextra", "-Werror",
+                *["-D" + value for value in defines], *["-I" + path for path in includes],
+                *source_files, "-o", str(executable)]
+    result = subprocess.run(args, cwd=tmp_path, capture_output=True, text=True, encoding="utf-8", errors="replace")
     assert result.returncode == 0, result.stdout + result.stderr
     result = subprocess.run([str(executable)], capture_output=True, text=True, encoding="utf-8")
     assert result.returncode == 0, result.stdout + result.stderr

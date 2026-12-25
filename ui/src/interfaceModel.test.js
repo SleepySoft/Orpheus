@@ -6,7 +6,7 @@ import OrpheusNode from './OrpheusNode';
 import SubPortsPanel from './SubPortsPanel';
 import ParamBrowser from './ParamBrowser';
 import { interfaceState, initialInterfaceUi, updateInterfaceUi, portSignature, bindingStatus, canEditParameter, canEditDesignParameter, isInitializationParameter, validateTriggerConnection, componentDataPoints } from './interfaceModel';
-import { docToViews, docToViewsAsync, viewsToDoc, subCatalogEntry, copyFlowSelection, pasteFlowSelection } from './graphUtils';
+import { docToViews, docToViewsAsync, viewsToDoc, subCatalogEntry, copyFlowSelection, pasteFlowSelection, resolvePorts } from './graphUtils';
 
 jest.mock('./nodeWidgets', () => ({ NODE_WIDGETS: {} }));
 jest.mock('reactflow', () => ({
@@ -119,7 +119,7 @@ test('完整声明参数包含 readback/未知旧权限，读权限只读而非�
 
 test('默认不画接口；同名配置、数据、Buffer 分开显露，不提升配置连接权限', () => {
   act(() => root.render(<OrpheusNode id={node.id} data={node.data} />));
-  expect(container.querySelectorAll('[data-handle]')).toHaveLength(1);
+  expect(container.querySelectorAll('[data-handle]')).toHaveLength(3);
   expect(container.querySelector('[data-handle="samples"]')).not.toBeNull();
   const data = { ...node.data, interfaceUi: { exposedParameters: ['samples'], exposedPorts: ['samples'], exposedBulkSlots: ['samples'] } };
   act(() => root.render(<OrpheusNode id={node.id} data={data} />));
@@ -449,7 +449,7 @@ test('new device input exposes an unconnected output while legacy hidden choices
   const data = { component: 'orpheus.builtin.device_in', clockSource: true, ports: [out], parameters: [],
     declaredInterfaces: true, flowMode: 'task_sequence' };
   const source = { id: 'input', data };
-  expect(initialInterfaceUi(data.ports)).toEqual({ exposedPorts: ['out'] });
+  expect(initialInterfaceUi(data.ports)).toEqual({ exposedPorts: [] });
   expect(interfaceState(source).exposedPorts).toEqual(['out']);
   act(() => root.render(<OrpheusNode id={source.id} data={data} />));
   expect(container.querySelector('[data-handle="out"]')).not.toBeNull();
@@ -464,17 +464,43 @@ test('new device input exposes an unconnected output while legacy hidden choices
   expect(checkbox.disabled).toBe(true);
 });
 
-test('new-node initialization and first legacy source toggle preserve other ports without persisting wire locks', () => {
-  const ports = [{ id: 'a', type: 'audio', direction: 'output' }, { id: 'b', type: 'trigger', direction: 'output' }];
+test('primary pins are always visible; explicit auxiliary choices survive layout without wire locks', () => {
+  const ports = [{ id: 'a', type: 'audio', direction: 'output' },
+    { id: 'b', type: 'trigger', direction: 'output' },
+    { id: 'adjust', type: 'bulk', direction: 'input', ui_role: 'auxiliary' },
+    { id: 'data', type: 'bulk', direction: 'input', timing: 'latest', optional: true }];
   const source = { id: 'source', data: { ports, clockSource: true } };
-  expect(initialInterfaceUi(ports)).toEqual({ exposedPorts: ['a', 'b'] });
-  expect(updateInterfaceUi(source, [], 'exposedPorts', 'a', false)).toEqual({ exposedPorts: ['b'] });
-  const connected = [{ source: 'source', sourceHandle: 'a', target: 'sink', targetHandle: 'in' }];
-  expect(interfaceState(source, connected).exposedPorts).toEqual(['a']);
-  expect(updateInterfaceUi(source, connected, 'exposedPorts', 'b', true)).toEqual({ exposedPorts: ['b'] });
+  expect(initialInterfaceUi(ports)).toEqual({ exposedPorts: [] });
+  expect(interfaceState(source).exposedPorts).toEqual(['a', 'b', 'data']);
+  expect(updateInterfaceUi(source, [], 'exposedPorts', 'a', false)).toEqual({});
+  const connected = [{ source: 'upstream', sourceHandle: 'out', target: 'source', targetHandle: 'adjust' }];
+  expect(interfaceState(source, connected).exposedPorts).toEqual(['a', 'b', 'data', 'adjust']);
+  expect(updateInterfaceUi(source, connected, 'exposedPorts', 'adjust', false)).toEqual({});
   const explicit = { ...source, data: { ...source.data, interfaceUi: { exposedPorts: [] } } };
-  expect(interfaceState(explicit).exposedPorts).toEqual([]);
-  expect(updateInterfaceUi(explicit, [], 'exposedPorts', 'b', true)).toEqual({ exposedPorts: ['b'] });
+  expect(interfaceState(explicit).exposedPorts).toEqual(['a', 'b', 'data']);
+  const saved = updateInterfaceUi(explicit, [], 'exposedPorts', 'adjust', true);
+  expect(saved).toEqual({ exposedPorts: ['adjust'] });
+  expect(interfaceState({ ...explicit, data: { ...explicit.data, interfaceUi: saved } }).exposedPorts)
+    .toEqual(['a', 'b', 'data', 'adjust']);
+  expect(interfaceState({ ...explicit, data: { ...explicit.data, highlightedEndpoint: { kind: 'audio', id: 'adjust' } } }).exposedPorts)
+    .toContain('adjust');
+  expect(interfaceState({ ...explicit, data: { ...explicit.data, exportedAudioPorts: { adjust: {} } } }).exposedPorts)
+    .toContain('adjust');
+  expect(interfaceState({ ...explicit, data: { ...explicit.data, stepCandidatePorts: ['adjust'] } }).exposedPorts)
+    .toContain('adjust');
+  expect(interfaceState(explicit).exposedPorts).not.toContain('adjust');
+});
+
+test('dynamic ports inherit declared presentation and old empty layouts never hide primary pins', () => {
+  const component = { ports: [
+    { id: 'out', type: 'audio', direction: 'output', count: 'param:n', optional: true },
+    { id: 'aux', type: 'bulk', direction: 'input', count: 'param:n', optional: true, ui_role: 'auxiliary' },
+  ] };
+  const source = { id: 'node', data: { ports: resolvePorts(component, { n: 2 }), interfaceUi: { exposedPorts: ['aux1'] } } };
+  expect(interfaceState(source).exposedPorts).toEqual(['out0', 'out1', 'aux1']);
+  const next = { ...source, data: { ...source.data, ports: resolvePorts(component, { n: 3 }) } };
+  expect(interfaceState(next).exposedPorts).toEqual(['out0', 'out1', 'out2', 'aux1']);
+  expect(resolvePorts(component, { n: 0 })).toEqual([]);
 });
 
 test('disconnecting the final wire from a single input composite never hides its handle', () => {
@@ -483,11 +509,11 @@ test('disconnecting the final wire from a single input composite never hides its
   const sub = { id: 'sub', data: { component: 'sub:example', ports, parameters: [], interfaceUi: { exposedPorts: [] } } };
   const before = interfaceState(sub, [{ source: 'source', sourceHandle: 'out', target: 'sub', targetHandle: 'in' }]);
   expect(before.lockedPorts).toEqual(['in']);
-  expect(before.exposedPorts).toEqual(['in']);
+  expect(before.exposedPorts).toEqual(['in', 'out1', 'out2']);
   const after = interfaceState(sub, []);
   expect(after.lockedPorts).toEqual([]);
-  expect(after.exposedPorts).toEqual(['in']);
+  expect(after.exposedPorts).toEqual(['in', 'out1', 'out2']);
   act(() => root.render(<OrpheusNode id={sub.id} data={{ ...sub.data, interfaces: after }} />));
   expect(container.querySelector('[data-handle="in"]')).not.toBeNull();
-  expect(container.querySelector('[data-handle="out1"]')).toBeNull();
+  expect(container.querySelector('[data-handle="out1"]')).not.toBeNull();
 });

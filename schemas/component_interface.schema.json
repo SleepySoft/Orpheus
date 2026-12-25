@@ -185,6 +185,7 @@
           {"type": "string", "pattern": "^param:[A-Za-z][A-Za-z0-9_]*$"}
         ]},
         "process": {"type": "boolean"},
+        "ui_role": {"enum": ["primary", "auxiliary"], "description": "Editor presentation only; defaults to primary"},
         "optional": {"type": "boolean"},
         "host_binding": {"$ref": "#/$defs/host_binding"},
         "timing": {"enum": ["sync", "latest"]},

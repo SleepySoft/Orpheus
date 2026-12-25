@@ -107,10 +107,14 @@ def test_expiration_without_cleanup_and_restart(tmp_path):
     with TestClient(app) as client:
         a = acquire(client)
         now[0] += 20
-        assert client.post("/api/editor/renew", headers=a).status_code == 200
-        now[0] += 29.999
+        renewed = client.post("/api/editor/renew", headers=a)
+        assert renewed.status_code == 200
+        lease_seconds = renewed.json()["lease_seconds"]
+        assert renewed.json()["expires_in"] == lease_seconds
+        deadline = now[0] + lease_seconds
+        now[0] = deadline - 0.001
         assert client.get("/api/editor/lease").json()["occupied"]
-        now[0] = 150.0
+        now[0] = deadline
         assert not client.get("/api/editor/lease").json()["occupied"]
         assert client.post("/api/editor/renew", headers=a).status_code == 409
         b = acquire(client)

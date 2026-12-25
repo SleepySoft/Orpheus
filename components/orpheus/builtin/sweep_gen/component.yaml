@@ -66,7 +66,7 @@ interfaces:
     range: [0.1, 300.0]
     unit: s
     update_policy: restart_required
-  amplitude_slot: {name: 幅度槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  amplitude_slot: {name: 幅度槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   amplitude:
     name: 幅度
     type: float

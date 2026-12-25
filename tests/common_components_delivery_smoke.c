@@ -20,7 +20,7 @@ typedef struct {
     float input[8], output[8];
     float delivered[8];
     OrpheusBuffer in, out;
-    const OrpheusBuffer* inputs[1];
+    const OrpheusBuffer* inputs[4];
     OrpheusBuffer* outputs[1];
     OrpheusContinuation continuation;
     OrpheusProcessContext context;
@@ -59,7 +59,22 @@ static int init(Fixture* f, const OrpheusComponentInterface* api,
     memset(f, 0, sizeof(*f));
     f->api = api;
     const OrpheusComponentDescriptor* descriptor = api->get_descriptor();
-    CHECK(descriptor->abi_version == 7 && descriptor->port_count == 2);
+    CHECK(descriptor->abi_version == 7);
+    /* The audio path is one input and one output; optional control inputs
+       must occupy their ABI positions even when no buffer is connected. */
+    unsigned inputs = 0, audio_inputs = 0, audio_outputs = 0;
+    for (uint32_t i = 0; i < descriptor->port_count; ++i) {
+        const OrpheusPort* port = &descriptor->ports[i];
+        if (port->direction == ORPHEUS_PORT_INPUT) {
+            ++inputs;
+            if (port->type == ORPHEUS_PORT_AUDIO) ++audio_inputs;
+            else CHECK(port->type == ORPHEUS_PORT_BULK);
+        } else {
+            CHECK(port->direction == ORPHEUS_PORT_OUTPUT && port->type == ORPHEUS_PORT_AUDIO);
+            ++audio_outputs;
+        }
+    }
+    CHECK(audio_inputs == 1 && audio_outputs == 1 && inputs <= 4);
     f->state = calloc(1, descriptor->state_size);
     CHECK(f->state);
     OrpheusConfig config = {.state_block=f->state, .channels=2, .sample_rate=1000,
@@ -77,7 +92,7 @@ static int init(Fixture* f, const OrpheusComponentInterface* api,
     f->outputs[0] = &f->out;
     f->continuation = (OrpheusContinuation){.user=f, .emit=emit};
     f->context = (OrpheusProcessContext){.inputs=f->inputs, .outputs=f->outputs,
-        .input_count=1, .output_count=1, .frame_count=4, .valid_frames=4,
+        .input_count=inputs, .output_count=1, .frame_count=4, .valid_frames=4,
         .sample_rate=1000, .frame_index=900, .epoch=3,
         .timeline_flags=ORPHEUS_TIMELINE_DISCONTINUITY, .continuation=&f->continuation};
     OrpheusRegistry registry = {.ctx=f, .add=add_slot};

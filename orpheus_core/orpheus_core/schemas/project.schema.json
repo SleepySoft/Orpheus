@@ -253,7 +253,8 @@
                 "id": { "type": "string" },
                 "direction": { "enum": ["input", "output"] },
                 "maps_to": { "type": "string" },
-                "propagate_drive": { "type": "boolean" }
+                "propagate_drive": { "type": "boolean" },
+                "ui_role": { "enum": ["primary", "auxiliary"] }
               }
             }
           },

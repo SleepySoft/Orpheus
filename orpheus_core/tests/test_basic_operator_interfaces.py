@@ -20,7 +20,7 @@ int orpheus_test_operator_source_algorithm(orpheus_test_operator_source_State* s
     if(ctx->frame_count!=8 || !io->a.buffer) return ORPHEUS_ERR_INVALID_ARG;
     if(s->operation==3) {
         uint32_t bits=(uint32_t)s->bits;
-        if(s->mode==5 && s->calls) bits=0x3fe00000;
+        if((s->mode==5 || s->mode==6) && s->calls) bits=0x3fe00000;
         memcpy(io->a.samples,&bits,sizeof(bits));
         io->a.buffer->frame_count=1;
     } else {
@@ -235,6 +235,38 @@ def build_operator_graph(tmp_path, operation, *, channels=1, frames=8, frame=0,
     setter = '    if(runtime.set_parameter("source","mode",value)) return 3;'
     assert setter in harness
     harness = harness.replace(setter, ARENA_CHECK + setter)
+    if recovery:
+        # Since the fault-map design, process faults latch until a versioned
+        # clear request. A later valid scalar alone cannot reopen the chain.
+        clear = r'''
+        if(i==0 && (mode==5 || mode==6)) {
+            int found=0;
+#ifdef DYNAMIC
+            for(size_t index=0;index<runtime.fault_count();index++) {
+                OrpheusFaultRecord fault={};
+                if(runtime.fault_get(index,&fault)) return 6;
+                if(!fault.flags) continue;
+                if(strcmp(runtime.fault_name(index),"processor") || !(fault.flags&ORPHEUS_FAULT_PROCESS)) return 6;
+                found++;
+                if(mode==5 && runtime.fault_clear(index,fault.generation,fault.flags)) return 6;
+            }
+#else
+            for(size_t index=0;index<orpheus_generated_fault_count();index++) {
+                OrpheusFaultRecord fault={0};
+                if(orpheus_generated_fault_get(index,&fault)) return 6;
+                if(!fault.flags) continue;
+                if(strcmp(orpheus_generated_fault_name(index),"processor") || !(fault.flags&ORPHEUS_FAULT_PROCESS)) return 6;
+                found++;
+                if(mode==5 && orpheus_generated_fault_clear(index,fault.generation,fault.flags)) return 6;
+            }
+#endif
+            if(found!=1) return 6;
+        }
+'''
+        harness = '#include <string.h>\n' + harness
+        end = '               get("last"),get("total"),get("frame"),get("epoch"));'
+        assert end in harness
+        harness = harness.replace(end, end + clear)
     if nested:
         harness = harness.replace('"capture"', '"chain__capture"')
     return compile_delivery_backends(tmp_path, registry, project, manifests, harness)
@@ -327,9 +359,12 @@ def test_audio_sample_rejects_out_of_frame_index(tmp_path):
         assert rows == []
 
 
-def test_scalar_conversion_error_does_not_block_later_delivery(tmp_path):
+def test_scalar_conversion_fault_requires_explicit_clear_before_later_delivery(tmp_path):
     backends=build_operator_graph(tmp_path,3,integer=True,bits=0x7FC12345,recovery=True)
     for executable in ("dynamic","generated_backend"):
+        latched,rows=run_backend(backends,executable,mode=6)
+        assert latched.returncode==4,latched.stdout+latched.stderr
+        assert rows==[[0,-1,0,0,0,0,0,0],[1,-1,0,0,0,0,0,0]]
         result,rows=run_backend(backends,executable,mode=5)
         assert result.returncode==0,result.stdout+result.stderr
         assert rows==[[0,-1,0,0,0,0,0,0],[1,0,1,1,1,1,8,1]]

@@ -1,6 +1,6 @@
 import React, { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { useDebugTrace } from './DebugGraph';
+import { useDebugTrace, debugPortFocus } from './DebugGraph';
 
 beforeEach(() => { global.IS_REACT_ACT_ENVIRONMENT = true; });
 afterEach(() => { delete global.IS_REACT_ACT_ENVIRONMENT; });
@@ -28,3 +28,13 @@ test.each([base, { ...base, state: 'PAUSED', paused: true,
       act(() => root.unmount());
     }
   });
+
+test('temporary debugger port focus distinguishes current publication, delivery and breakpoint', () => {
+  const active = { portFocus: { node: 1, port: 'aux' },
+    delivery: { node: 2, inlet: 'slot', pub: { node: 1, port: 'aux' } },
+    breakpoint: { node: 1, port: 'other' } };
+  expect(debugPortFocus(active, 1)).toEqual(['aux', 'other']);
+  expect(debugPortFocus(active, 2)).toEqual(['slot']);
+  expect(debugPortFocus(active, 3)).toEqual([]);
+  expect(debugPortFocus(null, 1)).toEqual([]);
+});

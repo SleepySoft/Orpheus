@@ -4475,3 +4475,22 @@ def test_numeric_bulk_policy_is_separate_from_initializer_identity_and_persisten
         bad["interfaces"]["coefficients"].update(rejected)
         with pytest.raises(ComponentDefinitionError):
             normalize_component_definition(bad)
+
+
+@pytest.mark.parametrize("role", ["primary", "auxiliary"])
+def test_port_ui_role_is_presentation_metadata(package, raw, role):
+    baseline = normalize_component_definition(raw)
+    raw["interfaces"]["out"]["ui_role"] = role
+    path = save(package, raw)
+    view = normalize_component_definition(load_component_definition(path))
+    assert next(p for p in view["ports"] if p["id"] == "out")["ui_role"] == role
+    assert [{k:v for k,v in p.items() if k != "ui_role"} for p in view["ports"]] == baseline["ports"]
+    generate_component(path)
+    check_generated(path)
+
+
+@pytest.mark.parametrize("role", ["hidden", True, [], None])
+def test_invalid_port_ui_role_is_rejected(package, raw, role):
+    raw["interfaces"]["out"]["ui_role"] = role
+    with pytest.raises(ComponentDefinitionError, match="ui_role"):
+        load_component_definition(save(package, raw))

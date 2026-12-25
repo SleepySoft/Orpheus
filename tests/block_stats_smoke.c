@@ -17,8 +17,8 @@ int main(void) {
     OrpheusBuffer in={.data=input,.channels=2,.frame_count=4,.frame_capacity=4,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
     OrpheusBuffer rms_out={.data=&rms,.channels=1,.frame_capacity=1,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
     OrpheusBuffer peak_out={.data=&peak,.channels=1,.frame_capacity=1,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
-    const OrpheusBuffer* inputs[]={&in}; OrpheusBuffer* outputs[]={NULL,&rms_out,&peak_out};
-    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=1,.output_count=3,.frame_count=4};
+    const OrpheusBuffer* inputs[]={&in,NULL,NULL}; OrpheusBuffer* outputs[]={NULL,&rms_out,&peak_out};
+    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=3,.output_count=3,.frame_count=4};
     CHECK(iface->process(&state,&context)==ORPHEUS_OK && rms==log10f(.25f+state.db_epsilon)*10 &&
           peak==log10f(.5f+state.db_epsilon)*20 && rms_out.frame_count==1 && peak_out.frame_count==1);
     orpheus_builtin_level_detect_State before=state;

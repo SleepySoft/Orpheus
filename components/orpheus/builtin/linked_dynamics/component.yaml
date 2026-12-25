@@ -20,16 +20,16 @@ interfaces:
   channels: {name: 主通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
   external_key: {name: 启用外部同步侧链, type: bool, default: false, update_policy: restart_required}
   key_channels: {name: 外部侧链通道数, type: int, default: 1, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  threshold_db_slot: {name: 压缩阈值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  threshold_db_slot: {name: 压缩阈值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   threshold_db: {name: 压缩阈值, type: float, default: -18.0, range: [-96.0, 0.0], unit: dBFS, update_policy: block_boundary, readback: true}
-  ratio_slot: {name: 压缩比（1 仅限幅）槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  ratio_slot: {name: 压缩比（1 仅限幅）槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   ratio: {name: 压缩比（1 仅限幅）, type: float, default: 4.0, range: [1.0, 100.0], update_policy: block_boundary, readback: true}
-  attack_ms_slot: {name: 压缩启动时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  attack_ms_slot: {name: 压缩启动时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   attack_ms: {name: 压缩启动时间, type: float, default: 5.0, range: [0.0, 2000.0], unit: ms, update_policy: block_boundary}
-  release_ms_slot: {name: 压缩释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  release_ms_slot: {name: 压缩释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   release_ms: {name: 压缩释放时间, type: float, default: 100.0, range: [0.0, 10000.0], unit: ms, update_policy: block_boundary}
   ceiling_db: {name: 样本峰值上限, type: float, default: -1.0, range: [-48.0, 0.0], unit: dBFS, update_policy: restart_required}
-  peak_release_ms_slot: {name: 限幅释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  peak_release_ms_slot: {name: 限幅释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   peak_release_ms: {name: 限幅释放时间, type: float, default: 50.0, range: [0.0, 5000.0], unit: ms, update_policy: block_boundary}
   gain_reduction_db: {name: 本块最大总衰减, type: float, default: 0.0, unit: dB, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
   peak_reduction_db: {name: 本块最大限幅衰减, type: float, default: 0.0, unit: dB, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}

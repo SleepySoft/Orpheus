@@ -14,7 +14,7 @@ import yaml
 from orpheus_core.compiler import CompileError, GraphCompiler
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.project import (
-    Connection, ControlConnection, Graph, Node, PortRef, Project, ProjectLoader, Task,
+    Connection, ControlConnection, Graph, Node, PortRef, Project, ProjectLoader, Task, Subcomponent, SubPort,
     project_to_dict,
 )
 from orpheus_core.registry import Registry
@@ -87,25 +87,51 @@ def test_audio_and_data_inputs_can_have_different_sizes(compiler):
     assert plan.node_configs["consumer"]["frames"] == 128
 
 
+def native_node(name, component, **params):
+    return Node(name, "orpheus.builtin." + component, params=params)
+
+
+def modern_project(nodes, connections, *, block_size=128, sample_rate=48000):
+    return Project(flow_mode="task_sequence", block_size=block_size, sample_rate=sample_rate,
+                   graph=Graph(nodes={node.id: node for node in nodes},
+                               connections=[edge(a, b) for a, b in connections]))
+
+
 def test_latest_input_does_not_drive_consumer_clock(compiler):
-    plan = compiler.compile(data_project(latest=True))
+    project = modern_project([
+        native_node("clock", "wav_in", channels=1, file_path="unused.wav"),
+        native_node("batch", "downrate", channels=1, factor=3, input_frames=128),
+        native_node("release", "trigger_divider", factor=3, phase=2),
+        native_node("slow", "audio_sample", channels=1, frames=384),
+        native_node("consumer", "gain", channels=1), native_node("out", "null_sink", channels=1),
+    ], [("clock:out", "batch:in"), ("clock:out", "consumer:in"),
+        ("clock:tick", "release:in"), ("release:out", "batch:tick"),
+        ("batch:out", "slow:in"), ("slow:out0", "consumer:gain_db_slot"),
+        ("consumer:out", "out:in")])
+    plan = compiler.compile(project)
     assert plan.schedule["tick"] == 128
-    assert plan.schedule["periods"]["consumer"] == 1
-    assert plan.schedule["periods"]["slow"] == 3
     assert plan.node_configs["consumer"]["frames"] == 128
-    assert plan.execution_order.index("slow") < plan.execution_order.index("consumer")
-    held = next(buf for buf in plan.buffers.values() if buf["to"] == "consumer:held")
-    assert held["timing"] == "latest"
-    assert held["frame_count"] == 1
+    assert [call["node"] for call in plan.call_graph["clock"]] == ["batch", "consumer", "release"]
+    assert int(plan.node_configs["release"]["params"]["factor"]) == 3
+    assert plan.call_graph["slow"] == []  # latest numeric delivery never drives a consumer
+    held = next(buf for buf in plan.buffers.values() if buf["to"] == "consumer:gain_db_slot")
+    assert (held["timing"], held["frame_count"], held["channels"]) == ("latest", 1, 1)
     assert not held.get("rate_bridge")
-    assert not held.get("task_bridge")
-    assert [call["node"] for call in plan.call_graph["clock"]] == ["batch", "producer"]
 
 
-def test_sync_data_inputs_with_different_delivery_periods_are_rejected(compiler):
-    project = data_project(latest=True)
-    project.graph.connections[-1] = edge("slow:scalar_out", "consumer:scalar")
-    with pytest.raises(CompileError, match="rate mismatch|交付周期"):
+def test_sync_data_inputs_from_independent_clocks_require_bridge(compiler):
+    # Do not assume a static divider field on an interface-level delivery.
+    # Real independent clocks with different release periods cannot silently
+    # drive a common synchronous consumer without an explicit bridge.
+    project = modern_project([
+        native_node("clock", "wav_in", channels=1, file_path="unused.wav"),
+        native_node("other", "task_source", frequency_hz=1000),
+        native_node("fast", "audio_sample", channels=1, frames=128),
+        native_node("slow", "bulk_constant", elements=1, values="1"),
+        native_node("consumer", "scalar_math"),
+    ], [("clock:out", "fast:in"), ("other:out", "slow:tick"),
+        ("fast:out0", "consumer:a"), ("slow:out", "consumer:b")])
+    with pytest.raises(CompileError, match="Source/Task"):
         compiler.compile(project)
 
 
@@ -134,22 +160,24 @@ def test_latest_cannot_cross_tasks_without_a_bridge(compiler):
 
 
 def test_data_only_chain_inherits_fractional_audio_timeline(compiler):
-    project = data_project()
-    project.graph.nodes["batch"] = Node(
-        id="batch", component="orpheus.builtin.downrate", params={"factor": 13, "channels": 1},
-    )
-    project.graph.nodes["src"] = Node(
-        id="src", component="orpheus.builtin.rational_resample",
-        params={"up": 3, "down": 13, "channels": 1},
-    )
-    project.graph.connections[:1] = [
-        edge("clock:out", "batch:in"), edge("batch:out", "src:in"),
-        edge("src:out", "producer:audio"),
-    ]
+    project = modern_project([
+        native_node("clock", "wav_in", channels=1, file_path="unused.wav"),
+        native_node("batch", "downrate", channels=1, factor=13, input_frames=128),
+        native_node("release", "trigger_divider", factor=13, phase=12),
+        native_node("src", "rational_resample", channels=1, up=3, down=13, input_frames=1664),
+        native_node("sample", "audio_sample", channels=1, frames=384),
+        native_node("math", "scalar_math"), native_node("consumer", "scalar_to_i32"),
+    ], [("clock:out", "batch:in"), ("clock:tick", "release:in"), ("release:out", "batch:tick"),
+        ("batch:out", "src:in"), ("src:out", "sample:in"), ("sample:out0", "math:a"),
+        ("math:out", "consumer:in")])
     plan = compiler.compile(project)
-    assert plan.node_configs["consumer"]["frames"] == 384
-    assert plan.node_configs["consumer"]["sample_rate_ratio"] == [144000, 13]
-    assert plan.schedule["periods"]["consumer"] == 13
+    for name in ("sample", "math", "consumer"):
+        assert plan.node_configs[name]["sample_rate_ratio"] == [144000, 13]
+    assert int(plan.node_configs["release"]["params"]["factor"]) == 13
+    assert [(call["node"], call["target_interface"]) for call in plan.call_graph["release"]] == [("batch", "tick")]
+    assert next(buf["frame_count"] for buf in plan.buffers.values() if buf["to"] == "sample:in") == 384
+    for target in ("math:a", "consumer:in"):
+        assert next(buf["frame_count"] for buf in plan.buffers.values() if buf["to"] == target) == 1
 
 
 def test_data_shape_defaults_to_scalar_not_audio_block(compiler):
@@ -218,26 +246,27 @@ def test_latest_edges_do_not_hide_data_cycles(compiler):
         compiler.compile(project)
 
 
-def test_audio_after_data_chain_preserves_fractional_rate(compiler):
-    project = data_project()
-    project.graph.nodes["src"] = Node(
-        id="src", component="orpheus.builtin.rational_resample",
-        params={"up": 1, "down": 3, "channels": 1},
-    )
-    project.tasks["default"].block_size = 126
-    project.tasks["default"].sample_rate = 32000
-    project.graph.connections[0:1] = [
-        edge("clock:out", "src:in"), edge("src:out", "producer:audio"),
-    ]
-    project.graph.nodes["out"] = Node(
-        id="out", component="orpheus.builtin.gain", params={"channels": 1},
-    )
-    project.graph.connections.append(edge("consumer:out", "out:in"))
+def test_latest_snapshot_audio_reconstruction_uses_explicit_clock(compiler):
+    project = modern_project([
+        native_node("clock", "wav_in", channels=1, file_path="unused.wav"),
+        native_node("src", "rational_resample", channels=1, up=1, down=3, input_frames=126),
+        native_node("snapshot", "audio_bulk_snapshot", channels=1, elements=42),
+        native_node("latch", "audio_block_latch", channels=1, frames=42),
+        native_node("out", "null_sink", channels=1),
+    ], [("clock:out", "src:in"), ("src:out", "snapshot:in"), ("snapshot:out", "latch:in"),
+        ("clock:tick", "latch:read"), ("clock:tick", "latch:commit"), ("latch:out", "out:in")],
+        block_size=126, sample_rate=32000)
     plan = compiler.compile(project)
-    for name in ("producer", "consumer", "out"):
-        assert plan.node_configs[name]["frames"] == 42
-        assert plan.node_configs[name]["sample_rate_ratio"] == [32000, 3]
-        assert plan.schedule["periods"][name] == 1
+    assert plan.node_configs["snapshot"]["sample_rate_ratio"] == [32000, 3]
+    assert plan.call_graph["snapshot"] == []
+    assert [(call["node"], call["target_interface"]) for call in plan.call_graph["clock"]] == [
+        ("src", "in"), ("latch", "read"), ("latch", "commit")]
+    # Latest data carries a payload, not the fractional source's clock.
+    assert plan.node_configs["out"]["sample_rate"] == 32000
+    assert plan.node_configs["out"]["frames"] == 42
+    project.graph.nodes["src"].params["input_frames"] = 128
+    with pytest.raises(CompileError, match="载荷块长必须为正整数"):
+        compiler.compile(project)
 
 
 def test_unknown_data_source_port_reports_compile_error(compiler):
@@ -248,36 +277,30 @@ def test_unknown_data_source_port_reports_compile_error(compiler):
 
 
 def test_composite_data_ports_survive_load_save_and_flatten(compiler, tmp_path):
-    fixture_manifest = compiler.registry.get("orpheus.test.data_probe").manifest
-    wrapper = {
-        "id": "orpheus.test.data_wrapper", "version": "1.0.0", "abi_version": 5,
-        "package_type": "composite",
-        "ports": [{**port, "maps_to": f"inner:{port['id']}"}
-                  for port in fixture_manifest["ports"]],
-        "parameters": [],
-        "graph": {
-            "nodes": [{"id": "inner", "component": "orpheus.test.data_probe",
-                       "params": {"mode": 1}}],
-            "connections": [],
-        },
-    }
-    manifest_path = tmp_path / "wrapper.component.yaml"
-    manifest_path.write_text(yaml.safe_dump(wrapper), encoding="utf-8")
-    project = data_project(latest=True)
-    project.graph.nodes["consumer"].component = wrapper["id"]
-    project.graph.nodes["consumer"].params = {}
-    project.imports = ["wrapper.component.yaml"]
+    project = modern_project([
+        native_node("clock", "wav_in", channels=2, file_path="unused.wav"),
+        native_node("capture", "audio_bulk_snapshot", channels=2, elements=129),
+        Node("consumer", "sub:wrapper"), native_node("out", "null_sink", channels=2),
+    ], [("clock:out", "capture:in"), ("capture:out", "consumer:in"),
+        ("clock:tick", "consumer:read"), ("clock:tick", "consumer:commit"), ("consumer:out", "out:in")],
+        block_size=129)
+    project.subcomponents = [Subcomponent(id="wrapper",
+        graph=Graph(nodes={"inner": native_node("inner", "audio_block_latch", channels=2, frames=129)}),
+        ports=[SubPort("in", "input", "inner:in", signature={"type":"bulk", "channels":2, "block_size":129, "timing":"latest"}),
+               SubPort("read", "input", "inner:read"), SubPort("commit", "input", "inner:commit"),
+               SubPort("out", "output", "inner:out")])]
     path = tmp_path / "project.yaml"
-    path.write_text(yaml.safe_dump(project_to_dict(project)), encoding="utf-8")
-    loaded = ProjectLoader(compiler.registry).load(path)
-    path.write_text(yaml.safe_dump(project_to_dict(loaded)), encoding="utf-8")
-    loaded = ProjectLoader(compiler.registry).load(path)
-    plan = GraphCompiler(loaded.registry).compile(flatten_project(loaded))
-    assert plan.schedule["periods"]["consumer__inner"] == 1
-    assert plan.node_configs["consumer__inner"]["frames"] == 128
-    assert plan.node_configs["consumer__inner"]["input_port_timings"]["held"] == "latest"
-    vector = next(buf for buf in plan.buffers.values()
-                  if buf["to"] == "consumer__inner:vector")
+    loader = ProjectLoader(compiler.registry)
+    loader.save(project, path)
+    loaded = loader.load(path)
+    loader.save(loaded, path)
+    loaded = loader.load(path)
+    plan = GraphCompiler(loaded.registry or compiler.registry).compile(flatten_project(loaded, loaded.registry or compiler.registry))
+    assert plan.call_graph["capture"] == []
+    assert [(call["node"], call["target_interface"]) for call in plan.call_graph["clock"]] == [
+        ("capture", "in"), ("consumer__inner", "read"), ("consumer__inner", "commit")]
+    assert plan.node_configs["consumer__inner"]["input_port_timings"]["in"] == "latest"
+    vector = next(buf for buf in plan.buffers.values() if buf["to"] == "consumer__inner:in")
     assert (vector["type"], vector["frame_count"], vector["channels"]) == ("bulk", 129, 2)
 
 

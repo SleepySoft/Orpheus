@@ -77,7 +77,7 @@ export default function ParamPanel({
   /** 显露开关是低频操作，收成元数据行末尾的小切换，不再独占一行。 */
   const exposureToggle = (field, id, locked = false, required = false) => (
     <label className="iface-expose"
-      title={required ? $t('此方向仅有一个数据端口，始终显露') : locked ? $t('已连接/已导出，不可取消') : $t('在图上显示此接口；显露不改变访问或控制权限')}>
+      title={required ? $t('主端口始终显露') : locked ? $t('已连接/已导出，不可取消') : $t('在图上显示此接口；显露不改变访问或控制权限')}>
       <input type="checkbox" aria-label={$t("显露 {0}:{1}", [field, id])}
         checked={(interfaces[field] || []).includes(id)} disabled={locked || required}
         onChange={(event) => onInterfaceChange?.(field, id, event.target.checked)} />

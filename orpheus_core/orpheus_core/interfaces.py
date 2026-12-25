@@ -184,6 +184,7 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
                 sub = subs.get(subcomponent_id(node.component))
                 declarations = (
                     [{"id": port.id, "direction": port.direction, "maps_to": port.maps_to,
+                      **({"ui_role": port.ui_role} if port.ui_role is not None else {}),
                       **({"propagate_drive": port.propagate_drive}
                          if port.propagate_drive is not None else {})}
                      for port in sub.ports]

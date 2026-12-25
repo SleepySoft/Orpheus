@@ -58,7 +58,7 @@ _TOP = {"id", "name", "version", "abi_version", "package_type", "clock_source", 
         "codegen_template", "bridge_config", "dynamic_interface"}
 _PORT = {"name", "direction", "type", "sample_format", "channels", "block_size", "sample_rate",
          "process", "drive_port_no", "drive_divide", "count", "description", "layout", "frame_size",
-         "timing", "optional", "allow_unready", "host_binding"}
+         "timing", "optional", "allow_unready", "host_binding", "ui_role"}
 _PARAM = {"name", "type", "default", "range", "update_policy", "affects_signature", "readback",
           "persistent", "unit", "count", "shape", "capacity", "bindable", "control_source",
           "kind", "description", "widget", "options", "options_source", "readonly", "file_ext",
@@ -495,6 +495,8 @@ def _validate(raw):
             if field in item:
                 _string(item[field], loc + "." + field)
         if port:
+            if item.get("ui_role", "primary") not in ("primary", "auxiliary"):
+                _fail("ui_role must be primary or auxiliary", loc + ".ui_role")
             if item.get("direction") not in {"input", "output"}:
                 _fail("数据端口必须声明 input/output 方向", loc + ".direction")
             if item.get("sample_format", "f32") not in {"f32", "i16", "i24", "i32"}:

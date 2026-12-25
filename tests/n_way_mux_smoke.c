@@ -39,9 +39,9 @@ static int immediate_selection(unsigned channels) {
     OrpheusBuffer bb = ba, out = ba;
     bb.data = b;
     out.data = output;
-    const OrpheusBuffer* inputs[] = {&ba, &bb};
+    const OrpheusBuffer* inputs[] = {&ba, &bb, NULL, NULL};
     OrpheusBuffer* outputs[] = {&out};
-    OrpheusProcessContext ctx = {.inputs=inputs, .input_count=2,
+    OrpheusProcessContext ctx = {.inputs=inputs, .input_count=4,
         .outputs=outputs, .output_count=1, .frame_count=32};
     OrpheusValue select = {.type=ORPHEUS_VALUE_INT, .value.i32=1};
     CHECK(iface->set_parameter(&state, "select", &select) == ORPHEUS_OK);
@@ -93,9 +93,9 @@ static int fading_selection(void) {
     OrpheusBuffer bb = ba, out = ba;
     bb.data = b;
     out.data = output;
-    const OrpheusBuffer* inputs[] = {&ba, &bb};
+    const OrpheusBuffer* inputs[] = {&ba, &bb, NULL, NULL};
     OrpheusBuffer* outputs[] = {&out};
-    OrpheusProcessContext ctx = {.inputs=inputs, .input_count=2,
+    OrpheusProcessContext ctx = {.inputs=inputs, .input_count=4,
         .outputs=outputs, .output_count=1, .frame_count=8};
     OrpheusValue select = {.type=ORPHEUS_VALUE_INT, .value.i32=2};
     CHECK(iface->set_parameter(&state, "select", &select) == ORPHEUS_OK);
@@ -141,11 +141,11 @@ static int delivery_and_parameters(void) {
     OrpheusBuffer ba={.data=a,.channels=1,.frame_count=8,.frame_capacity=8,
         .format=ORPHEUS_FORMAT_F32,.interleaved=true},bb=ba,out=ba;
     bb.data=b;out.data=output;
-    const OrpheusBuffer* inputs[]={&ba,&bb,NULL};
+    const OrpheusBuffer* inputs[]={&ba,&bb,NULL,NULL,NULL};
     OrpheusBuffer* outputs[]={&out};
     Observer observer={.frames=0,.result=ORPHEUS_OK};
     OrpheusContinuation continuation={.user=&observer,.emit=observe};
-    OrpheusProcessContext ctx={.inputs=inputs,.input_count=3,.outputs=outputs,.output_count=1,
+    OrpheusProcessContext ctx={.inputs=inputs,.input_count=5,.outputs=outputs,.output_count=1,
         .frame_count=0,.frame_index=17,.epoch=7,.continuation=&continuation};
     NWayMuxState before=state;
     CHECK(api->process(instance,&ctx)==ORPHEUS_OK && observer.calls==1 &&

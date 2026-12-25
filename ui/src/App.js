@@ -1164,7 +1164,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               clockSource: !!comp.clock_source,
               declaredInterfaces: !!comp.declared_interfaces,
               ports: resolvePorts(comp, params),
-              interfaceUi: initialInterfaceUi(resolvePorts(comp, params)),
+              interfaceUi: initialInterfaceUi(),
               manifestPorts: comp.ports || [],
               parameters: comp.parameters || [],
               bulkSlots: comp.bulk_slots || [],
@@ -1860,6 +1860,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     },
     [activeSub]
   );
+
+  const changeSubPortRole = useCallback((portId, uiRole) => {
+    if (!activeSub || activeSub.read_only || !canEditRef.current) return;
+    setSubsMeta((prev) => prev.map((sub) => sub.id !== activeSub.id ? sub : { ...sub,
+      ports: sub.ports.map((port) => port.id === portId ? { ...port, ui_role: uiRole } : port),
+    }));
+    setDirty(true);
+  }, [activeSub]);
 
   const removeSubPort = useCallback(
     (portId, confirmationWindow = window) => {
@@ -3007,6 +3015,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 viewNodes={displayNodes}
                 onAddPort={addSubPort}
                 onRemovePort={removeSubPort}
+                onChangePortRole={changeSubPortRole}
                 onAddParameter={addSubParameter}
                 onRemoveParameter={removeSubParameter}
                 onSelectExport={locateSubExport}

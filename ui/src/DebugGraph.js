@@ -6,6 +6,17 @@ import { activeTraceEdge } from './debugExecutionTrace';
 import { t as $t, useLocale } from './i18n';
 
 // 编辑器保留 React Flow 原图。标记只出现在它的显示层，不能写入 views / 工程。
+// A temporary debugger focus is not a persisted visibility preference.
+export function debugPortFocus(active, nodeId) {
+  if (!active || nodeId == null) return [];
+  return [...new Set([
+    active.portFocus?.node === nodeId ? active.portFocus.port : null,
+    active.delivery?.node === nodeId ? active.delivery.inlet : null,
+    active.delivery?.pub?.node === nodeId ? active.delivery.pub.port : null,
+    active.breakpoint?.node === nodeId ? active.breakpoint.port : null,
+  ].filter(Boolean))];
+}
+
 export function useDebugCanvas({ debug, setDebug, current, activeView, path, activateView, ready, canEdit, externalChange }) {
   const { fitView, getNode, getZoom, setCenter } = useReactFlow();
   const [frame, setFrame] = useState(null);
@@ -109,7 +120,8 @@ export function useDebugCanvas({ debug, setDebug, current, activeView, path, act
       breakpoint: point ? active.breakpoint : null, disabled: active.disabled,
       toggle: mapped && (() => quick.current?.(mapped.id)) } : null;
     const zIndex = stop ? 11000 : selected ? 10000 : point ? 9000 : node.zIndex;
-    return { node: { ...node, zIndex, className: classes }, marker };
+    const debugVisiblePorts = debugPortFocus(active, mapped?.id);
+    return { node: { ...node, zIndex, className: classes, data: { ...node.data, debugVisiblePorts } }, marker };
   };
   return { decorate, decorateEdge, preview, moveNodes, pick, prefix, graph: debug && {
     ...debug, changed, locate, quick, publish: setFrame,
@@ -201,7 +213,8 @@ export function useDebugTrace(graph, s, disabled, stale, follow = true) {
     const delivery = boundary ? null : activeTraceEdge(s.events || [], pause);
     const output = !boundary && portType === 'audio' && pause.valid_frames > 0 ? pause : null;
     publish(bindings && running ? { revision: s.project_revision, bindings, stop, stopKey, selected, point, disabled,
-      phase, breakpoint: s.breakpoint, delivery, output, configurable, reveal } : null);
+      phase, breakpoint: s.breakpoint, delivery, output,
+      portFocus: !boundary && pause?.kind === 'PUBLISH' ? pause : null, configurable, reveal } : null);
   }, [publish, bindings, running, s.project_revision, stop, stopKey, selected, point, disabled, pause, s.events, s.breakpoint, phase, portType, configurable, boundary, reveal]);
   useLayoutEffect(() => () => publish?.(null), [publish]);
   useEffect(() => {

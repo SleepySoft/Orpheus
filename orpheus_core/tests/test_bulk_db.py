@@ -23,7 +23,10 @@ def test_bulk_db_four_entries(tmp_path,channels,elements,step,quantity,epsilon):
         "float factor=quantity ? 20.0f : 10.0f;if(mode){volatile float v=x*2.30258512f;v=v/factor;return expf(v);}"
         "volatile float v=x+epsilon;return log10f(v)*factor;}\n",encoding="utf-8",newline="\n")
     compiler=re.search(r"^CMAKE_C_COMPILER:[^=]+=(.+)$",(ROOT/"build/CMakeCache.txt").read_text(encoding="utf-8"),re.M)[1]
-    result=subprocess.run([compiler,"-shared","-std=c11",str(source),"-o",str(dll),"-lm"],capture_output=True,text=True,encoding="utf-8")
+    args = ([compiler, "/nologo", "/LD", "/std:c11", str(source), "/Fe:" + str(dll)]
+            if Path(compiler).name.lower() in ("cl.exe", "cl")
+            else [compiler, "-shared", "-std=c11", str(source), "-o", str(dll), "-lm"])
+    result=subprocess.run(args,cwd=tmp_path,capture_output=True,text=True,encoding="utf-8",errors="replace")
     assert result.returncode==0,result.stdout+result.stderr
     library=ctypes.CDLL(str(dll));library.reference.argtypes=[ctypes.c_float,ctypes.c_int,ctypes.c_int,ctypes.c_float];library.reference.restype=ctypes.c_float
     registry=Registry([ROOT/"components"]);registry.scan()

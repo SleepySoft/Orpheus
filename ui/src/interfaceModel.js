@@ -28,16 +28,13 @@ export function componentDataPoints(component = {}) {
   ];
 }
 
-// New canvas nodes must expose connectable data ports before a wire can be drawn.
-export function initialInterfaceUi(ports = []) {
-  return { exposedPorts: [...new Set(ports.map((port) => port.id).filter(Boolean))] };
-}
+// Port roles describe presentation only. Unknown or missing declarations are
+// primary so old layouts, plugin ports and newly resolved ports stay usable.
+export const isPrimaryPort = (port) => port.ui_role !== 'auxiliary';
 
-// Preserve the compact legacy layout of connected nodes, but recover older
-// disconnected clock sources whose only way to become a root is their output.
-function implicitPortExposure(data, lockedPorts) {
-  return data.clockSource && lockedPorts.size === 0
-    ? initialInterfaceUi(data.ports || []).exposedPorts : [];
+// Persist only explicit auxiliary selections, never the automatic primary set.
+export function initialInterfaceUi() {
+  return { exposedPorts: [] };
 }
 
 /** 参数只因实际连线强制显露；公开映射不决定画布显示，也不授予连接权限。 */
@@ -60,33 +57,28 @@ export function interfaceState(node, edges = []) {
     }
     if (edge.target === node.id && edge.type !== 'control') upstreamPorts.add(edge.targetHandle);
   }
-  // A sole data port in either direction is never hideable. This lets users
-  // connect a newly placed input/source or reconnect a single-port subgraph
-  // without expanding the inspector, even when an old layout saved [].
-  const requiredPorts = ['input', 'output'].flatMap((direction) => {
-    const ports = (data.ports || []).filter((port) => port.direction === direction && port.id);
-    return ports.length === 1 ? [ports[0].id] : [];
-  });
+  const requiredPorts = (data.ports || []).filter((port) => port.id && isPrimaryPort(port)).map((port) => port.id);
+  const temporaryPorts = [
+    ...(data.highlightedEndpoint?.kind === 'audio' ? [data.highlightedEndpoint.id] : []),
+    ...(data.stepCandidatePorts || []),
+    ...(data.debugVisiblePorts || []),
+  ];
   return {
     lockedParameters: [...lockedParameters], lockedPorts: [...lockedPorts], requiredPorts,
     connectedControlSources: [...connectedControlSources], connectedControlTargets: [...connectedControlTargets],
     upstreamPorts: [...upstreamPorts],
     exposedParameters: [...new Set([...(data.interfaceUi?.exposedParameters || []), ...lockedParameters])],
-    exposedPorts: [...new Set([...(data.interfaceUi?.exposedPorts ?? implicitPortExposure(data, lockedPorts)), ...lockedPorts, ...requiredPorts])],
+    exposedPorts: [...new Set([...requiredPorts, ...(data.interfaceUi?.exposedPorts || []), ...lockedPorts, ...temporaryPorts])],
     exposedBulkSlots: data.interfaceUi?.exposedBulkSlots || [],
   };
 }
 
-// First toggle must preserve other implicitly exposed ports. Connected/exported
-// ports are presentation locks, not explicit visibility choices to persist.
+// Wire locks and temporary highlights never become explicit layout choices.
 export function updateInterfaceUi(node, edges, field, id, exposed) {
   const previous = node.data.interfaceUi || {};
   const state = interfaceState(node, edges);
-  if (field === 'exposedPorts' && state.requiredPorts.includes(id)) return previous;
-  const initial = field === 'exposedPorts'
-    ? state.exposedPorts.filter((portId) => !state.lockedPorts.includes(portId)
-      && !state.requiredPorts.includes(portId)) : [];
-  const values = new Set(previous[field] ?? initial);
+  if (field === 'exposedPorts' && (state.requiredPorts.includes(id) || state.lockedPorts.includes(id))) return previous;
+  const values = new Set(previous[field] || []);
   if (exposed) values.add(id); else values.delete(id);
   return { ...previous, [field]: [...values] };
 }

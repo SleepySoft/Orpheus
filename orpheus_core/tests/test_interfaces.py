@@ -569,3 +569,28 @@ def test_preview_api_resolves_unsaved_snapshot_without_writing(tmp_path, registr
     after = {path.relative_to(tmp_path): path.read_bytes()
              for path in tmp_path.rglob("*") if path.is_file()}
     assert after == before
+
+
+def test_port_ui_role_survives_native_preview_and_explicit_composite_roundtrip(registry):
+    project = nested_project()
+    project.subcomponents[0].ports[0].ui_role = "auxiliary"
+    project.subcomponents[1].ports[0].ui_role = "primary"
+    document = project_to_dict(project)
+    loaded = ProjectLoader(registry).load_document(document, ROOT / "workspace" / "preview" / "project.yaml")
+    assert project_to_dict(loaded)["subcomponents"][0]["ports"][0]["ui_role"] == "auxiliary"
+    assert project_to_dict(loaded)["subcomponents"][1]["ports"][0]["ui_role"] == "primary"
+    top = preview_interfaces(loaded, loaded.registry)
+    assert top["nodes"]["a"]["ports"][0]["ui_role"] == "primary"
+    middle = preview_interfaces(loaded, loaded.registry, "sub:outer")
+    assert middle["nodes"]["child"]["ports"][0]["ui_role"] == "auxiliary"
+    leaf = preview_interfaces(loaded, loaded.registry, "sub:inner")
+    gain = next(p for p in leaf["nodes"]["body"]["ports"] if p["id"] == "gain_db_slot")
+    assert gain["ui_role"] == "auxiliary"
+    assert not loaded.subcomponents[0].ports[0].signature
+
+
+def test_composite_without_ui_role_does_not_inherit_leaf_auxiliary(registry):
+    project = nested_project()
+    project.subcomponents[0].ports[0].ui_role = "auxiliary"
+    top = preview_interfaces(project, registry)
+    assert "ui_role" not in top["nodes"]["a"]["ports"][0]

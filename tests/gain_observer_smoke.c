@@ -17,8 +17,8 @@ int main(void) {
     OrpheusBuffer in={.data=input,.channels=3,.frame_capacity=32,.frame_count=32,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
     OrpheusBuffer out={.data=output,.channels=3,.frame_capacity=32,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
     OrpheusBuffer scalar={.data=&observed,.channels=1,.frame_capacity=1,.format=ORPHEUS_FORMAT_F32,.interleaved=true};
-    const OrpheusBuffer* inputs[]={&in}; OrpheusBuffer* outputs[]={&out,&scalar};
-    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=1,.output_count=2,.frame_count=32};
+    const OrpheusBuffer* inputs[]={&in,NULL,NULL}; OrpheusBuffer* outputs[]={&out,&scalar};
+    OrpheusProcessContext context={.inputs=inputs,.outputs=outputs,.input_count=3,.output_count=2,.frame_count=32};
     const char* ids[]={"execution_mode","num_rampers","chan_map","current_gains","target_gains",
                       "coefficients","remaining_blocks","gain_output","gain_channel","channels"};
     OrpheusValue params[]={

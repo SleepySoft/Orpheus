@@ -23,7 +23,7 @@ interfaces:
   out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, drive_port_no: 1}
   enabled: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1}
   ready: {direction: output, type: trigger, drive_port_no: 2}
-  initial_value_slot: {name: 首次反馈读值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
+  initial_value_slot: {name: 首次反馈读值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   initial_value: {name: 首次反馈读值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
   write_after_call: {name: 交付返回后提交反馈, type: bool, default: false, update_policy: restart_required}
 memory: {alignment: 8}
