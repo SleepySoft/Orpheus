@@ -29,6 +29,7 @@ HOW 记录“怎么做”：架构、实现、验证和历史。
 - [内置组件总览与索引：源、时钟角色、调试候选与 README](../../components/orpheus/builtin/README.md)
 
 - [架构决策记录（ADR）：背景、选择、影响与演进](../ADR/README.md)
+- [模型端口（Model Port）规格、组件与环境绑定（设计定案，待实现）](reference/model-ports.md)
 - [[reference/what-legacy|原始 WHAT 全文]]
 - [[reference/how-legacy|原始 HOW 全文]]
 - [[reference/registry|组件注册与 ABI 细节]]

@@ -27,6 +27,7 @@ ADR 记录重要设计的**背景、选择、理由、影响和演进**，不是
 | [0018](0018-windows-native-application-shell.md) | Windows 原生应用壳与共享控制层 | 已接受，分阶段验证 | 2026-12-23 |
 | [0019](0019-portable-tuning-compatibility.md) | 调音文件按参数身份兼容模型演进 | 已接受，分阶段验证 | 2026-12-23 |
 | [0021](0021-port-presentation.md) | 组件端口呈现语义与布局 | 已接受 | 2026-12-25 |
+| [0022](0022-model-ports-and-environment-binding.md) | 模型端口与环境绑定 | 已接受，待实现 | 2026-12-26 |
 
 ADR-0004 取代 ADR-0003 中“已导出参数强制显露”的规则，其余接口契约与音频端口规则继续生效。
 

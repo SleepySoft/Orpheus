@@ -51,6 +51,8 @@
 
 ### 组件模型
 
+- **模型端口（Model Port）** 是模型对外接口的统一名称。设计已接受、待实现。用户通过模型端口组件声明规格，环境图绑定具体源与接收端，模型及端口独立生成。分频、选拍由模型内部组件组织。见 [ADR-0022](docs/ADR/0022-model-ports-and-environment-binding.md) 与 [规格设计](docs/HOW/reference/model-ports.md)。
+
 - 每个组件有 `component.yaml` manifest：id/name/category、sources、ports、parameters（含 `update_policy`、`affects_signature`）、memory、execution。
 - 端口可引用参数实现可变签名：`channels: param:channels`、`count: param:channels`，编译期展开（如 `out0..outN-1`）。影响签名的参数必须是 `restart_required`。
 - 多端口组件：`ctx->inputs[]/outputs[]` 槽位按 manifest 端口声明顺序绑定；**未连接引脚为 NULL，process 必须判空**。
