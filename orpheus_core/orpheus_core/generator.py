@@ -900,6 +900,35 @@ class CodeGenerator:
                 '}',
             ])
         for sym, release in releases.items():
+            for direction in ("request", "response"):
+                snapshot = release.get("snapshot_" + direction)
+                if not snapshot:
+                    continue
+                tag = f'{direction}_{sym}'
+                src, dst, read, write, seq, ready = (self._c_escape(snapshot[k]) for k in
+                    ('src', 'dst', 'read', 'write', 'sequence', 'ready'))
+                count = snapshot['count']
+                lines.extend([
+                    f'static int32_t last_{tag};',
+                    f'static int transfer_{tag}(int* sent) {{',
+                    f'    static float payload[{count}];',
+                    '    OrpheusValue v;',
+                    f'    if (orpheus_control_get_value("{src}", "{seq}", &v) || v.type != ORPHEUS_VALUE_INT)',
+                    '        return ORPHEUS_ERR_INVALID_ARG;',
+                    '    const int32_t next = v.value.i32;',
+                    f'    *sent = next != last_{tag};',
+                    '    if (!*sent) return ORPHEUS_OK;',
+                    f'    if (next <= 0 || next - 1 != last_{tag}) return ORPHEUS_ERR_PROCESSING;',
+                    f'    if (orpheus_control_get_value("{dst}", "{ready}", &v) || v.type != ORPHEUS_VALUE_BOOL || v.value.b)',
+                    '        return ORPHEUS_ERR_PROCESSING;',
+                    f'    if (orpheus_control_get_bulk("{src}", "{read}", payload, {count}) ||',
+                    f'        orpheus_control_write_bulk("{dst}", "{write}", payload, {count})) return ORPHEUS_ERR_PROCESSING;',
+                    '    v.value.b = true;',
+                    f'    if (orpheus_control_set_value("{dst}", "{ready}", v)) return ORPHEUS_ERR_PROCESSING;',
+                    f'    last_{tag} = next;',
+                    '    return ORPHEUS_OK;',
+                    '}',
+                ])
             lines.extend([
                 f'static uint32_t pending_{sym};',
                 f'static uint64_t sequence_{sym};',
@@ -907,10 +936,14 @@ class CodeGenerator:
                 f'    if (pending_{sym}) return ORPHEUS_ERR_PROCESSING;',
             ])
             if release['release_policy'] == 'external':
+                lines.append('    if (!g_release_handler) return ORPHEUS_ERR_UNSUPPORTED;')
+            if release.get('snapshot_request'):
+                lines.extend(['    int sent = 0;', f'    int result = transfer_request_{sym}(&sent);',
+                              '    if (result || !sent) return result;'])
+            if release['release_policy'] == 'external':
                 endpoint = self._c_escape(release['release_endpoint'])
                 task_name = self._c_escape(release['release_task'])
                 lines.extend([
-                    '    if (!g_release_handler) return ORPHEUS_ERR_UNSUPPORTED;',
                     f'    pending_{sym} = 1;',
                     f'    int rc = g_release_handler(g_release_user, "{endpoint}", "{task_name}", ++sequence_{sym});',
                     f'    if (rc) pending_{sym} = 0;',
@@ -1607,6 +1640,9 @@ class CodeGenerator:
         for d in link_nodes:
             lines.append(f'    orpheus_link_{self._uart_link_sym(d)}_init();')
         for sym in releases:
+            for direction in ("request", "response"):
+                if releases[sym].get("snapshot_" + direction):
+                    lines.append(f'    last_{direction}_{sym} = 0;')
             lines.append(f'    pending_{sym} = 0; sequence_{sym} = 0;')
         lines.append('    g_graph_initialized = 1;')
         lines.append('    return ORPHEUS_OK;')
@@ -1972,6 +2008,9 @@ class CodeGenerator:
                     f'    rc = control_tick("{self._c_escape(task_id)}", NULL);'
                     if task_sequence else f'    rc = control_tick("{self._c_escape(task_id)}");'
                 )
+            if releases.get(task_sym, {}).get("snapshot_response"):
+                guard = '!chain_result && !rc' if task_ctl_links else '!chain_result'
+                lines.append(f'    if ({guard}) {{ int sent; chain_result = transfer_response_{task_sym}(&sent); }}')
             lines.append(f'    g_task_counter_{task_sym}++;')
             lines.append(f'    g_task_frame_index_{task_sym} += advance;')
             lines.append(f'    g_task_timeline_flags_{task_sym} = ORPHEUS_TIMELINE_NONE;')

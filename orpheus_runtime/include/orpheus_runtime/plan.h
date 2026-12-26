@@ -15,7 +15,13 @@ struct HostPortConfig {
     std::string sample_format;
 };
 
+struct SnapshotConfig {
+    std::string src, read, sequence, dst, write, ready;
+    uint32_t count = 0;
+};
+
 struct NodeConfig {
+    SnapshotConfig snapshot_request, snapshot_response;
     std::string id;
     std::string component;
     std::string library_path;

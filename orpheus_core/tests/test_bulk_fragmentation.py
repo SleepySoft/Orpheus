@@ -185,6 +185,7 @@ def test_snapshot_is_fixed_while_algorithm_updates(session):
     live = session.read_bulk("data", "snapshot")
     assert len(set(live)) == 1 and live[0] != snapshot[0]
     send(session, "snapshot", message.BULK_CANCEL, transfer, 0, 0, total)
+    assert session.poll_observations(include_bulk=False) == 1
     assert session.poll_observations() == 2
     assert len(session.snapshot()["probes"]["data"]["snapshot"]) == 2048
 

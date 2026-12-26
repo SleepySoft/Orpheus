@@ -2973,7 +2973,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         downloadUrl={current ? api.downloadUrl(current) : undefined}
         actions={{ openProject, create: doCreate, importExample: doImportExample,
           importModel: () => distillFileRef.current?.click(),
-          save: doSave, autoSave: setAutoSave, layout: autoLayout, parameters: () => setShowParams(true), tuning: () => setTuningProject(current), observation: () => setObservationProject(current), applicationTemplate: () => setApplicationProject(current),
+          save: doSave, autoSave: setAutoSave, layout: autoLayout, parameters: () => setShowParams(true), tuning: () => setTuningProject(current), observation: () => setObservationProject(current),
+          modelBench: policy.separated && (() => setObservationProject(current)), applicationTemplate: () => setApplicationProject(current),
           wrap: wrapSelection, createSub, makeAlter: makeAlterGroup, clearAlter: clearAlterGroup, delete: deleteSelected,
           settings: () => setShowSettings(true), clockTree: () => setShowClockTree(true),
           palette: () => setLeftOpen((value) => !value),
@@ -3228,7 +3229,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           </NodeActionsContext.Provider>
           </CanvasStyleContext.Provider>
         </div>
-        {debug ? <DebugWorkspace project={debug.project} canEdit={editLease.canEdit}
+        {debug ? <DebugWorkspace onBench={policy.separated && (() => { setDebug(null); setObservationProject(current); })}
+          project={debug.project} canEdit={editLease.canEdit}
           graph={debugCanvas.graph} recordingDock={recordingDock} pipelineDock={pipelineDock} onShowResources={handleShowResources}
           onClose={() => setDebug(null)} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
@@ -3348,7 +3350,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           : rt.running || jobProgress || buildingComponents || loading ? $t('运行、构建或载入进行中，请等待停止。') : ''}
         onClose={() => setApplicationProject(null)} />}
       {!debug && current && observationProject === current && <ObservationDialog key={current} project={current}
-        revision={snapshotRef.current?.revision} run={doObservationRun}
+        revision={snapshotRef.current?.revision} run={doObservationRun} environment={activeEnv}
+        saveProfile={policy.separated && editingActive && canEdit ? profile => {
+          setDoc(prev => ({ ...prev, workbench: profile }));
+          setDirty(true);
+          setObservationProject(null);
+          setStatus('已更新当前环境的工作台预设，请保存工程。');
+        } : null}
         blocked={!canEdit || externalChange || dirty || saving || layoutPendingRef.current || rt.running || jobProgress || buildingComponents || loading || rtTarget !== 'local'}
         onClose={() => setObservationProject(null)} />}
       {!debug && current && tuningProject === current && <TuningDataDialog key={current} project={current}

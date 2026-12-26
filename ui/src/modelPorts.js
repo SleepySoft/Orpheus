@@ -39,7 +39,7 @@ export function withoutPort(ports, id) {
   });
 }
 
-const keys = ['graph', 'sample_rate', 'block_size', 'buffer_size', 'tasks', 'task_release_routes', 'model_deliveries', 'flow_mode', 'target',
+const keys = ['graph', 'sample_rate', 'block_size', 'buffer_size', 'tasks', 'task_release_routes', 'model_deliveries', 'workbench', 'flow_mode', 'target',
   'debug_mode', 'control_connections', 'drive_connections', 'bridges', 'graph_parameter_slots',
   'clock_domains', 'trigger_groups', 'sport_bindings', 'algorithm_projection', 'active_compile_config', 'double_bank'];
 export const environmentName = doc => doc.active_environment || '默认环境';
@@ -136,7 +136,7 @@ export function savedPort(port, draft) {
     model_port.drive = { mode: draft.mode || 'active', kind, reference_rate: sample_rate, period_frames: block_size };
     model_port.requires = requires;
   }
-  if (draft.release) model_port.release = { source: draft.source, target: draft.target };
+  if (draft.release) model_port.release = { ...port?.model_port?.release, ...draft.snapshots, source: draft.source, target: draft.target };
   return { ...port, id, type, direction, maps_to, model_port,
     ...(type === 'audio' ? { channels, sample_rate, block_size, sample_format: 'f32' } : {}) };
 }

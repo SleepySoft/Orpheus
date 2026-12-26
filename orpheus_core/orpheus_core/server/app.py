@@ -61,7 +61,7 @@ from orpheus_core.subgraph import flatten_project
 from orpheus_core.todos import collect_todos
 from orpheus_core.tuning_import import inspect_model
 from orpheus_core.server.editor_tuning import EditorTuning, EditorTuningError, MAX_UPLOAD
-from orpheus_core.server.observation import observation_targets, prepare_observation, observation_summary, validate_observation, observation_identity
+from orpheus_core.server.observation import workbench_profile, observation_targets, prepare_observation, observation_summary, validate_observation, observation_identity
 
 RUN_TIMEOUT_SECONDS = 60
 DEVICES_CACHE_SECONDS = 30
@@ -413,7 +413,8 @@ def create_app(project_root: Path, *,
                 state = session.execution_state()
             session.poll_faults()
             if state != 2:
-                session.poll_observations()
+                # 录制已保留选定的数组，停止推进后无法再为 BULK 创建下一块快照。
+                session.poll_observations(include_bulk="--observe-config" not in argv)
             snapshot = session.snapshot()
         except Exception:
             session.stop(timeout=1)
@@ -1678,11 +1679,20 @@ def create_app(project_root: Path, *,
         # Same local dynamic effective graph as the actual offline execution path.
         plan, _ = compile_record(rec, backend="dynamic", local_inline=True)
         require_single_source_host(plan)
-        if any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values()) or len(plan.tasks) > 1:
+        if any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values()) or len(plan.tasks) > 1 + len(plan.model_releases):
             raise HTTPException(400, "Continuous observation supports a single-clock offline graph only")
+        targets = observation_targets(plan)
+        profile = rec.project.extra.get("workbench")
+        if profile is not None:
+            flat = flatten_project(rec.project)
+            try:
+                profile = workbench_profile(plan, targets, profile, flat.interface_bindings)
+            except ValueError as error:
+                profile = {"error": str(error)}
         return {"revision": rec.revision, "plan_identity": observation_identity(plan),
                 "duration_seconds": plan.duration_frames / plan.sample_rate if plan.duration_frames else None,
-                "sample_rate": plan.sample_rate, "targets": observation_targets(plan)}
+                "sample_rate": plan.sample_rate, "tick": plan.schedule["tick"], "targets": targets,
+                "releases": plan.model_releases, "workbench": profile}
 
     def execute_run(name: str, rec, pace: bool, on_progress=None, run_id=None,
                     observation=None) -> dict[str, Any]:
@@ -1703,7 +1713,7 @@ def create_app(project_root: Path, *,
         note = {"execution_note": LOCAL_INLINE_WARNING} if LOCAL_INLINE_WARNING in plan.warnings else {}
         built = []
         has_device = any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values())
-        if observation is not None and (has_device or pace or len(plan.tasks) > 1 or not run_id):
+        if observation is not None and (has_device or pace or len(plan.tasks) > 1 + len(plan.model_releases) or not run_id):
             raise HTTPException(400, "Continuous observation requires a single-clock unpaced offline run job")
         if observation is not None:
             try:

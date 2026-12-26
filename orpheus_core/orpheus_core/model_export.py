@@ -77,6 +77,9 @@ def export_model(project, model_id, output, root, target="auto"):
         for out, port in ports.items():
             if port["direction"] == "output" and f"capture_{out}" in task["nodes"]:
                 calls = f"g_chain_task_{sym}_capture_{out}.calls"
+                if "release" in port:
+                    target = plan.node_configs["capture_" + out]["release_task"]
+                    calls = "sequence_" + generator._sanitized_node_id(target)
                 trigger.extend([f"mp_published_{out} = 0;", f"uint64_t before_{out} = {calls};"])
                 published.append(f"mp_published_{out} = {calls} - before_{out};")
         trigger += [f'int rc = orpheus_graph_process_task_{sym}({task["block_size"]}u);',

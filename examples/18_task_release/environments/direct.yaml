@@ -7,6 +7,7 @@ graph:
   - {id: engine, component: example.s18.control, position: {x: 700, y: 60}}
   connections:
   - {from: 'clock:out', to: 'engine:A'}
+workbench: {blocks: 16}
 model_deliveries:
   - {from: 'engine:release_B', to: 'engine:B', policy: direct, busy: reject}
   - {from: 'engine:release_C', to: 'engine:C', policy: direct, busy: reject}

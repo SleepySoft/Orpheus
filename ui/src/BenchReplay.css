@@ -1,0 +1,15 @@
+.observation-dialog.has-bench { width: min(1140px, 100%); }
+.bench-replay { background: white; border: 1px solid #cbd8e5; border-radius: 10px; padding: 12px; }
+.bench-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin: 5px 0 10px; }
+.bench-nav input[type=range] { flex: 1; min-width: 120px; accent-color: #137f79; }
+.bench-row { display: grid; grid-template-columns: minmax(110px, 19%) 1fr 16%; gap: 10px; align-items: center;
+  border-top: 1px solid #e0e6ee; padding: 8px 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.bench-row svg { display: block; width: 100%; height: 47px; color: #147f82; }
+.bench-row .bench-wave { height: 70px; cursor: crosshair; background: repeating-linear-gradient(90deg,#e5eff5 0 1px,#f6f9fb 1px 10%); }
+.bench-row b, .bench-row small { display: block; }
+.bench-row small { color: #62768c; }
+.bench-row select { max-width: 100%; margin: 3px 0; }
+.bench-counter .bench-wave { color: #644fba; height: 45px; }
+.bench-counter strong { font-size: 18px; }
+.bench-intro { border-left: 4px solid #19867b; background: #e8f4f2; padding: 10px 14px; margin-bottom: 10px; }
+.bench-intro b { font-size: 15px; }

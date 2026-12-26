@@ -284,7 +284,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, re
   </>;
 }
 
-export default function DebugWorkspace({ project, canEdit, onClose, graph, recordingDock, pipelineDock, onShowResources }) {
+export default function DebugWorkspace({ onBench, project, canEdit, onClose, graph, recordingDock, pipelineDock, onShowResources }) {
   const [compact, setCompact] = useState(false);
   const { s, active, busy, failure, stale, refresh, send, openingStep } = useDebugSession(project, canEdit, onClose);
   const pick = graph?.pick;
@@ -316,6 +316,10 @@ export default function DebugWorkspace({ project, canEdit, onClose, graph, recor
       {!canEdit ? <p role="alert">{$t("编辑权已失效。")}</p> : <>
         {busy && <div role="status">{openingStep || $t('正在等待调试宿主确认')}</div>}
         {(failure || stale) && <div role="alert">{failure} {stale}</div>}
+        {onBench && !s?.session_id && !graph?.component && <section className="dbg-card">
+          <button className="dbg-primary" disabled={busy} onClick={onBench}>打开模型工作台</button>
+          <p>按活动环境离线录制，再逐拍查看发布波形和任务执行次数。</p>
+        </section>}
         {!compact && s?.execution_note && <p className="dbg-execution-note"><strong>{$t("执行说明：")}</strong>{s.execution_note}</p>}
         {!s ? !stale && <p role="status">{$t("正在确认会话…")}</p> : s.session_id ?
           <Execution key={s.session_id} {...{ project, compact, s, disabled, busy, send, stale, graph, recordingDock, pipelineDock, onShowResources }} /> :

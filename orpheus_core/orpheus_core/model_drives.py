@@ -62,7 +62,7 @@ def prepare_delivery(instance, ports, graph, tasks, pending, index):
         ])
         result.append(dict(instance=instance, source=source, target=target, release=key,
                            sink=sink, root=root, policy=row["policy"], endpoint=row.get("endpoint", ""),
-                           busy="reject", outlet=port["endpoint"]))
+                           busy="reject", outlet=port["endpoint"], snapshots=snapshot_specs(port["release"])))
     return result
 
 
@@ -118,11 +118,51 @@ def check_path(plan, start, stop, parent, child, registry):
     raise CompileError(f"任务释放 {stop} 与声明的来源驱动没有实际调用路径")
 
 
+def snapshot_specs(relation):
+    return {key: relation[key] for key in ("request", "response") if key in relation}
+
+
+def bind_snapshot(plan, row, direction, spec, claimed):
+    """显式、单项、同实例的数值快照。提交和返回都在串行任务边界完成。"""
+    def endpoint(key):
+        value = spec.get(key) if isinstance(spec, dict) else None
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_/]+:[A-Za-z_][A-Za-z0-9_]*", value):
+            raise CompileError(f"{row['release']} 的 {direction}.{key} 必须是实例路径:资源")
+        node, slot = value.split(":")
+        return row["instance"] + "__" + node.replace("/", "__"), slot
+
+    src, read = endpoint("from")
+    dst, write = endpoint("to")
+    sequence, ready = spec.get("sequence"), spec.get("ready")
+    a, b = row["source_task"], row["target_task"]
+    if direction == "response":
+        a, b = b, a
+    slots = {(x["node"], x["key"]): x for x in plan.id_map if x["node"] in {src, dst}}
+    source, target = slots.get((src, read), {}), slots.get((dst, write), {})
+    if (plan.node_configs.get(src, {}).get("task") != a or plan.node_configs.get(dst, {}).get("task") != b
+            or not isinstance(sequence, str) or not isinstance(ready, str)
+            or source.get("form") != "BULK" or target.get("form") != "BULK"
+            or source.get("type") != "float" or target.get("type") != "float"
+            or source["count"] != target["count"] or not target.get("double_bank")
+            or source["kind"] != "PROBE" or target["kind"] != "TUNE"
+            or slots.get((src, sequence), {}).get("form") != "SCALAR"
+            or slots.get((dst, ready), {}).get("form") != "SCALAR"
+            or slots.get((src, sequence), {}).get("type") != "int"
+            or slots.get((src, sequence), {}).get("kind") != "PROBE"
+            or slots.get((dst, ready), {}).get("type") != "bool"
+            or slots.get((dst, ready), {}).get("kind") != "RTC"
+            or (dst, write) in claimed or (dst, ready) in claimed):
+        raise CompileError(f"{row['release']} 的 {direction} 快照任务、载荷、序号或就绪槽不匹配")
+    claimed.update(((dst, write), (dst, ready)))
+    return dict(src=src, read=read, dst=dst, write=write, sequence=sequence, ready=ready, count=source["count"])
+
+
 def finish_deliveries(plan, rows, drives, registry):
     if not rows:
         return
     plan.model_releases = rows
     tasks = {t["source"]: t for t in plan.tasks}
+    claimed = set()
     for row in rows:
         prefix = row["instance"] + ":"
         start, parent = drives[prefix + row["source"]]
@@ -138,6 +178,8 @@ def finish_deliveries(plan, rows, drives, registry):
         target["activation"] = {"kind": "model_release", "from": prefix + row["release"]}
         sender["release_task"] = target["id"]
         sender["release_policy"] = row["policy"]
+        for key, spec in row.get("snapshots", {}).items():
+            sender["snapshot_" + key] = bind_snapshot(plan, row, key, spec, claimed)
         plan.node_configs[root]["released_entry"] = True
     roots = [t for t in plan.tasks if not t.get("activation")]
     if len(roots) == 1:

@@ -216,6 +216,8 @@ public:
 
     // Execute one block.
     int process_block(uint32_t frame_count);
+    // 离线观测只在根拍结束时读取，子任务计数独立于根时钟。
+    uint64_t task_calls(const std::string& id) const { return task_counters_.at(id); }
 
     // Execute one declared Task entry. Phase 1 is deterministic and caller-serialized;
     // task-local counters and periods are independent from the legacy graph scheduler.
@@ -306,7 +308,18 @@ private:
     struct RegisteredHook { OrpheusHookFn fn; void* ctx; };
     std::map<uint32_t, RegisteredHook> hooks_;         // 外部注册 hook（按 route_id）
     uint64_t block_counter_ = 0;  // for rate-divisor scheduling
-    struct ReleaseState { bool pending = false; uint64_t sequence = 0; };
+    struct Snapshot {
+        const SnapshotConfig* config = nullptr;
+        uint8_t* shadow = nullptr;
+        bool* pending = nullptr;
+        int32_t sequence = 0;
+    };
+    struct ReleaseState {
+        bool pending = false;
+        uint64_t sequence = 0;
+        Snapshot request, response;
+    };
+    int transfer_snapshot(Snapshot& snapshot, bool& sent);
     std::map<std::string, ReleaseState> releases_;
     ReleaseHandler release_handler_ = nullptr;
     void* release_context_ = nullptr;

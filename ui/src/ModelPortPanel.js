@@ -40,6 +40,7 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
   const [d, set] = useState(() => ({
     type, direction, id: port?.id || '', name: meta?.name || '', position: edit.position || meta?.position,
     mode: meta?.drive?.mode || 'active', release: !!(edit.release || meta?.release),
+    snapshots: { request: meta?.release?.request, response: meta?.release?.response },
     source: meta?.release?.source || '', target: meta?.release?.target || '',
     maps_to: port?.maps_to === '@entry:in' ? '@publish:inputs'
       : port?.maps_to || (tick && inputs.length ? '@publish:inputs' : '@unbound:port'),
@@ -83,6 +84,19 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
               (p.model_port.drive.mode === 'triggered' && p.id !== d.source)))
               .map(p => <option key={p.id} value={p.id}>{p.id} · {p.model_port.name}</option>)}
           </select></label>)}
+        {d.release && ['request', 'response'].map(key => {
+          const snapshot = d.snapshots[key];
+          const update = value => patch({ snapshots: { ...d.snapshots, [key]: value } });
+          return <div key={key}>
+            <label>{key === 'request' ? '请求快照' : '回传快照'}
+              <input type="checkbox" checked={!!snapshot} onChange={e => update(e.target.checked ? {} : undefined)}/>
+            </label>
+            {snapshot && [['from', '发送资源', 'source:payload'], ['sequence', '发送序号 ID', 'sequence'],
+              ['to', '接收资源', 'task/packet:payload'], ['ready', '接收就绪 ID', 'ready']].map(([field, label, hint]) =>
+              <label key={field}>{label}<input required placeholder={hint} value={snapshot[field] || ''}
+                onChange={e => update({ ...snapshot, [field]: e.target.value.trim() })}/></label>)}
+          </div>;
+        })}
         {tick && <label>驱动类型<select value={d.mode} onChange={e => patch({ mode: e.target.value })}>
           <option value="active">主动型</option><option value="triggered">需触发型</option>
         </select></label>}

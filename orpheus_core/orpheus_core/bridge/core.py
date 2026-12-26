@@ -267,8 +267,8 @@ class BridgeSession:
         with self._condition:
             self._probes.setdefault(entry["node"], {})[entry["key"]] = value
 
-    def poll_observations(self) -> int:
-        """按 Core Profile 串行读取全部 Probe，返回成功更新数量。"""
+    def poll_observations(self, *, include_bulk: bool = True) -> int:
+        """串行读取 Probe，离线录制结束后可跳过需要下一块边界的 BULK。"""
         updated = 0
         if self.identity_verified and self.hello and self.hello["capabilities"] & message.CAP_HOST_AUDIO:
             try:
@@ -293,6 +293,8 @@ class BridgeSession:
                 continue
             try:
                 if entry["form"] == "BULK":
+                    if not include_bulk:
+                        continue
                     value = self.read_bulk(data_id=entry["id"])
                     with self._condition:
                         self._probes.setdefault(entry["node"], {})[entry["key"]] = value

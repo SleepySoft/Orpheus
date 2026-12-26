@@ -50,6 +50,12 @@ def observation_targets(plan) -> list[dict[str, Any]]:
             targets.append(dict(node=node, kind=direction, name=port, dtype=dtype,
                                 channels=channels, frames=frames, signal_type=sig["type"],
                                 component=cfg["component"], modes=modes))
+    for row in getattr(plan, "model_releases", []):
+        if row["policy"] == "direct":
+            targets.append(dict(node=row["root"], kind="task", name=row["target_task"], dtype="u64",
+                                channels=1, frames=1, signal_type="counter", component=row["instance"],
+                                reference=row["instance"] + ":" + row["target"],
+                                label=row["target"] + " · 执行次数", modes=["block_end"]))
     for slot in plan.id_map:
         node, key = slot["node"], slot["key"]
         cfg = plan.node_configs.get(node)
@@ -66,6 +72,47 @@ def observation_targets(plan) -> list[dict[str, Any]]:
                             component=cfg["component"], label=slot.get("name") or key,
                             modes=["block_end"]))
     return targets
+
+
+def workbench_profile(plan, targets, profile, bindings):
+    """工作台引用用户可见的模型端口或内部资源路径，重新编译后精确解析。"""
+    endpoints = {b["origin"]: b["endpoint"] for b in bindings if b.get("model_port") is not None}
+    catalog = {_key(t): t for t in targets}
+    tracks = []
+    if not isinstance(profile, dict) or type(profile.get("blocks")) is not int or not 1 <= profile["blocks"] <= 100000:
+        raise ValueError("工作台需要 1 至 100000 个根拍")
+    for key, kind in (("tracks", "output"), ("probes", "slot")):
+        items = profile.get(key, [])
+        if not isinstance(items, list):
+            raise ValueError(f"工作台 {key} 需要列表")
+        for item in items:
+            spec = item if isinstance(item, dict) else {"port": item}
+            ref = spec.get("port")
+            if not isinstance(ref, str) or ref.count(":") != 1:
+                raise ValueError("工作台观测点需要实例路径和端口 ID")
+            node, name = endpoints.get(ref, ref).replace("/", "__").split(":")
+            selected_kind = "input" if kind == "output" and spec.get("kind") == "input" else kind
+            target = catalog.get((node, selected_kind, name))
+            if target is None or type(spec.get("channel", 0)) is not int or not 0 <= spec.get("channel", 0) < target["channels"]:
+                raise ValueError(f"工作台观测点或通道已失效：{ref}")
+            mode, every = spec.get("mode", target["modes"][0]), spec.get("every", 1)
+            if mode not in target["modes"] or type(every) is not int or not 1 <= every <= MAX_EVERY:
+                raise ValueError(f"工作台采样设置无效：{ref}")
+            tracks.append(dict(target, label=str(spec.get("name") or ref), reference=ref,
+                               channel=spec.get("channel", 0), mode=mode, every=every))
+    counters = {t["reference"]: t for t in targets if t["kind"] == "task"}
+    selected = profile.get("tasks", list(counters))
+    if not isinstance(selected, list):
+        raise ValueError("工作台 tasks 需要任务端口列表")
+    for ref in selected:
+        if not isinstance(ref, str) or ref not in counters:
+            raise ValueError(f"工作台任务已失效：{ref}")
+        tracks.append(dict(counters[ref], mode="block_end", every=1))
+    if not 1 <= len(tracks) <= MAX_TRACKS or len({_key(t) for t in tracks}) != len(tracks):
+        raise ValueError("工作台请配置 1 至 32 个不重复的观测点")
+    tick = plan.schedule["tick"]
+    return dict(blocks=profile["blocks"], tick=tick, tracks=tracks, releases=plan.model_releases,
+                duration_seconds=profile["blocks"] * tick / plan.sample_rate)
 
 
 def validate_observation(plan, request: Any, *, revision: str) -> dict:

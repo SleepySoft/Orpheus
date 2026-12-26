@@ -227,3 +227,16 @@ interfaces:
 - 两个同定义实例绑定不同源，隔离交付状态。切换画布呈现方式与修改显示名不改契约。删除或重命名公开 ID 后明确报告失效绑定。
 
 现有基础见 [统一组件包](component-packages.md)、[驱动入口与 Buffer 分离](drive-entry-buffer-design.md)、[参数生命周期](../../ADR/0004-parameter-lifecycle-and-visibility.md) 和 [应用模板](application-templates.md)。
+
+## 任务释放快照
+
+在任务释放端口中勾选「请求快照」或「回传快照」，填入相对于当前模型的资源路径和同一节点上的标量 ID。以下为带预热的分析任务。分频出口只确定候选拍，新的请求序号决定是否交付。详见 [ADR-0024](../../ADR/0024-release-snapshots-workbench.md)。
+
+```yaml
+model_port:
+  release:
+    source: block
+    target: estimate
+    request: {from: 'capture:payload', sequence: sequence, to: 'slow/packet:payload', ready: ready}
+    response: {from: 'slow/levels:payload', sequence: sequence, to: 'consume:payload', ready: ready}
+```

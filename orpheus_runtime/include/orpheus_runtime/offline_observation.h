@@ -116,7 +116,12 @@ class OfflineRecording final : public OfflineObserver {
 public:
     OfflineRecording(Runtime& runtime, const Plan& plan, const std::string& config_path,
                      const std::string& output_path) {
-        if (plan.tasks.size() > 1) throw std::invalid_argument("Observation supports the single-clock offline host only");
+        std::set<std::string> released;
+        for (const auto& pair : plan.node_configs) {
+            const auto& cfg = pair.second;
+            if (cfg.release_policy == "direct") released.insert(cfg.release_task);
+        }
+        if (plan.tasks.size() > released.size() + 1) throw std::invalid_argument("Observation supports the single-clock offline host only");
         for (const auto& kv : plan.node_configs) {
             if (kv.second.component == "orpheus.builtin.device_in" ||
                 kv.second.component == "orpheus.builtin.device_out")
@@ -151,7 +156,11 @@ public:
             if (ni == plan.node_configs.end())
                 throw std::invalid_argument("Observation node not in compiled model: " + t.node);
             const auto& nc = ni->second;
-            if (t.kind == "slot") {
+            if (t.kind == "task") {
+                if (t.mode != "block_end" || !nc.released_entry || nc.task != t.name || !released.count(t.name))
+                    throw std::invalid_argument("只能在根拍末观察直接交付的子任务");
+                t.channels = 1; t.capacity = 1; t.dtype = "u64";
+            } else if (t.kind == "slot") {
                 if (t.mode != "block_end" || !runtime.lookup_id(t.node, t.name, &t.id))
                     throw std::invalid_argument("Invalid observation slot: " + t.node + ":" + t.name);
                 OrpheusResolvedData d{};
@@ -240,7 +249,10 @@ public:
                 std::string error = valid ? "" : "block_failed";
                 uint32_t values_frames = 0;
                 Json values = Json::array();
-                if (valid && t.kind == "slot") {
+                if (valid && t.kind == "task") {
+                    values.push_back(runtime.task_calls(t.name));
+                    values_frames = 1;
+                } else if (valid && t.kind == "slot") {
                     int read_rc = ORPHEUS_OK;
                     if (t.form == ORPHEUS_FORM_SCALAR) {
                         OrpheusValue v{}; read_rc = runtime.read_id(t.id, &v);

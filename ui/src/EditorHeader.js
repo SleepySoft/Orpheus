@@ -246,6 +246,8 @@ export default function EditorHeader({ activity, project, projects, examples, ed
           {command($t('调音数据'), $t('选择下次启动使用的调音组，准备并导出实际快照'), 'tuning', noProject)}
         </MenuGroup>
         <MenuGroup title={$t("音频调试")}>
+          {actions.modelBench && command('模型工作台', '按活动环境预设录制模型端口、任务和探针，逐拍查看波形', 'modelBench',
+            buildReason || (dirty ? $t('请先保存工程') : '') || (isSerial ? $t('仅支持本机离线') : ''))}
           {actions.observation && command($t('连续观测'), $t('本机离线持续记录指定端口与数据ID'), 'observation', buildReason || (dirty ? $t('请先保存工程') : '') || (isSerial ? $t('仅支持本机离线') : ''))}
           {command($t('音频调试工作台'), $t('选择观察点、断点和单步。独立会话，不启动普通播放。'), 'debugWorkspace',
             buildReason || (dirty ? $t('请先保存工程') : '') || (isSerial ? $t('调试工作台仅支持本机') : ''))}

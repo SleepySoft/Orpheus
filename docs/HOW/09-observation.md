@@ -80,3 +80,21 @@ UI 使用共享 Plot 组件渲染波形和曲线。它统一坐标轴、网格�
 
 详见 [[reference/plot-widget|共用绘图组件设计]]。
 
+## 模型工作台
+
+打开模型工程，选好活动环境并保存，进入「构建与运行 → 模型工作台」。例 18 的「直接调用」预置 16 拍。点击「运行并记录」，在执行计数旁跳到第 7 拍，可看到 B 第四次执行和 C 第一次执行。根拍从 0 开始。调节游标、点击波形或切换通道可以检查原始记录。轨道独立缩放，比较幅度时看峰值和 RMS。没有发布的拍留空。
+
+「写入环境预设」只在正在编辑活动环境时可用，写入后保存工程。预设位于对应的环境 YAML。
+
+```yaml
+workbench:
+  blocks: 352
+  tracks:
+    - {name: 主输出, port: 'engine:out', channel: 0}
+    - {name: 输入源, port: 'source:out', channel: 1}
+  probes:
+    - {name: 结果版本, port: 'engine/estimate/levels:sequence'}
+  tasks: ['engine:B']
+```
+
+tracks 选择输出，指定 kind 为 input 时选择内部输入。channel 从 0 开始，界面从 CH 1 开始。mode 取 publication 或 block_end，every 可降低记录频率。tasks 缺省加入所有直接交付任务，空数组表示不记录任务。最多 32 条轨道，录制时长受输入长度、600 秒、文件预算共同限制。浏览器回放上限 32 MiB，较大记录请下载 JSONL。详见 [ADR-0024](../ADR/0024-release-snapshots-workbench.md)。

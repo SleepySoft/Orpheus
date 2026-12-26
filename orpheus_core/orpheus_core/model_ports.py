@@ -6,7 +6,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 from .compiler import CompileError, GraphCompiler
-from .model_drives import prepare_delivery, validate_drives
+from .model_drives import prepare_delivery, snapshot_specs, validate_drives
 from .project import Connection, Graph, Node, PortRef, Project, Task
 
 # 纯音频算法无需显式摆放一个空的处理节点。该入口只负责发布已准备的数据。
@@ -259,6 +259,7 @@ def isolated_model(project, model_id, target="auto"):
             target = port["release"]["target"]
             rows.append(dict(instance="model", source=port["release"]["source"], target=target,
                              release=key, sink="capture_" + key, root="drive_" + target,
+                             snapshots=snapshot_specs(port["release"]),
                              policy="external", endpoint=key, busy="reject", outlet=port["endpoint"]))
     anchors = {"model:" + p["id"]: (next((b["endpoint"].split(":")[0] for b in flat.interface_bindings
                 if b["origin"] == "model:" + p["id"]), "drive_" + p["id"]), p["drive"]) for p in drives}

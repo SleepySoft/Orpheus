@@ -1,4 +1,12 @@
 {
+  "definitions": {
+    "snapshot": {
+      "type": "object", "required": ["from", "sequence", "to", "ready"], "additionalProperties": false,
+      "properties": {
+        "from": {"type": "string"}, "sequence": {"type": "string"},
+        "to": {"type": "string"}, "ready": {"type": "string"}
+      }
+    }},
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Orpheus Component Manifest",
   "type": "object",
@@ -161,9 +169,14 @@
                 "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
               },
               "requires": { "type": "array", "items": { "type": "string" } },
+              "release": {"type": "object", "properties": {
+                "source": {"type": "string"}, "target": {"type": "string"},
+                "request": {"$ref": "#/definitions/snapshot"}, "response": {"$ref": "#/definitions/snapshot"}
+              }},
               "drive": {
                 "type": "object",
                 "properties": {
+                  "mode": {"enum": ["active", "triggered"]},
                   "kind": { "enum": ["periodic", "event"] },
                   "reference_rate": { "type": "integer", "minimum": 1 },
                   "period_frames": { "type": "integer", "minimum": 1 }

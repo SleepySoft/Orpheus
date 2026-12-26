@@ -705,6 +705,39 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
         }
     }
 
+    // 在准备阶段绑定快照目标，音频线程不构造键、不分配临时空间。
+    auto bind_snapshot = [&](Snapshot& target, const SnapshotConfig& spec) {
+        if (spec.src.empty()) return true;
+        const auto key = spec.dst + "\x1f" + spec.write;
+        auto shadow = bulk_shadow_map_.find(key);
+        if (!spec.count || shadow == bulk_shadow_map_.end() ||
+            bulk_span_map_.at(key) != sizeof(float) * spec.count) return false;
+        auto src = instances_.find(spec.src);
+        if (src == instances_.end()) return false;
+        auto slot = src->second->slot_index.find(spec.read);
+        if (slot == src->second->slot_index.end()) return false;
+        auto& info = src->second->slots[slot->second];
+        if (info.count != spec.count || info.size != sizeof(float) || info.type != ORPHEUS_VALUE_FLOAT)
+            return false;
+        auto dst = instances_.find(spec.dst);
+        if (dst == instances_.end()) return false;
+        auto output = dst->second->slot_index.find(spec.write);
+        if (output == dst->second->slot_index.end()) return false;
+        const auto& receiving = dst->second->slots[output->second];
+        if (receiving.count != spec.count || receiving.type != ORPHEUS_VALUE_FLOAT) return false;
+        target.config = &spec;
+        target.shadow = shadow->second;
+        target.pending = &bulk_pending_.at(key);
+        return true;
+    };
+    for (const auto& entry : plan_.node_configs) {
+        const auto& cfg = entry.second;
+        if (cfg.release_task.empty()) continue;
+        auto& state = releases_.at(cfg.release_task);
+        if (!bind_snapshot(state.request, cfg.snapshot_request) ||
+            !bind_snapshot(state.response, cfg.snapshot_response)) return ORPHEUS_ERR_INVALID_ARG;
+    }
+
     // 数据 ID 索引：plan.id_map → 条目（指向 plan_ 内部存储，加载后不再变动）
     id_index_.clear();
     key_to_id_.clear();
@@ -2289,10 +2322,35 @@ int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
     return execute_task(task_id, frame_count);
 }
 
+int Runtime::transfer_snapshot(Snapshot& snapshot, bool& sent) {
+    sent = true;
+    if (!snapshot.config) return ORPHEUS_OK;
+    const auto& s = *snapshot.config;
+    OrpheusValue value{};
+    int rc = get_parameter(s.src, s.sequence, &value);
+    if (rc || value.type != ORPHEUS_VALUE_INT) return ORPHEUS_ERR_INVALID_ARG;
+    const auto next = value.value.i32;
+    if (next == snapshot.sequence) { sent = false; return ORPHEUS_OK; }
+    if (next <= 0 || next - 1 != snapshot.sequence || *snapshot.pending) return ORPHEUS_ERR_PROCESSING;
+    rc = get_parameter(s.dst, s.ready, &value);
+    if (rc || value.type != ORPHEUS_VALUE_BOOL || value.value.b) return ORPHEUS_ERR_PROCESSING;
+    rc = get_bulk(s.src, s.read, snapshot.shadow, s.count);
+    if (rc) return rc;
+    value.value.b = true;
+    rc = set_parameter(s.dst, s.ready, value);
+    if (rc) return rc;
+    *snapshot.pending = true;
+    snapshot.sequence = next;
+    return ORPHEUS_OK;
+}
+
 int Runtime::dispatch_release(const NodeConfig& cfg) {
     auto& state = releases_.at(cfg.release_task);
     if (state.pending) return ORPHEUS_ERR_PROCESSING;
     if (cfg.release_policy != "direct" && !release_handler_) return ORPHEUS_ERR_UNSUPPORTED;
+    bool sent;
+    const int result = transfer_snapshot(state.request, sent);
+    if (result || !sent) return result;
     state.pending = true;
     ++state.sequence;
     if (cfg.release_policy == "direct") return execute_task(cfg.release_task, 0);
@@ -2334,7 +2392,11 @@ int Runtime::execute_task(const std::string& task_id, uint32_t frame_count) {
     const OrpheusChainRun run{counter, frame_count, timeline_flags,
                               timeline_epoch_, nullptr, true};
     const int result = process_chain(task_chains_.at(task_id), run);
-    const int control_result = control_tick_for_task(&task_id);
+    int control_result = control_tick_for_task(&task_id);
+    if (!result && !control_result && release != releases_.end()) {
+        bool sent;
+        control_result = transfer_snapshot(release->second.response, sent);
+    }
     counter++;
     frame_index += advance;
     timeline_flags = ORPHEUS_TIMELINE_NONE;

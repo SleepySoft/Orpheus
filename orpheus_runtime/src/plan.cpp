@@ -196,6 +196,19 @@ static Plan load_plan(const std::string& path, bool replay) {
         cfg.frames = it.value().value("frames", 0u);
         cfg.frame_step = it.value().value("frame_step", 0u);
         cfg.frame_origin = it.value().value("frame_origin", UINT64_C(0));
+        auto snapshot = [&](const char* key, SnapshotConfig& s) {
+            if (!it.value().contains(key)) return;
+            const auto& v = it.value().at(key);
+            s.src = v.at("src").get<std::string>();
+            s.read = v.at("read").get<std::string>();
+            s.sequence = v.at("sequence").get<std::string>();
+            s.dst = v.at("dst").get<std::string>();
+            s.write = v.at("write").get<std::string>();
+            s.ready = v.at("ready").get<std::string>();
+            s.count = v.at("count").get<uint32_t>();
+        };
+        snapshot("snapshot_request", cfg.snapshot_request);
+        snapshot("snapshot_response", cfg.snapshot_response);
         cfg.released_entry = it.value().value("released_entry", false);
         cfg.release_task = it.value().value("release_task", "");
         cfg.release_policy = it.value().value("release_policy", "");

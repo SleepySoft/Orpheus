@@ -4,16 +4,17 @@ import * as api from './api';
 import { t as $t } from './i18n';
 import './TuningDataDialog.css';
 import './ObservationDialog.css';
+import BenchReplay from './BenchReplay';
 
 export const targetKey = target => JSON.stringify([target.node, target.kind, target.name]);
-const kindLabel = kind => ({ input: '输入端口', output: '输出端口', slot: '数据 ID' }[kind] || kind);
+const kindLabel = kind => ({ input: '输入端口', output: '输出端口', slot: '数据 ID', task: '任务' }[kind] || kind);
 const modeLabel = mode => mode === 'publication' ? '每次实际发布' : '主块末快照';
 const details = error => {
   const message = api.errorDetail(error);
   return typeof message === 'string' ? message : JSON.stringify(message);
 };
 
-export default function ObservationDialog({ project, revision, blocked, run, onClose }) {
+export default function ObservationDialog({ project, revision, blocked, run, onClose, environment, saveProfile }) {
   const [catalog, setCatalog] = useState(null);
   const [chosen, setChosen] = useState([]);
   const [search, setSearch] = useState('');
@@ -29,12 +30,17 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
 
   const refresh = async () => {
     if (active.current) return;
-    active.current = true; setPending('targets'); setError(''); setCatalog(null);
+    active.current = true; setPending('targets'); setError(''); setCatalog(null); setResult(null);
     try {
       const info = await api.getObservationTargets(project);
       if (!mounted.current) return;
       if (info.revision !== revision) throw new Error($t('工程版本已经变化，请保存后重开。'));
       setCatalog(info);
+      if (info.workbench?.tracks) {
+        setChosen(info.workbench.tracks);
+        setDuration(String(info.workbench.duration_seconds));
+        return;
+      }
       // A new compiled catalog must explicitly revalidate every selector.
       setChosen(previous => previous.filter(item => info.targets.some(t =>
         targetKey(t) === targetKey(item) && t.modes.includes(item.mode))));
@@ -83,17 +89,28 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
           ({ node, name, kind: selectorKind, mode, every: Number(every) })) });
       if (!mounted.current) return;
       if (!response.observation) throw new Error($t('运行未返回连续观测记录'));
-      setResult({ ...response.observation, run_status: response.status });
+      setResult({ ...response.observation, run_status: response.status, selection: chosen });
+      panel.current?.querySelector('.tuning-content')?.scrollTo?.(0, 0);
     } catch (e) { if (mounted.current) setError(details(e)); }
     finally { if (mounted.current) setPending(''); active.current = false; }
+  };
+  const bench = catalog?.workbench;
+  const blocks = catalog?.tick && durationNumber ? Math.round(durationNumber * catalog.sample_rate / catalog.tick) : 0;
+  const save = () => {
+    const point = t => ({ name: t.label || t.node + ':' + t.name,
+      port: t.reference || t.node + ':' + t.name, kind: t.kind, channel: t.channel || 0,
+      mode: t.mode, every: Number(t.every) });
+    saveProfile({ blocks, tracks: chosen.filter(t => ['input', 'output'].includes(t.kind)).map(point),
+      tasks: chosen.filter(t => t.kind === 'task').map(t => t.reference),
+      probes: chosen.filter(t => t.kind === 'slot').map(point) });
   };
   const close = () => { if (!busy) onClose(); };
 
   return createPortal(<div className="tuning-backdrop">
-    <section className="tuning-dialog observation-dialog" role="dialog" aria-modal="true"
+    <section className={'tuning-dialog observation-dialog' + (environment ? ' has-bench' : '')} role="dialog" aria-modal="true"
       aria-label={$t('连续观测')} tabIndex={-1} ref={panel}
       onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}>
-      <header><div><h2>{$t('连续观测')}</h2><p>{project}</p></div>
+      <header><div><h2>{environment ? '模型工作台 · ' + environment : $t('连续观测')}</h2><p>{project}</p></div>
         <button type="button" disabled={busy} onClick={close} aria-label={$t('关闭')}>×</button></header>
       <div className="tuning-content">
         <p>{$t('仅本机全速离线单时钟运行；从已编译图精确选择内部端口和数据ID。录制不会改变算法或添加测试节点。')}</p>
@@ -101,12 +118,30 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
         {stale && <p className="tuning-warning">{$t('工程版本变化；请刷新端口并确认选择。')}</p>}
         {error && <div role="alert" className="tuning-error">{error}</div>}
         {pending && <div role="status" className="tuning-pending">{pending === 'targets' ? $t('编译并读取目标…') : $t('离线运行与记录中…')}</div>}
+        {bench?.error && <p role="alert">{bench.error}</p>}
+        {environment && catalog && <div className="bench-intro">
+          <b>{catalog.sample_rate} Hz · 每根拍 {catalog.tick} 帧 · {chosen.length} 条轨道</b>
+          <div className="bench-nav"><label>录制根拍数 <input type="number" min="1" max="100000" disabled={locked}
+            value={blocks || ''} onChange={e => setDuration(e.target.value ? String(Number(e.target.value) * catalog.tick / catalog.sample_rate) : '')}/></label>
+            {bench?.tracks && <button type="button" disabled={locked} onClick={() => {
+              setChosen(bench.tracks); setDuration(String(bench.duration_seconds));
+            }}>恢复环境预设</button>}
+            {saveProfile && <button type="button" disabled={locked || !validTracks || !validDuration || !blocks || blocks > 100000}
+              onClick={save}>写入环境预设</button>}
+          </div>
+          {catalog.releases?.map(r => <div key={r.sink}>{r.instance} · {r.source} → {r.steps.map(s =>
+            s.pattern || ('÷' + s.every + ' 相位 ' + s.phase)).join(' → ')} → {r.target} · 直接调用
+            {r.snapshots?.request && ' · 仅在新快照就绪后交付'}</div>)}
+          {chosen.map(t => t.label || t.node + ':' + t.name).join('  ·  ')}
+        </div>}
+        {environment && result?.artifact && result.status === 'complete' &&
+          <BenchReplay result={result} project={project} tickFrames={catalog.tick} rate={catalog.sample_rate}/>}
         <fieldset><legend>{$t('选择观测目标')}</legend>
           <div className="tuning-toolbar">
             <button type="button" disabled={!!blocked || busy} onClick={refresh}>{$t('刷新已编译目标')}</button>
             <input type="search" aria-label={$t('搜索目标')} placeholder={$t('实例路径、端口、数据ID')} value={search} onChange={e => setSearch(e.target.value)} />
             <select aria-label={$t('目标类型')} value={kind} onChange={e => setKind(e.target.value)}>
-              {['all','output','input','slot'].map(k => <option key={k} value={k}>{$t(k === 'all' ? '全部' : kindLabel(k))}</option>)}
+              {['all','output','input','slot','task'].map(k => <option key={k} value={k}>{$t(k === 'all' ? '全部' : kindLabel(k))}</option>)}
             </select>
             <small>{matching.length} {$t('个目标')}</small>
           </div>
@@ -126,12 +161,16 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
           <small>{$t('发布：记录真实交付前的缓冲与发布序号。快照：主块执行完成后读取，可能仍是历史值，不表示新发布。')}</small>
           {chosen.map(item => <div className="observation-selected" key={targetKey(item)}>
             <b>{item.node}:{item.name}</b>
+            {environment && item.channels > 1 && <label>默认通道 <input type="number" min="1" max={item.channels}
+              disabled={locked} value={(item.channel || 0) + 1} onChange={e => change(item, {
+                channel: Math.max(0, Math.min(item.channels - 1, Number(e.target.value) - 1)),
+              })}/></label>}
             <div>
               <select disabled={locked} aria-label={$t('采样边界 {0}', [item.name])} value={item.mode}
                 onChange={e => change(item, { mode: e.target.value })}>
                 {item.modes.map(mode => <option key={mode} value={mode}>{$t(modeLabel(mode))}</option>)}</select>
               <label>{$t('每 N 次')} <input type="number" min="1" max="1000000" step="1"
-                aria-label={$t('采样间隔 {0}', [item.name])} disabled={locked} value={item.every}
+                aria-label={$t('采样间隔 {0}', [item.name])} disabled={locked || item.kind === 'task'} value={item.every}
                 onChange={e => change(item, { every: e.target.value })} /></label>
               <button type="button" disabled={locked} onClick={() => setChosen(prev => prev.filter(t => targetKey(t) !== targetKey(item)))}>{$t('移除')}</button>
             </div>
