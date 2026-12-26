@@ -152,6 +152,25 @@
           },
           "is_variable": { "type": "boolean" },
           "channels_param": { "type": "string" },
+          "model_port": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string" },
+              "position": {
+                "type": "object", "required": ["x", "y"],
+                "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+              },
+              "requires": { "type": "array", "items": { "type": "string" } },
+              "drive": {
+                "type": "object",
+                "properties": {
+                  "kind": { "enum": ["periodic", "event"] },
+                  "reference_rate": { "type": "integer", "minimum": 1 },
+                  "period_frames": { "type": "integer", "minimum": 1 }
+                }
+              }
+            }
+          },
           "maps_to": { "type": "string", "description": "Composite implementation boundary target: direct_child:port" },
           "bindable": false,
           "control_source": false,

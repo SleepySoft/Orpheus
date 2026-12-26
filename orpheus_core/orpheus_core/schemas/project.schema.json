@@ -5,6 +5,21 @@
   "required": ["version", "graph"],
   "properties": {
     "version": { "type": "string" },
+    "active_environment": { "type": "string", "minLength": 1 },
+    "environments": {
+      "type": "array",
+      "items": {
+        "type": "object", "required": ["name", "settings"],
+        "properties": {
+          "name": { "type": "string", "minLength": 1 },
+          "settings": {
+            "type": "object", "required": ["graph"],
+            "properties": { "graph": { "$ref": "#/definitions/graph" } }
+          },
+          "layout": { "type": "object" }
+        }
+      }
+    },
     "compile_macros": {"type": "object"},
     "compile_configs": {"type": "object"},
     "active_compile_config": {"type": "string"},
@@ -252,6 +267,25 @@
               "properties": {
                 "id": { "type": "string" },
                 "direction": { "enum": ["input", "output"] },
+                "model_port": {
+                  "type": "object",
+                  "properties": {
+                    "name": { "type": "string" },
+                    "position": {
+                      "type": "object", "required": ["x", "y"],
+                      "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
+                    },
+                    "requires": { "type": "array", "items": { "type": "string" } },
+                    "drive": {
+                      "type": "object",
+                      "properties": {
+                        "kind": { "enum": ["periodic", "event"] },
+                        "reference_rate": { "type": "integer", "minimum": 1 },
+                        "period_frames": { "type": "integer", "minimum": 1 }
+                      }
+                    }
+                  }
+                },
                 "maps_to": { "type": "string" },
                 "propagate_drive": { "type": "boolean" },
                 "ui_role": { "enum": ["primary", "auxiliary"] }

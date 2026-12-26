@@ -1,0 +1,218 @@
+"""模型端口声明、环境对接和独立模型编译。"""
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from dataclasses import replace
+
+from .compiler import CompileError, GraphCompiler
+from .project import Connection, Graph, Node, PortRef, Project, Task
+
+# 纯音频算法无需显式摆放一个空的处理节点。该入口只负责发布已准备的数据。
+ENTRY = "@entry:in"
+
+
+def resolve_entry(sub):
+    virtual = [p for p in sub.ports if p.model_port is not None and p.maps_to == ENTRY]
+    if not virtual:
+        return sub
+    graph = replace(sub.graph, nodes=dict(sub.graph.nodes))
+    ports = list(sub.ports)
+    for port in virtual:
+        name = f"entry_{port.id}"
+        if name in graph.nodes or port.signature.get("type") != "trigger" or port.direction != "input":
+            raise CompileError(f"模型端口 {sub.id}:{port.id} 无法创建驱动入口 {name}")
+        graph.nodes[name] = Node(name, "orpheus.builtin.trigger_divider", params={"factor": 1, "phase": 0})
+        ports[ports.index(port)] = replace(port, maps_to=f"{name}:in")
+    return replace(sub, graph=graph, ports=ports)
+
+
+def contract(instance, bindings):
+    """规格解析不读取环境设备，按声明顺序构建本实例的端口目录。"""
+    ports = {}
+    for b in bindings:
+        key = b["origin"].split(":")[-1]
+        m, sig = b["model_port"], b["signature"]
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or key in ports or not isinstance(m, dict):
+            raise CompileError(f"模型端口 {instance}:{key} 声明非法或重复")
+        kind = sig.get("type")
+        if b["direction"] == "input" and any(
+                p["direction"] == "input" and p["endpoint"] == b["endpoint"]
+                for p in ports.values()) and b["endpoint"] != ENTRY:
+            raise CompileError(f"模型端口 {instance}:{key} 重复映射同一输入 {b['endpoint']}")
+        port = {"id": key, "direction": b["direction"], "type": kind,
+                "endpoint": b["endpoint"], "name": m.get("name", key)}
+        if kind == "audio":
+            for field, limit in (("sample_rate", 192000), ("channels", 64), ("block_size", 8192)):
+                v = sig.get(field)
+                if type(v) is not int or not 1 <= v <= limit:
+                    raise CompileError(f"模型端口 {instance}:{key} 的 {field} 必须是 1 到 {limit} 的整数")
+                port[field] = v
+            if sig.get("sample_format", "f32") != "f32" or port["channels"] * port["block_size"] > 8192:
+                raise CompileError(f"模型端口 {instance}:{key} 需要交错 f32，每块不超过 8192 个样本")
+            port.update(sample_format="f32", samples=port["channels"] * port["block_size"])
+        elif kind == "trigger":
+            if b["direction"] == "input":
+                drive = m.get("drive", {})
+                if (not isinstance(drive, dict) or drive.get("kind") not in ("periodic", "event")
+                        or any(type(drive.get(k)) is not int or not 1 <= drive[k] <= 192000
+                               for k in ("reference_rate", "period_frames"))):
+                    raise CompileError(f"模型端口 {instance}:{key} 需要驱动类型、参考速率和帧长")
+                port["drive"] = drive
+                port["requires"] = m.get("requires", [])
+        else:
+            raise CompileError(f"模型端口 {instance}:{key} 只支持音频或驱动")
+        ports[key] = port
+
+    inputs = {k for k, p in ports.items() if p["type"] == "audio" and p["direction"] == "input"}
+    used = set()
+    drives = [p for p in ports.values() if "drive" in p]
+    if not drives:
+        raise CompileError(f"模型 {instance} 缺少驱动输入")
+    for tick in drives:
+        keys = tick["requires"]
+        if not isinstance(keys, list):
+            raise CompileError(f"模型 {instance} 驱动依赖必须是有序列表")
+        for key in keys:
+            if not isinstance(key, str) or key not in inputs or key in used:
+                raise CompileError(f"模型 {instance} 驱动 {tick['id']} 的音频依赖 {key} 无效或重复")
+            p = ports[key]
+            if (p["sample_rate"], p["block_size"]) != (
+                    tick["drive"]["reference_rate"], tick["drive"]["period_frames"]):
+                raise CompileError(f"模型端口 {instance}:{key} 与驱动 {tick['id']} 的参考速率或块长不符")
+            used.add(key)
+    if inputs - used:
+        raise CompileError(f"模型 {instance} 音频输入未指定驱动：{sorted(inputs - used)}")
+    return ports
+
+
+def bind_environment(project):
+    """将端口关系编译为普通的同拍检查链，保持原图及预览端点不变。"""
+    groups = {}
+    for b in project.interface_bindings:
+        if b.get("model_port") is not None:
+            groups.setdefault(b["instance"], []).append(b)
+    if not groups:
+        return project, []
+    if project.flow_mode != "task_sequence":
+        raise CompileError("模型端口需要显式任务顺序（task_sequence）")
+    graph = deepcopy(project.graph)
+    entries = []
+    for index, (instance, bindings) in enumerate(groups.items()):
+        ports = contract(instance, bindings)
+        incoming = {}
+        for key, port in ports.items():
+            endpoint = port["endpoint"]
+            if port["direction"] == "output":
+                if not any(str(c.from_ref) == endpoint for c in graph.connections):
+                    raise CompileError(f"模型端口 {instance}:{key} 缺少接收端")
+                continue
+            # 旧的独立执行边会绕过就绪检查，模型入口只能通过具名接口调用。
+            if any(str(c.to_ref) == endpoint for c in project.drive_connections):
+                raise CompileError(f"模型端口 {instance}:{key} 不允许额外的执行边，请绑定具名接口")
+            links = [c for c in graph.connections if str(c.to_ref) == endpoint]
+            if len(links) != 1:
+                raise CompileError(f"模型端口 {instance}:{key} 必须且只能绑定一个来源")
+            if (str(links[0].from_ref), endpoint) in graph.drive_barriers:
+                raise CompileError(f"模型端口 {instance}:{key} 不允许关闭交付")
+            incoming[key] = links[0]
+        for key, tick in ports.items():
+            if "drive" not in tick:
+                continue
+            trigger = incoming[key]
+            entries.append((trigger.to_ref.node_id, f"{instance}:{key}", tick["drive"]))
+            source = trigger.from_ref
+            # 同一个源的音频输出也可以显式绑定为触发，先完成该路准备。
+            automatic = [k for k in tick["requires"] if incoming[k].from_ref == source]
+            if len(automatic) > 1:
+                raise CompileError(f"驱动 {instance}:{key} 的音频触发来源重复")
+            releases = {}
+            for audio in automatic + [k for k in tick["requires"] if k not in automatic]:
+                port = ports[audio]
+                link = incoming[audio]
+                old = link.to_ref
+                gate, reader = f"mp{index}_check_{audio}", f"mp{index}_read_{audio}"
+                if gate in graph.nodes or reader in graph.nodes:
+                    raise CompileError(f"模型端口 {instance}:{audio} 的适配节点与已有节点重名")
+                graph.nodes[gate] = Node(gate, "orpheus.builtin.audio_checkpoint",
+                                         params={"channels": port["channels"], "self_tick": audio in automatic})
+                graph.nodes[reader] = Node(reader, "orpheus.builtin.host_audio",
+                                           params={"channels": port["channels"], "mode": 0})
+                link.to_ref = PortRef(gate, "in")
+                if audio not in automatic:
+                    graph.connections.append(Connection(source, PortRef(gate, "tick")))
+                source = PortRef(gate, "ready")
+                graph.connections.append(Connection(PortRef(gate, "stored"), PortRef(reader, "in")))
+                graph.drive_barriers.add((f"{gate}:stored", f"{reader}:in"))
+                graph.connections.append(Connection(PortRef(reader, "out"), old))
+                releases[audio] = reader
+            if releases:
+                graph.connections.remove(trigger)
+                for audio in tick["requires"]:
+                    graph.connections.append(Connection(source, PortRef(releases[audio], "tick")))
+                graph.connections.append(Connection(source, trigger.to_ref))
+    return replace(project, graph=graph), entries
+
+
+def isolated_model(project, model_id, target="auto"):
+    """只用模型定义及其依赖构造独立调用入口，不继承当前环境节点和时钟。"""
+    from .subgraph import flatten_project
+    sub = next((s for s in project.subcomponents if s.id == model_id), None)
+    if not sub:
+        raise CompileError(f"没有找到模型 {model_id}")
+    bindings = [{"origin": p.id, "endpoint": p.maps_to, "direction": p.direction,
+                 "signature": p.signature, "model_port": p.model_port}
+                for p in sub.ports if p.model_port is not None]
+    ports = contract(model_id, bindings)
+    drives = [p for p in ports.values() if "drive" in p]
+    first = drives[0]["drive"]
+    graph = Graph(nodes={"model": Node("model", model_id)})
+    tasks = {}
+    for tick in drives:
+        root = "drive_" + tick["id"]
+        spec = tick["drive"]
+        tasks[root] = Task(root, root, spec["reference_rate"], spec["period_frames"])
+        graph.nodes[root] = Node(root, "orpheus.builtin.task_source", task=root,
+                                 params={"period_frames": spec["period_frames"]})
+        for key in tick["requires"]:
+            name = "supply_" + key
+            graph.nodes[name] = Node(name, "orpheus.builtin.host_audio", task=root,
+                                     params={"channels": ports[key]["channels"], "mode": 0})
+            graph.connections.extend([Connection(PortRef(root, "out"), PortRef(name, "tick")),
+                                      Connection(PortRef(name, "out"), PortRef("model", key))])
+        graph.connections.append(Connection(PortRef(root, "out"), PortRef("model", tick["id"])))
+    for key, port in ports.items():
+        if port["direction"] != "output":
+            continue
+        name = "capture_" + key
+        if port["type"] == "audio":
+            graph.nodes[name] = Node(name, "orpheus.builtin.host_audio",
+                                     params={"channels": port["channels"], "mode": 1})
+        else:
+            graph.nodes[name] = Node(name, "orpheus.builtin.trigger_divider", params={"factor": 1, "phase": 0})
+        graph.connections.append(Connection(PortRef("model", key), PortRef(name, "in")))
+    available = {s.id: s for s in project.subcomponents}
+    needed = {}
+
+    def include(s):
+        if s.id in needed:
+            return
+        needed[s.id] = s
+        for node in s.graph.nodes.values():
+            child = available.get(node.component.removeprefix("sub:"))
+            if child:
+                include(child)
+
+    include(sub)
+    isolated = Project(graph=graph, flow_mode="task_sequence", registry=project.registry,
+                       tasks=tasks, subcomponents=list(needed.values()), target=target or "auto",
+                       sample_rate=first["reference_rate"], block_size=first["period_frames"],
+                       root_dir=project.root_dir)
+    flat = flatten_project(isolated)
+    # 独立 C 入口已在调用 Task 前统一检查整组输入。只消去最外层环境适配，
+    # 保留叶端口签名检查及模型内部嵌套实例的交付约束。
+    for binding in flat.interface_bindings:
+        if binding.get("instance") == "model":
+            binding.pop("model_port", None)
+    plan = GraphCompiler(project.registry).compile(flat, backend="generated")
+    return plan, ports

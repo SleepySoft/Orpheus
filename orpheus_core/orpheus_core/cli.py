@@ -533,9 +533,10 @@ def build(ctx: click.Context, component_ids: tuple[str, ...], build_dir: Path | 
 @click.option("--debug/--strict", "debug_mode", default=None,
               help="临时覆盖工程调试旁路设置；缺省读工程 debug_mode 字段")
 @click.option("--compile-config", default=None, help="Select a named compile macro configuration for this build only.")
+@click.option("--model", default=None, help="仅导出指定模型定义和模型端口 C 接口")
 @click.pass_context
 def generate(ctx: click.Context, project_file: Path, output_dir: Path,
-             target: str | None, debug_mode: bool | None, compile_config: str | None) -> None:
+             target: str | None, debug_mode: bool | None, compile_config: str | None, model: str | None) -> None:
     """Generate a standalone C project from a project YAML."""
     root = ctx.obj["project_root"]
     registry = Registry()
@@ -552,6 +553,11 @@ def generate(ctx: click.Context, project_file: Path, output_dir: Path,
     project_registry = project.registry or registry
     compiler = GraphCompiler(project_registry)
     try:
+        if model:
+            from .model_export import export_model
+            export_model(project, model, output_dir, root, target)
+            click.echo(f"模型 {model} 已生成到 {output_dir}")
+            return
         plan = compiler.compile(flatten_project(project), target=target, backend="generated")
     except CompileError as exc:
         click.echo(f"compile error: {exc}", err=True)

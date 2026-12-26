@@ -1,0 +1,17 @@
+id: orpheus.builtin.audio_checkpoint
+name: 同拍音频就绪检查
+category: 驱动与缓冲
+palette_level: advanced
+description: 音频到达时仅存块，检查触发到达时核对代次与帧位置。成功才放行纯触发，供多个输入串联检查。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [reset]}
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
+  tick: {direction: input, type: trigger, process: true}
+  stored: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
+  ready: {direction: output, type: trigger, drive_port_no: 2}
+  channels: {name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  self_tick: {name: 到达后检查, type: bool, default: false, update_policy: restart_required}
+execution: {sample_rate_independent: false, supports_inplace: false, realtime_safe: true}

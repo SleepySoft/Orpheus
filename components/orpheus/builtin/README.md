@@ -43,7 +43,7 @@ python scripts/update_builtin_component_index.py
 
 <!-- BEGIN GENERATED BUILTIN CATALOG -->
 
-当前 **130 个内置组件**：67 个常用、62 个高级、1 个隐藏兼容项。
+当前 **131 个内置组件**：67 个常用、63 个高级、1 个隐藏兼容项。
 可见与可新建还取决于目标平台；此页不包含项目定制组件与归档实现。
 
 ### 节拍与触发（6）
@@ -224,7 +224,7 @@ python scripts/update_builtin_component_index.py
 | [数组方向保持限速](bulk_guarded_slew/README.md) | `bulk_guarded_slew` | 每个元素每次交付推进一次，独立保存前输出、前delta和前change，不沿数组行递推 | — | 原图 | 高级 / 无平台限制 |
 | [数组控制中继](bulk_relay/README.md) | `bulk_relay` | 固定容量、块边界原子提交的 float 数组控制源/目标 | — | 未列入 | 高级 / 无平台限制 |
 
-### 驱动与缓冲（9）
+### 驱动与缓冲（10）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
@@ -237,6 +237,7 @@ python scripts/update_builtin_component_index.py
 | [数组环形历史](bulk_ring_delay/README.md) | `bulk_ring_delay` | 每批先将bins行完整写入各通道独立环形池，再从本批起点-delay_elements处读取bins行 | — | 原图 | 高级 / 无平台限制 |
 | [音频组块器](downrate/README.md) | `downrate` | in每次接收一个完整小块并追加到私有存储，不调用下游； tick纯触发入口独立读取完整大块并交付1号out | — | 未列入 | 高级 / 无平台限制 |
 | [音频拆块器](block_split/README.md) | `block_split` | 同采样率大块转小块 | — | 未列入 | 高级 / 无平台限制 |
+| [同拍音频就绪检查](audio_checkpoint/README.md) | `audio_checkpoint` | 音频到达时仅存块，检查触发到达时核对代次与帧位置 | — | 未列入 | 高级 / 无平台限制 |
 
 ### 自适应与降噪（2）
 

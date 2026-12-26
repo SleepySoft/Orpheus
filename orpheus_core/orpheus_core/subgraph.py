@@ -45,6 +45,8 @@ def _validate_subcomponent(sub: Subcomponent, subs: dict[str, Subcomponent]) -> 
         if port.id in seen:
             raise CompileError(f"subcomponent {sub.id}: duplicate port id {port.id!r}")
         seen.add(port.id)
+        if port.model_port is not None and port.maps_to == "@unbound:port":
+            raise CompileError(f"模型端口 {sub.id}:{port.id} 尚未连接内部接点")
         try:
             ref = PortRef.parse(port.maps_to)
         except ValueError as exc:
@@ -270,6 +272,8 @@ def _expand_graph(
                 "endpoint": f"{prefix}{node.id}{NODE_SEP}{target}",
                 "direction": port.direction,
                 "signature": port.signature,
+                **({"model_port": port.model_port, "instance": prefix + node.id}
+                   if port.model_port is not None else {}),
                 "node": public_node,
             })
         for parameter in sub.public_parameters:
@@ -380,7 +384,8 @@ def _flatten_project(
 ) -> Project:
     from .compile_macros import prepare_compile_graph
     project = prepare_compile_graph(project)
-    subs = {s.id: s for s in project.subcomponents}
+    from .model_ports import resolve_entry
+    subs = {s.id: resolve_entry(s) for s in project.subcomponents}
     has_release_metadata = bool(project.task_release_routes or any(sub.task_entries for sub in subs.values()))
     if has_release_metadata and source_paths is None:
         source_paths = {}

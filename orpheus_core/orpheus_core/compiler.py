@@ -1067,7 +1067,9 @@ class GraphCompiler:
         # 目标平台与 alter 组解析：先把工程解析为选定平台下的等价副本
         # （替换 alter 成员、剔除未激活成员、重映射边），再走现有编译管线。
         from orpheus_core.resolve import resolve_project
+        from .model_ports import bind_environment
 
+        project, model_entries = bind_environment(project)
         project, ignored_nodes = self.prepare_debug_project(project)
         resolved, _resolution = resolve_project(project, self.registry, target, backend=backend)
         project = resolved
@@ -1087,6 +1089,15 @@ class GraphCompiler:
 
         def node_task(node: Node) -> Task:
             return resolved_tasks.get(node.task, resolved_task)
+
+        for entry, name, drive in model_entries:
+            if entry not in graph.nodes:
+                raise CompileError(f"模型端口 {name} 的驱动入口已失效")
+            task = node_task(graph.nodes[entry])
+            if drive["kind"] == "periodic" and (
+                task.sample_rate != drive["reference_rate"] or task.block_size != drive["period_frames"]
+            ):
+                raise CompileError(f"模型端口 {name} 驱动规格不符，环境为 {task.sample_rate} Hz 每 {task.block_size} 帧")
 
         sport_bindings = self._validate_external_contract(project, graph)
 
