@@ -1,0 +1,188 @@
+import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Handle, Position } from 'reactflow';
+import { checkModelPorts, downloadModel } from './api';
+import { endpointOptions, environmentName, kindLabel, modelKinds, portBindings, portSpec, savedPort, switchEnvironment } from './modelPorts';
+import './ModelPortPanel.css';
+
+export function ModelPortNode({ data }) {
+  const input = data.direction === 'input';
+  return <div className={'mp-node mp-' + data.type}>
+    <Handle type={input ? 'source' : 'target'} position={input ? Position.Right : Position.Left} id={data.id} />
+    <small>{kindLabel(data)} · {data.id}</small>
+    <strong>{data.model_port.name || data.id}</strong>
+    <span>{data.maps_to === '@unbound:port' ? '待连接内部接点' : portSpec(data)}</span>
+  </div>;
+}
+
+function Modal({ title, close, children }) {
+  return createPortal(<div className="mp-overlay" onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
+    <section role="dialog" aria-label={title} className="mp-dialog" onKeyDown={e => {
+      e.stopPropagation();
+      if (e.key === 'Escape') close();
+    }}>
+      <header><strong>{title}</strong><button onClick={close} aria-label="关闭">×</button></header>
+      {children}
+    </section>
+  </div>, document.body);
+}
+
+function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
+  const { port, type, direction } = edit;
+  const audio = type === 'audio';
+  const tick = !audio && direction === 'input';
+  const options = endpointOptions(view.nodes, direction, type);
+  const meta = port?.model_port;
+  const inputs = sub.ports.filter(p => p.model_port && p.type === 'audio' && p.direction === 'input');
+  const [d, set] = useState(() => ({
+    type, direction, id: port?.id || '', name: meta?.name || '', position: edit.position || meta?.position,
+    maps_to: port?.maps_to || (tick ? '@entry:in' : '@unbound:port'),
+    channels: port?.channels || 2, sample_rate: meta?.drive?.reference_rate || port?.sample_rate || doc.sample_rate || 48000,
+    block_size: meta?.drive?.period_frames || port?.block_size || doc.block_size || 128,
+    kind: meta?.drive?.kind || 'periodic', requires: meta?.requires || inputs.filter(p =>
+      !sub.ports.some(other => other.model_port?.requires?.includes(p.id))).map(p => p.id),
+  }));
+  const patch = values => set(prev => ({ ...prev, ...values }));
+  const number = (key, title, max) => <label>{title}<input required type="number" min="1" max={max}
+    value={d[key] || ''} onChange={e => patch({ [key]: Number(e.target.value) })} /></label>;
+  const duplicate = !port && [...sub.ports, ...(sub.public_parameters || [])].some(p => p.id === d.id);
+  const oversized = audio && d.channels * d.block_size > 8192;
+  const bound = !d.maps_to.startsWith('@') && sub.ports.some(p => p.id !== d.id && p.maps_to === d.maps_to);
+  return <Modal title={kindLabel(d) + ' · ' + sub.name} close={close}>
+    <form onSubmit={event => {
+      event.preventDefault();
+      if (!editable || duplicate || bound || oversized) return;
+      save(savedPort(port, { ...d, name: d.name.trim() || d.id }));
+      close();
+    }}>
+      <fieldset disabled={!editable}>
+        <label>端口 ID<input required pattern="[a-zA-Z_][a-zA-Z0-9_]*" readOnly={!!port} value={d.id}
+          placeholder="例如 mic" onChange={e => patch({ id: e.target.value })}/></label>
+        <label>显示名称<input value={d.name} placeholder={d.id} onChange={e => patch({ name: e.target.value })}/></label>
+        <label>内部接点<select required value={d.maps_to} onChange={e => {
+          const item = options.find(o => o.id === e.target.value);
+          const ch = item?.port.channels;
+          const count = typeof ch === 'string' && ch.startsWith('param:') ? item.node.data.params?.[ch.slice(6)] : ch;
+          patch({ maps_to: e.target.value, ...(Number.isInteger(count) ? { channels: count } : {}) });
+        }}>
+          <option value="@unbound:port">待连接 · 在画布接线</option>
+          {tick && <option value="@entry:in">仅发布就绪音频</option>}
+          {options.map(o => <option key={o.id}>{o.id}</option>)}
+        </select></label>
+        {audio && <><label>样本格式<span>f32 · 交错排列</span></label>{number('channels', '通道数', 64)}</>}
+        {tick && <label>驱动方式<select value={d.kind} onChange={e => patch({ kind: e.target.value })}>
+          <option value="periodic">周期</option><option value="event">事件</option>
+        </select></label>}
+        {(audio || tick) && <>{number('sample_rate', audio ? '采样率 (Hz)' : '参考速率 (Hz)', 192000)}
+          {number('block_size', audio ? '每块帧数' : '每次推进帧数', audio ? 8192 : 192000)}</>}
+        {tick && <div>触发前需要的新音频块
+          {inputs.map(p => <label key={p.id}>{p.model_port.name || p.id} · {p.id}
+            <input type="checkbox" checked={d.requires.includes(p.id)} onChange={e =>
+              patch({ requires: e.target.checked ? [...d.requires, p.id] : d.requires.filter(k => k !== p.id) })}/></label>)}
+          <small>按勾选顺序交付。{d.requires.join(' → ') || '无音频依赖'}</small>
+        </div>}
+        {oversized && <p role="alert">每块样本数（通道数 × 帧数）不能超过 8192</p>}
+        {(duplicate || bound) && <p role="alert">{duplicate ? 'ID 已使用' : '内部接点已公开，请编辑已有端口'}</p>}
+        <footer>{port && <button type="button" onClick={() => { remove(port.id); close(); }}>删除端口</button>}
+          <button className="mp-primary" disabled={duplicate || bound || oversized}>保存端口</button></footer>
+      </fieldset>
+    </form>
+  </Modal>;
+}
+
+export default function ModelPortPanel({ project, doc, sub, subs, view, editable, edit, setEdit, save, remove,
+  changeEnvironment, open, connect, disconnect }) {
+  const [show, setShow] = useState(false);
+  const [name, setName] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const list = sub ? [] : portBindings(subs, view);
+  const missing = list.filter(b => !b.links.length).length;
+  const close = () => { setShow(false); setMessage(''); };
+  const request = async id => {
+    setBusy(true);
+    setMessage(id ? '正在生成独立模型…' : '正在检查环境…');
+    try {
+      if (id) {
+        await downloadModel(project, doc, id);
+        setMessage('已生成 ' + id + '.zip');
+      } else {
+        const result = await checkModelPorts(project, doc);
+        setMessage('环境检查通过 · ' + result.ports.length + ' 个模型端口 ' + result.warnings.join(' '));
+      }
+    } catch (e) { setMessage(String(e.response?.data?.detail || e.message)); }
+    finally { setBusy(false); }
+  };
+  const change = (value, mode) => {
+    const next = switchEnvironment(doc, value.trim(), mode);
+    if (next === doc) { setMessage('请填写未使用的环境名称'); return; }
+    changeEnvironment(next);
+    setName('');
+    setMessage('');
+  };
+  return <section className="mp-panel">
+    <button className="mp-toggle" onClick={() => setShow(true)}>
+      <strong>{sub ? '模型端口' : '环境 · ' + environmentName(doc)}</strong>
+      <span>{sub ? sub.ports.filter(p => p.model_port).length + ' 个' : missing ? missing + ' 待接' : '配置'} ›</span>
+    </button>
+    {sub && editable && <div className="mp-kinds">{modelKinds.map(([type, direction, label]) =>
+      <button key={label} draggable onDragStart={e => e.dataTransfer.setData('application/model-port', JSON.stringify({ type, direction }))}
+        onClick={() => setEdit({ type, direction })}>＋ {label}</button>)}</div>}
+    {sub && edit && <PortEditor {...{ sub, doc, view, edit, save, remove, editable }} close={() => setEdit(null)}/>}
+    {show && <Modal title={sub ? '模型端口 · ' + sub.name : '环境与模型端口'} close={close}>
+      {sub ? <>
+        <p>从组件库添加模型端口，或选择已有接口配置。模型端口在所有环境共享。</p>
+        {sub.ports.map(port => {
+          const type = port.type || view.nodes.find(n => n.id === port.maps_to.split(':')[0])?.data.ports
+            ?.find(p => p.id === port.maps_to.split(':')[1])?.type || 'audio';
+          return ['audio', 'trigger'].includes(type) && <button key={port.id} className="mp-row" onClick={() => {
+            close(); setEdit({ port, type, direction: port.direction });
+          }}>{port.id} · {port.maps_to}<span>{port.model_port ? '编辑' : '设为模型端口'}</span></button>;
+        })}
+        <footer><button disabled={busy} onClick={() => request(sub.id)}>导出独立模型</button></footer>
+      </> : <>
+        <label>当前环境<select aria-label="当前环境" disabled={!editable} value={environmentName(doc)} onChange={e => change(e.target.value)}>
+          {[environmentName(doc), ...(doc.environments || []).map(e => e.name)].map(n => <option key={n}>{n}</option>)}
+        </select></label>
+        {editable && <><label>环境名称<input value={name} onChange={e => setName(e.target.value)} placeholder="例如 离线测试台"/></label>
+          <footer><button onClick={() => change(name, 'rename')}>重命名</button><button onClick={() => change(name, 'new')}>新建空图</button>
+            <button onClick={() => change(name, 'copy')}>复制当前图</button></footer></>}
+        {editable && (doc.environments || []).map(env =>
+          <div key={env.name} className="mp-row">{env.name}<button onClick={() => {
+            if (window.confirm('删除环境“' + env.name + '”及其接线？共享模型将保留。')) {
+              changeEnvironment({ ...doc, environments: doc.environments.filter(e => e !== env) });
+              setMessage('');
+            }
+          }}>删除环境</button></div>)}
+        <p>在主图编辑当前环境。先接好音频输入，再接驱动。保存工程会保留各环境。</p>
+        {!list.length && <p>进入复合组件添加模型端口，再把模型实例拖到主图。</p>}
+        {list.map(({ sub: model, instance, p, links, peers }, i) => {
+          const input = p.direction === 'input';
+          const options = endpointOptions(view.nodes, input ? 'output' : 'input', p.type, instance);
+          const audioTicks = input && p.type === 'trigger' ? list.filter(b => b.instance === instance
+            && p.model_port.requires?.includes(b.p.id)).flatMap(b => b.peers) : [];
+          return <div key={instance + ':' + p.id} className="mp-binding">
+            {(i === 0 || list[i - 1].instance !== instance) && <header><strong>{instance} · {model.name}</strong>
+              <button onClick={() => { close(); open(model.id); }}>编辑模型</button>
+              <button disabled={busy} onClick={() => request(model.id)}>导出独立模型</button></header>}
+            <strong>{kindLabel(p)} · {p.model_port.name || p.id} ({p.id})</strong>
+            <small>{portSpec(p)}</small>
+            {links.map((link, j) => <div key={link.id} className="mp-row">{peers[j]}
+              {editable && <button onClick={() => { disconnect(link); setMessage(''); }}>断开</button>}</div>)}
+            {(!input || !links.length) && <select disabled={!editable} aria-label={instance + ':' + p.id} value="" onChange={e => {
+              if (!e.target.value) return;
+              const [node, handle] = e.target.value.split(':');
+              connect(input ? { source: node, sourceHandle: handle, target: instance, targetHandle: p.id }
+                : { source: instance, sourceHandle: p.id, target: node, targetHandle: handle });
+              setMessage('');
+            }}><option value="">{links.length ? '添加接收端…' : '待绑定 · 选择' + (input ? '来源' : '接收端')}</option>
+              {Array.from(new Set(audioTicks)).map(id => <option key={id} value={id}>随 {id} 到达触发</option>)}
+              {options.filter(o => !peers.includes(o.id)).map(o => <option key={o.id}>{o.id}</option>)}</select>}
+          </div>;
+        })}
+        <footer><button disabled={busy} className="mp-primary" onClick={() => request()}>检查当前环境</button></footer>
+      </>}
+      {message && <p role="status">{message}</p>}
+    </Modal>}
+  </section>;
+}

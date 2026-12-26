@@ -27,6 +27,7 @@ import usePortInterfaces, { resolvedNodeInterfaces } from './usePortInterfaces';
 import useEditLease from './useEditLease';
 import useDeviceInventory from './useDeviceInventory';
 import {
+  docToViews,
   docToViewsAsync,
   viewsToDoc,
   mergedCatalog,
@@ -81,6 +82,8 @@ import ProjectTree from './ProjectTree';
 import { resolveViewPath, retainChainTabs } from './viewHierarchy';
 import ViewNavigation from './ViewNavigation';
 import CompileMacroControls, { activeDefinitions, macroActive, exclusiveCandidates, visibleForMacro } from './CompileMacroControls';
+import ModelPortPanel, { ModelPortNode } from './ModelPortPanel';
+import { endpointOptions, portProjection } from './modelPorts';
 import SubPortsPanel from './SubPortsPanel';
 import ProjectSettings from './ProjectSettings';
 import LessonPanel from './LessonPanel';
@@ -101,7 +104,7 @@ import { liveTarget, sendLiveParameter } from './liveParameter';
 import { interfaceState, initialInterfaceUi, updateInterfaceUi, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
 import { t as $t, useLocale } from './i18n';
 
-const nodeTypes = { orpheus: OrpheusNode };
+const nodeTypes = { orpheus: OrpheusNode, modelPort: ModelPortNode };
 const edgeTypes = { audio: AudioEdge, control: ControlEdge, drive: DriveEdge };
 const AUTOSAVE_DELAY_MS = 1500;
 const EMPTY_VIEW = { nodes: [], edges: [] };
@@ -381,6 +384,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const flowMode = doc?.flow_mode || 'dataflow';
   const nodesInitialized = useNodesInitialized();
   const initializedViewRef = useRef('');
+  const [portSizes, setPortSizes] = useState({});
+  const [portEdit, setPortEdit] = useState(null);
+  useEffect(() => { setPortEdit(null); }, [activeView, current]);
   const activeSubId = activeView === 'main' ? null : subIdOf(activeView);
   const activeSub = activeSubId ? subsMeta.find((s) => s.id === activeSubId) : null;
   const interfaceDocument = useMemo(() => doc ? viewsToDoc(views, subsMeta, doc) : null,
@@ -803,6 +809,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }, [current, activeView]);
 
   const saveViewPositions = useCallback((moved) => {
+    // 新环境尚未保存时，布局接口仍指向上一次保存的主图。
+    if (activeView === 'main' && doc?.active_environment && dirtyRef.current) return;
     const graph = activeView === 'main' ? doc?.graph
       : doc?.subcomponents?.find((sub) => subViewKey(sub.id) === activeView)?.graph;
     const existing = new Map(graph?.nodes.map((node) => [node.id, node.component]));
@@ -1043,6 +1051,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         setDirty(true);
         return;
       }
+      if (params.source?.startsWith('@port/') || params.target?.startsWith('@port/')) return;
       const remainingEdges = view.edges.filter((edge) => edge.id !== replacedEdge?.id);
       const replaceOrAdd = (edge) => updateView(activeView, (v) => ({
         ...v,
@@ -1096,7 +1105,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         const id = `ec-${params.source}:${ctlParamId(params.sourceHandle)}-${params.target}:${ctlParamId(params.targetHandle)}`;
         replaceOrAdd({ ...params, id, type: 'control' });
       } else {
-        const error = validateTriggerConnection(view.nodes, params);
+        const error = validateTriggerConnection(view.nodes, params, remainingEdges);
         if (error) {
           setStatus($t("接口连接被拒绝：{0}", [error]));
           return;
@@ -1774,7 +1783,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const deleteSub = useCallback(
     (subComponentId) => {
       const id = subIdOf(subComponentId);
-      const used = Object.values(views).some((v) =>
+      const used = (doc?.environments || []).some(e => e.settings.graph.nodes.some(n => n.component === id))
+        || Object.values(views).some((v) =>
         v.nodes.some((n) => n.data.component === subComponentId)
       );
       if (used) {
@@ -1791,7 +1801,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       closeTab(subComponentId);
       setDirty(true);
     },
-    [views, closeTab]
+    [views, closeTab, doc?.environments]
   );
 
   /** 编辑工程用途（label）；实例 ID 和组件定义保持不变。 */
@@ -1875,7 +1885,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       const port = activeSub.ports.find((item) => item.id === portId);
       if (!port) return;
       const key = subViewKey(activeSub.id);
-      const used = Object.entries(views).some(
+      const used = (doc?.environments || []).some(env => {
+        const graph = env.settings.graph;
+        const ids = new Set(graph.nodes.filter(n => n.component === activeSub.id).map(n => n.id + ':' + portId));
+        return graph.connections.some(c => ids.has(c.from) || ids.has(c.to));
+      }) || activeSub.ports.some(p => p.model_port?.requires?.includes(portId)) || Object.entries(views).some(
         ([vk, v]) =>
           vk !== key &&
           v.edges.some((e) => {
@@ -1901,7 +1915,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         && previous.kind === 'audio' && previous.id === portId ? null : previous);
       setDirty(true);
     },
-    [activeSub, views, canEditRef]
+    [activeSub, views, canEditRef, doc?.environments]
   );
 
   const syncSubParameters = useCallback((subId, publicParameters) => {
@@ -2657,6 +2671,50 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const previewNodes = debug ? (debug.component ? debug.views.main.nodes : macroCanvasNodes).map(debugCanvas.preview) : macroCanvasNodes;
   const debugNodes = debug ? previewNodes.map((node) => debugCanvas.decorate(node, onNodeDoubleClick)) : null;
 
+  const portEditable = canEdit && !activeSub?.read_only && !rt.running;
+  const projected = portProjection(activeSub, macroCanvasNodes, portEditable);
+  const saveModelPort = port => {
+    if (!activeSub || !portEditable) return;
+    setSubsMeta(prev => prev.map(s => s.id !== activeSub.id ? s : { ...s,
+      ports: s.ports.some(p => p.id === port.id) ? s.ports.map(p => p.id === port.id ? port : p) : [...s.ports, port],
+    }));
+    if (flowMode !== 'task_sequence') setDoc(d => ({ ...d, flow_mode: 'task_sequence' }));
+    setDirty(true);
+  };
+  for (const n of projected.nodes) Object.assign(n, portSizes[n.id]);
+  const projectedChanges = changes => {
+    const measured = changes.filter(c => c.type === 'dimensions' && c.id.startsWith('@port/') && c.dimensions);
+    if (measured.length) setPortSizes(prev => ({ ...prev, ...Object.fromEntries(measured.map(c => [c.id, c.dimensions])) }));
+    for (const c of changes) {
+      if (c.type !== 'position' || !c.position) continue;
+      const port = projected.nodes.find(n => n.id === c.id)?.data;
+      if (port) saveModelPort({ ...port, model_port: { ...port.model_port, position: c.position } });
+    }
+    onNodesChange(changes.filter(c => !c.id?.startsWith('@port/')));
+  };
+  const connectPort = params => {
+    const from = projected.nodes.find(n => n.id === params.source);
+    const to = projected.nodes.find(n => n.id === params.target);
+    if (!from && !to) return onConnect(params);
+    const p = (from || to).data;
+    const maps_to = from ? params.target + ':' + params.targetHandle : params.source + ':' + params.sourceHandle;
+    if (!endpointOptions(view.nodes, p.direction, p.type).some(o => o.id === maps_to)
+      || activeSub.ports.some(other => other.id !== p.id && other.maps_to === maps_to)) {
+      setStatus('请选择同类型且尚未公开的内部引脚');
+      return;
+    }
+    saveModelPort({ ...p, maps_to });
+  };
+  const changeEnvironment = next => {
+    const main = docToViews(next, catalog).views.main;
+    setViews(prev => ({ ...prev, main }));
+    setDoc(next);
+    setSelectedId(null);
+    setSelectedIds([]);
+    setViewPaths({});
+    setEdgeInspection(null);
+    setDirty(true);
+  };
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
   const localSlots = selectedNode && activeView === 'main'
     ? Object.entries(doc?.graph_parameter_slots || {}).filter(([endpoint]) => endpoint.startsWith(`${selectedNode.id}:`)) : [];
@@ -2867,6 +2925,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 {$t("笔记")}
               </button>
             </div>
+            {current && interfaceDocument && <ModelPortPanel key={current + ':' + activeView}
+              project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
+              edit={portEdit} setEdit={setPortEdit} editable={portEditable} save={saveModelPort} remove={removeSubPort}
+              open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
+              connect={onConnect} disconnect={edge => onEdgesChange([{ type: 'remove', id: edge.id }])}/>}
             {leftTab === 'palette' && (
               <Palette readOnly={!canEdit}
                 onCreateSource={current ? async () => {
@@ -2921,7 +2984,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             setStatus($t("已注册源码组件 {0}", [report.component.name]));
           }}
         />}
-        <div className={`canvas canvas-style-${canvasStyle.id} ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={debug ? undefined : onDrop} onDragOver={debug ? undefined : onDragOver}>
+        <div className={`canvas canvas-style-${canvasStyle.id} ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={debug ? undefined : event => {
+          const payload = event.dataTransfer.getData('application/model-port');
+          if (!payload || !activeSub || !portEditable) return onDrop(event);
+          event.preventDefault();
+          setPortEdit({ ...JSON.parse(payload), position: screenToFlowPosition({ x: event.clientX, y: event.clientY }) });
+        }} onDragOver={debug ? undefined : onDragOver}>
           {!debug && <CanvasStylePicker value={canvasStyle.id} onChange={changeCanvasStyle} />}
           <SignalLegend flowMode={flowMode} showControlLinks={showControlLinks} driveDisplay={driveDisplay} />
           <CanvasStyleContext.Provider value={canvasStyle}>
@@ -2935,18 +3003,23 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               onGo={jumpPortTrace} onReturn={()=>portTrace && jumpPortTrace(portTrace.origin)} />
             <ReactFlow
             key={`${current || 'empty'}:${debug?.component ? 'component-debug' : activeView}`}
-            nodes={debugNodes ? debugNodes.map(({ node }) => node) : macroCanvasNodes}
-            edges={debug ? (debug.component ? debug.views.main.edges : macroCanvasEdges).map(debugCanvas.decorateEdge) : macroCanvasEdges}
+            nodes={debugNodes ? debugNodes.map(({ node }) => node) : [...macroCanvasNodes, ...projected.nodes]}
+            edges={debug ? (debug.component ? debug.views.main.edges : macroCanvasEdges).map(debugCanvas.decorateEdge) : [...macroCanvasEdges, ...projected.edges]}
             onNodesChange={debug ? (changes) => {
               debugCanvas.moveNodes(changes);
               if (!debug.component) onNodesChange(changes); // 原图调试只接收尺寸和选择
-            } : onNodesChange}
+            } : projectedChanges}
             onEdgesChange={onEdgesChange}
-            onConnect={debug ? undefined : onConnect}
+            onConnect={debug ? undefined : connectPort}
             onConnectStart={debug ? undefined : onConnectStart}
             onConnectEnd={debug ? undefined : onConnectEnd}
             onEdgeUpdate={debug ? undefined : (edge, params) => onConnect(params, edge)}
             onNodeClick={(_, node) => {
+              if (node.type === 'modelPort') {
+                setLeftOpen(true);
+                setPortEdit({ port: node.data, type: node.data.type, direction: node.data.direction });
+                return;
+              }
               if (debug?.component) { debugCanvas.pick(node); return; }
               setHighlightedExport(null); setEdgeInspection(null); setSelectedId(node.id);
               if (debug) debugCanvas.pick(node);
@@ -2961,7 +3034,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 setEdgeInspection(null);
               }
             }}
-            onNodeDoubleClick={onNodeDoubleClick}
+            onNodeDoubleClick={(e, n) => { if (n.type !== 'modelPort') onNodeDoubleClick(e, n); }}
             onPaneClick={() => {
               if (debug?.component) return;
               setHighlightedExport(null); setEdgeInspection(null); setSelectedId(null);

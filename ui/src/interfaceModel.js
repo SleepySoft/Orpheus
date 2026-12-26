@@ -123,11 +123,15 @@ export function portSignature(port, data) {
   return port.resolution.status === 'conflict' ? $t("{0} · 约束冲突", [actual]) : actual;
 }
 
-export function validateTriggerConnection(nodes, connection) {
+export function validateTriggerConnection(nodes, connection, edges = []) {
   const source = nodes.find((node) => node.id === connection.source)?.data.ports
     ?.find((port) => port.id === connection.sourceHandle);
   const target = nodes.find((node) => node.id === connection.target)?.data.ports
     ?.find((port) => port.id === connection.targetHandle);
+  // 环境可将已绑定音频的同次发布显式接到依赖它的驱动输入。
+  if (source?.type === 'audio' && target?.type === 'trigger' && target.model_port?.requires?.some(id =>
+    edges.some(e => e.source === connection.source && e.sourceHandle === connection.sourceHandle
+      && e.target === connection.target && e.targetHandle === id))) return null;
   if ((source?.type === 'trigger' || target?.type === 'trigger')
     && (source?.type !== 'trigger' || target?.type !== 'trigger')) {
     return $t('纯触发接口不传输 PCM，当前只支持触发 → 触发连接；不能直接连到音频或其它类型接口，也不是旧的虚拟执行引脚');

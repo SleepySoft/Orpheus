@@ -1,6 +1,35 @@
 # 模型端口（Model Port）规格与组件
 
-> [ADR-0022](../../ADR/0022-model-ports-and-environment-binding.md) 的设计说明，2026-12-26。组件目录、驱动规格和独立导出属于待实现设计。下文示例用于讨论契约，不能直接作为当前工程导入。
+> [ADR-0022](../../ADR/0022-model-ports-and-environment-binding.md) 的设计说明，2026-12-26。首版可运行示例见 [双声道增益](../../../examples/model_ports/project.yaml)。下文先列出实际入口，后续各节包含长期设计目标。
+
+## 快速使用
+
+1. 打开示例，点左侧「环境 · 默认环境」。默认环境用任务源单独驱动，切换到「音频回调」可查看同一音频发布分别接入音频输入和驱动输入。可为主图更名、复制、新建、切换和删除非活动环境。主图始终是当前运行和生成所用的环境。非活动环境保存到 `environments`，共享工程的组件定义。切换后保存工程。
+2. 点「编辑模型」或进入复合组件。在左侧「模型端口」下拖入或点击四种组件。可在对话框里选内部接点，也可先保存再从端口连到内部引脚。点画布上的端口修改规格和显示名。已有接口可从「模型端口」列表设为模型端口，保留原 ID 与接线。模型端口使用显式任务顺序。
+3. 每个音频输入只勾选到一个驱动输入。为纯音频处理链选择「仅发布就绪音频」，有后续处理序列时选择实际的内部触发引脚。环境接好输入后再接纯触发，或显式选择「随某路音频到达触发」。同一回调分两步完成，单独接音频不会启动模型。输出接到接收端，点「检查当前环境」编译当前草稿。
+4. 在模型或环境面板点「导出独立模型」下载 ZIP。也可直接运行下列命令，`--model` 使用定义 ID。省略该参数会按当前环境生成完整工程。
+
+```powershell
+python -m orpheus_core.cli generate examples/model_ports/project.yaml build/amp --model demo.amp
+```
+
+生成的 `orpheus_graph` 静态库包含具名入口，`include/orpheus_model.h` 为公开接口，`model_ports.json` 为版本化端口清单。参数与资源目录仍由现有 Data ID 机制生成。示例 `src/main.c` 说明初始化与调用。每块交错 f32，以每通道帧数乘通道数传入样本总数。
+
+```c
+/* 初始化成功后，宿主按块串行调用。 */
+int process(uint64_t seq, const float *input, float *output) {
+    int rc = orpheus_model_submit_in(seq, input, 48);
+    if (rc) return rc;
+    rc = orpheus_model_trigger_tick(seq);
+    if (rc) return rc;
+    if (!orpheus_model_published_out()) return 1;
+    return orpheus_model_read_out(output, 48);
+}
+```
+
+首版每个独立库使用一个静态实例，调用 `orpheus_model_init()` 后按驱动严格递增序号，结束时调用 `orpheus_model_teardown()`。首路提交确定待处理序号。错误的长度、重复提交、错序、缺块可在触发成功前修正。执行阶段出错后先销毁再重新初始化。发布计数对应所属驱动上一次实际执行，读取只提供最后一块，必须先检查触发返回值。事件入口仍需参考速率和每次推进帧数，宿主决定实际调用时刻。
+
+**当前限制**　固定交错 f32，每端口至多 64 通道、8192 样本。首版标记端口均要求完整绑定。输入与所属驱动的帧数、参考速率一致。跨时钟同步、可选端口、多实例独立库与自动链接预编译库未实现。完整应用沿用图展开，音频输入通过 `audio_checkpoint` 和受控读取缓冲交付，检查失败停止本次执行，需要复位。独立导出在 C 入口完成全部输入预检。
 
 用户在模型图放置**模型端口组件**，声明模型接收什么、交付什么、何时接受调用。用户在环境图绑定具体的源、驱动和接收端。环境可以是测试台，也可以是整机部署图。每个模型端口只定义一次。
 
@@ -113,7 +142,7 @@
 
 ### ASM 示例
 
-以下是面向设计的局部示例。沿用 ASM 的公开 ID 和映射。`drive`、`requires` 是拟议的端口内规格，字段名待 schema 实现时确认。示例省略其他端口和内部定义。当前触发口仍禁止直接填写音频签名。
+以下是 ASM 的局部示例，沿用公开 ID 和映射。示例省略其他端口和内部定义。当前触发口仍禁止直接填写音频签名。
 
 ```yaml
 interfaces:
@@ -125,12 +154,15 @@ interfaces:
     block_size: 24
     sample_rate: 48000
     maps_to: select:in
+    model_port: {name: 模型输入}
   tick:
     type: trigger
     direction: input
     maps_to: sequence:in
-    drive: {kind: periodic, reference_rate: 48000, period_frames: 24}
-    requires: [{port: in, delivery: current_block}]
+    model_port:
+      name: 处理
+      drive: {kind: periodic, reference_rate: 48000, period_frames: 24}
+      requires: [in]
   out:
     type: audio
     direction: output
@@ -139,6 +171,7 @@ interfaces:
     block_size: 24
     sample_rate: 48000
     maps_to: render:out
+    model_port: {name: 模型输出}
 ```
 
 环境准备 1128 个输入样本，触发一次 `tick`，再取本拍发布的 576 个输出样本。模型在这次调用内先完成输入选择，再执行原有处理序列。上面的 `requires` 只描述输入就绪条件，内部先后顺序还需由模型执行图表达。一次 48 帧设备回调应重复“准备 24 帧、触发一次、读取输出”两次。
@@ -154,7 +187,7 @@ interfaces:
 | 绑定环境 | 按实例逐项报告已绑定、未绑定、冲突、不兼容、允许未接。验证数据维度、格式、周期、调用前置条件与平台能力。无法静态证明的逐拍条件保留运行时检查。变化后列出受影响的实例和两端规格。 |
 | 组合交付 | 环境生成绑定与适配代码，链接独立模型。动态 Runtime 与生成代码消费相同的解析结果。不得根据具体组件 ID 替换源、改变帧数或推断宿主。 |
 
-首批验收用例留待实现后执行。
+首版回归见 [后端和 C 测试](../../../orpheus_core/tests/test_model_ports.py) 及 [画布端到端测试](../../../ui/e2e/model-ports.spec.js)。完整验收目标如下。
 
 - 用一个自带驱动的音频回调提供两路输入。仅准备两路时算法调用次数为零，触发后恰为一次。交换两路准备顺序仍得到相同结果。缺一路、跨拍混用或重复触发时，算法状态和分频相位均不推进。
 - 不增加模型端口，用 ID 设置内部参数、读取已注册的探针。确认不会额外触发模型。向只读资源写入、访问未注册的条件槽时应明确失败，端口绑定状态保持不变。

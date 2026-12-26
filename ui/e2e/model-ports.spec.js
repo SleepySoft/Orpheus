@@ -1,0 +1,74 @@
+const { test, expect } = require('./editor-test');
+const { readFileSync } = require('fs');
+const yaml = require('js-yaml');
+
+test('模型端口编辑、环境切换、检查和独立导出', async ({ page, request }) => {
+  page.setDefaultTimeout(12000);
+  const name = 'e2e_ports_' + Date.now();
+  const url = '/api/projects/' + name;
+  const doc = yaml.load(readFileSync('../examples/model_ports/project.yaml', 'utf8'));
+  await page.setViewportSize({ width: 1600, height: 960 });
+  await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
+  const button = text => page.getByRole('button', { name: text, exact: true });
+  const open = () => page.locator('.mp-toggle').click();
+  const save = async () => {
+    const response = page.waitForResponse(r => r.url().endsWith(url) && r.request().method() === 'PUT');
+    await page.keyboard.press('Control+s');
+    const result = await response;
+    expect(result.ok(), await result.text()).toBeTruthy();
+  };
+  try {
+    expect((await request.post('/api/projects', { data: { name } })).ok()).toBeTruthy();
+    const put = await request.put(url, { data: doc });
+    expect(put.ok(), await put.text()).toBeTruthy();
+    await page.goto('/');
+    await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+    await open();
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
+    await page.getByLabel('环境名称').fill('部署');
+    await button('复制当前图').click();
+    await page.locator('.mp-binding').first().getByText('断开').click();
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('amp:in');
+    const download = page.waitForEvent('download');
+    await button('导出独立模型').click();
+    expect((await download).suggestedFilename()).toBe('demo.amp.zip');
+    await page.getByLabel('amp:in').selectOption('tone:out');
+    await page.locator('.mp-binding').nth(1).getByText('断开').click();
+    await page.getByLabel('amp:tick').selectOption('tone:out');
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
+    await button('编辑模型').click();
+    await expect(page.locator('.mp-node')).toHaveCount(3);
+    await page.locator('.mp-node').filter({ hasText: '音频输入' }).click();
+    await page.getByLabel('显示名称', { exact: true }).fill('麦克风');
+    await button('保存端口').click();
+    await expect(page.locator('.mp-node').filter({ hasText: '麦克风' })).toHaveCount(1);
+    await button('＋ 驱动输出').click();
+    await page.getByLabel('端口 ID').fill('done');
+    await button('保存端口').click();
+    const newPort = page.locator('.mp-node').filter({ hasText: '驱动输出' });
+    await expect(newPort).toContainText('待连接内部接点');
+    await newPort.click();
+    page.once('dialog', dialog => dialog.accept());
+    await button('删除端口').click();
+    await expect(page.locator('.mp-node')).toHaveCount(3);
+    await save();
+    const saved = await (await request.get(url)).json();
+    expect(saved.active_environment).toBe('部署');
+    expect(saved.environments.find(e => e.name === '默认环境').settings.graph.connections).toHaveLength(4);
+    expect(saved.subcomponents[0].ports[0].model_port.name).toBe('麦克风');
+    await page.reload();
+    await open();
+    await page.getByLabel('当前环境', { exact: true }).selectOption('音频回调');
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
+    await page.getByLabel('当前环境', { exact: true }).selectOption('默认环境');
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
+  } finally {
+    await page.close();
+    await request.delete(url);
+  }
+});

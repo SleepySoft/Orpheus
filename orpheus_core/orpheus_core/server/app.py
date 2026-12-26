@@ -1493,6 +1493,37 @@ def create_app(project_root: Path, *,
             compile_error = str(exc)
         return evaluate_lesson(rec.project, flat, plan, compile_error)
 
+    @app.post("/api/projects/{name:project_name}/model-ports/check")
+    @app.post("/api/projects/{name:project_name}/model-ports/export")
+    def model_ports(name: str, request: Request, document: dict[str, Any] = Body(...),
+                    model: str = Query("")):
+        """仅检查当前草稿或导出模型，均不覆盖工程、计划或现有生成目录。"""
+        from orpheus_core.model_export import export_model
+        import io
+        import zipfile
+
+        try:
+            rec = manager.get(name)
+            project = ProjectLoader(registry, package_root=manager.workspace).load_document(document, rec.path)
+            if request.url.path.endswith("/check"):
+                flat = flatten_project(project)
+                plan = GraphCompiler(project.registry or registry).compile(flat, backend="generated")
+                return {"ports": [b["origin"] for b in flat.interface_bindings if b.get("model_port") is not None],
+                        "warnings": plan.warnings}
+            with tempfile.TemporaryDirectory() as temp:
+                dest = Path(temp) / "model"
+                export_model(project, model, dest, root)
+                buf = io.BytesIO()
+                with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as archive:
+                    for file in sorted(dest.rglob("*")):
+                        if file.is_file():
+                            archive.write(file, file.relative_to(dest))
+                return Response(buf.getvalue(), media_type="application/zip")
+        except ProjectError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
+        except (CompileError, ValueError, TypeError, OSError, jsonschema.ValidationError) as exc:
+            raise HTTPException(status_code=422, detail=f"模型端口：{exc}") from exc
+
     @app.post("/api/projects/{name:project_name}/interfaces")
     def project_interfaces(name: str, request: InterfacePreviewRequest) -> dict[str, Any]:
         try:

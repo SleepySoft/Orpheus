@@ -108,6 +108,22 @@ export const createProject = (name, fromExample = null) =>
   unwrap(api.post('/projects', { name, from_example: fromExample }));
 export const importDistilled = (name, yamlText) =>
   unwrap(api.post(`${projectPath(name)}/distill`, { yaml: yamlText }));
+export const checkModelPorts = (name, doc) =>
+  unwrap(api.post(`${projectPath(name)}/model-ports/check`, doc));
+export async function downloadModel(name, doc, model) {
+  try {
+    const { data } = await api.post(`${projectPath(name)}/model-ports/export`, doc,
+      { responseType: 'blob', params: { model } });
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(data);
+    link.download = model + '.zip';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+  } catch (e) {
+    if (e.response?.data?.type === 'application/json') throw new Error(JSON.parse(await e.response.data.text()).detail);
+    throw e;
+  }
+}
 export const getProject = (name, config) => unwrap(api.get(projectPath(name), config));
 export const getProjectSnapshot = (name, config) =>
   api.get(projectPath(name), config).then(({ data, headers }) => ({

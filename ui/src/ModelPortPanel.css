@@ -1,0 +1,35 @@
+.mp-panel { flex: none; padding: 8px 10px; border-bottom: 1px solid #d5dce3; background: #f6f9fb; }
+.mp-toggle, .mp-row, .mp-dialog header, .mp-dialog label, .mp-dialog footer {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+}
+.mp-panel button, .mp-dialog button, .mp-dialog input, .mp-dialog select {
+  font: inherit; font-size: 13px; border: 1px solid #cad5de; color: #243e52;
+  padding: 6px 9px; background: white; border-radius: 5px; min-width: 0;
+}
+.mp-panel button, .mp-dialog button { cursor: pointer; }
+.mp-panel button:hover, .mp-dialog button:hover { border-color: #12857e; color: #08766d; }
+.mp-dialog :disabled { cursor: default; opacity: .6; }
+.mp-panel .mp-toggle { width: 100%; background: #e6f5f1; color: #14695f; border-color: #add9d3; }
+.mp-toggle span { white-space: nowrap; }
+.mp-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.mp-kinds button { font-size: 12px; cursor: grab; padding-inline: 2px; }
+.mp-overlay { position: fixed; inset: 0; z-index: 11000; display: grid; place-items: center; background: #12243b75; }
+.mp-dialog { color: #1f364b; background: white; border-radius: 12px; padding: 20px 24px;
+  width: min(480px, 88vw); max-height: 82vh; overflow: auto; font-size: 14px; box-shadow: 0 10px 36px #142b4626; }
+.mp-dialog header { margin-bottom: 12px; font-size: 16px; }
+.mp-dialog header strong { margin-right: auto; }
+.mp-dialog fieldset { border: 0; padding: 0; margin: 0; }
+.mp-dialog p, .mp-dialog small { display: block; line-height: 1.55; color: #56677b; overflow-wrap: anywhere; }
+.mp-dialog label, .mp-row { margin: 8px 0; }
+.mp-dialog label input:not([type=checkbox]), .mp-dialog label select { width: 58%; box-sizing: border-box; }
+.mp-dialog footer { margin-top: 16px; justify-content: flex-end; }
+.mp-dialog button.mp-primary { background: #127a71; border-color: transparent; color: white; }
+.mp-dialog .mp-row { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.mp-dialog [role=status], .mp-dialog [role=alert] { background: #f1f6f9; border-left: 3px solid #228478; padding: 8px; }
+.mp-binding { margin: 12px 0; padding-top: 12px; border-top: 1px solid #dae1e9; }
+.mp-binding select { width: 100%; margin-top: 6px; }
+.mp-node { background: #f2fffb; border: 1px solid currentColor; border-left-width: 4px; border-radius: 8px;
+  display: grid; gap: 4px; padding: 10px 14px; min-width: 136px; font-size: 14px; color: #116e66; }
+.mp-node.mp-trigger { color: #6847a3; background: #f7f2ff; }
+.mp-node span { font-size: 12px; }
+.mp-node .react-flow__handle { background: currentColor; width: 10px; height: 10px; }
