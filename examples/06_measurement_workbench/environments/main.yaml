@@ -1,0 +1,40 @@
+sample_rate: 48000
+block_size: 128
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.sweep_gen
+    label: 四秒对数扫频
+    params:
+      channels: 2
+      sample_rate: 48000
+      start_freq: 40.0
+      end_freq: 16000.0
+      duration_s: 4.0
+      amplitude: 0.2
+      log_scale: true
+    position:
+      x: 60
+      y: 120
+  - id: output
+    component: orpheus.builtin.null_sink
+    label: 不送扬声器
+    params:
+      channels: 2
+    position:
+      x: 1050
+      y: 120
+  - id: model
+    component: example.s06.model
+    label: 信号与测量工作台
+    position:
+      x: 540
+      y: 120
+  connections:
+  - from: source:out
+    to: model:in
+  - from: source:out
+    to: model:tick
+  - from: model:out
+    to: output:in

@@ -1,0 +1,57 @@
+sample_rate: 48000
+block_size: 32
+flow_mode: task_sequence
+drive_connections:
+- from: producer:out
+  to: input:tick
+graph:
+  nodes:
+  - id: producer
+    component: orpheus.builtin.task_source
+    label: 生产 Task：1500 Hz
+    params:
+      frequency_hz: 1500
+    position:
+      x: 40
+      y: 40
+  - id: input
+    component: orpheus.builtin.host_audio
+    label: 宿主提交 32 帧后触发
+    params:
+      channels: 2
+      mode: 0
+    position:
+      x: 620
+      y: 40
+  - id: consumer
+    component: orpheus.builtin.task_source
+    label: 消费 Task：1500 Hz
+    params:
+      frequency_hz: 1500
+    position:
+      x: 40
+      y: 440
+  - id: output
+    component: orpheus.builtin.host_audio
+    label: 读取一次有效输出
+    params:
+      channels: 2
+      mode: 1
+    position:
+      x: 1500
+      y: 210
+  - id: model
+    component: example.s11.model
+    label: 宿主与双任务管线
+    position:
+      x: 1060
+      y: 210
+  connections:
+  - from: input:out
+    to: model:in
+  - from: input:out
+    to: model:tick
+  - from: model:out
+    to: output:in
+  - from: consumer:out
+    to: model:consume

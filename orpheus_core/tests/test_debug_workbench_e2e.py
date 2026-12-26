@@ -134,7 +134,7 @@ def test_basic_components_read_graph_slots_without_an_injection_node(tmp_path, m
     from yaml import safe_load
 
     root, project = _fixture(tmp_path, ("signal_gen", "gain", "linear_gain", "mute", "null_sink"))
-    doc = safe_load((ROOT / "examples" / "15_parameter_slots_debug" / "project.yaml").read_text(encoding="utf-8"))
+    doc = safe_load((Path(__file__).with_name("fixtures") / "15_parameter_slots_debug.yaml").read_text(encoding="utf-8"))
     if not with_slots:
         del doc["graph_parameter_slots"]
         doc["graph"]["nodes"][1]["params"].update(gain_mode=1, gain_linear=0.25)
@@ -458,7 +458,7 @@ def test_follow_block_keeps_prior_payload_and_fifo_state(tmp_path, monkeypatch, 
         shutil.copytree(ROOT / subdir, root / subdir)
     project = root / "workspace" / "follow_fixture" / "project.yaml"
     project.parent.mkdir(parents=True)
-    shutil.copy2(ROOT / "examples" / example / "project.yaml", project)
+    shutil.copy2(Path(__file__).with_name("fixtures") / f"{example}.yaml", project)
     original = project.read_bytes()
 
     app_module = importlib.import_module("orpheus_core.server.app")

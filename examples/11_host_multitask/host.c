@@ -9,7 +9,7 @@
 
 static int probe(const char* key) {
     OrpheusValue value;
-    if (orpheus_control_get_value("bridge", key, &value)) return -1;
+    if (orpheus_control_get_value("model__bridge", key, &value)) return -1;
     return value.value.i32;
 }
 

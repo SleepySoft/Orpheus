@@ -1,0 +1,72 @@
+id: example.s12.model
+name: 双平台均衡
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: gain:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 128
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: rms:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: gain
+    component: orpheus.builtin.gain
+    params:
+      gain_db: -6.0
+      channels: 2
+      smoothing_ms: 0.0
+    position:
+      x: 0
+      y: 80
+    label: 可调净空
+  - id: eq
+    component: orpheus.builtin.biquad_bank
+    label: 两段参数/BULK 均衡
+    params:
+      channels: 2
+    position:
+      x: 460
+      y: 80
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 部署侧输出电平
+    params:
+      channels: 2
+    position:
+      x: 920
+      y: 80
+  connections:
+  - from: gain:out
+    to: eq:in
+  - from: eq:out
+    to: rms:in

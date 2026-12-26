@@ -17,6 +17,7 @@ from test_host_audio import execute_host_graph
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "examples/model_ports/project.yaml"
+INLINE = Path(__file__).with_name("fixtures") / "model_ports_inline.yaml"
 
 
 @pytest.fixture(scope="module")
@@ -54,7 +55,7 @@ def test_reject_invalid_binding(loader, fault, reason):
 
 
 def test_multiple_instances_keep_independent_bindings(loader):
-    doc = yaml.safe_load(EXAMPLE.read_text(encoding="utf8"))
+    doc = yaml.safe_load(INLINE.read_text(encoding="utf8"))
     graph = doc["graph"]
     graph["nodes"].extend([dict(graph["nodes"][2], id="spare"), dict(graph["nodes"][3], id="monitor")])
     graph["connections"].extend([
@@ -72,7 +73,7 @@ def test_multiple_instances_keep_independent_bindings(loader):
 
 
 def test_environment_may_keep_old_wires_and_model_exports_independently(loader, tmp_path):
-    p = loader.load(EXAMPLE)
+    p = loader.load(INLINE)
     sub = p.subcomponents[0]
     sub.ports[-1].id = "monitor"
     path = tmp_path / "project.yaml"
@@ -120,7 +121,7 @@ def test_environment_cannot_connect_ordinary_export(loader):
 
 
 def test_unmapped_port_can_be_saved_but_not_exported(loader, tmp_path):
-    p = loader.load(EXAMPLE)
+    p = loader.load(INLINE)
     p.subcomponents[0].ports[0].maps_to = "@unbound:port"
     path = tmp_path / "project.yaml"
     loader.save(p, path)
@@ -135,7 +136,7 @@ def test_environment_does_not_change_model(loader, tmp_path):
         return {path.relative_to(folder): path.read_bytes() for path in folder.rglob("*") if path.is_file()}
     initial = generate(tmp_path / "first", p)
     doc = yaml.safe_load(EXAMPLE.read_text(encoding="utf8"))
-    doc.update(doc["environments"][0]["settings"])
+    doc["active_environment"] = "音频回调"
     callback = loader.load_document(doc, EXAMPLE)
     compile_env(callback)
     assert initial == generate(tmp_path / "callback", callback)
@@ -162,7 +163,7 @@ def test_model_four_entries(loader, tmp_path, same_source):
 
 
 def test_two_inputs_and_trigger_output(loader, tmp_path):
-    doc = yaml.safe_load(EXAMPLE.read_text(encoding="utf8"))
+    doc = yaml.safe_load(INLINE.read_text(encoding="utf8"))
     sub = doc["subcomponents"][0]
     sub["graph"]["nodes"].extend([
         dict(id="other", component="orpheus.builtin.gain", params={"channels": 2}),

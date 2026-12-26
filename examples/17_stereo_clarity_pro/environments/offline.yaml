@@ -1,0 +1,38 @@
+sample_rate: 48000
+block_size: 128
+target: win
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 输入：48 kHz 双声道测试素材
+    params:
+      channels: 2
+      file_path: assets/test_stereo.wav
+    position:
+      x: 60
+      y: 120
+  - id: core
+    component: example.s17.stereo_core_pro
+    label: StereoClarity Pro
+    position:
+      x: 540
+      y: 120
+  - id: sink
+    component: orpheus.builtin.wav_out
+    label: 离线导出增强立体声
+    params:
+      channels: 2
+      sample_rate: 48000
+      file_path: outputs/stereo_clarity.wav
+    position:
+      x: 1050
+      y: 120
+  connections:
+  - from: source:out
+    to: core:in
+  - from: source:out
+    to: core:tick
+  - from: core:out
+    to: sink:in

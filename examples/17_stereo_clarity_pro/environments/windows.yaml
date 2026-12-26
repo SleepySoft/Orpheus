@@ -1,0 +1,40 @@
+sample_rate: 48000
+block_size: 128
+target: win
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.device_in
+    label: 配置：系统环回虚拟播放端点
+    params:
+      channels: 2
+      sample_rate: 48000
+      source: loopback
+      device: CONFIGURE_DISTINCT_LOOPBACK_ENDPOINT
+    position:
+      x: 60
+      y: 120
+  - id: core
+    component: example.s17.stereo_core_pro
+    label: StereoClarity Pro
+    position:
+      x: 540
+      y: 120
+  - id: sink
+    component: orpheus.builtin.device_out
+    label: 配置：独立耳机/播放端点
+    params:
+      channels: 2
+      sample_rate: 48000
+      device: CONFIGURE_DISTINCT_PLAYBACK_ENDPOINT
+    position:
+      x: 1050
+      y: 120
+  connections:
+  - from: source:out
+    to: core:in
+  - from: source:out
+    to: core:tick
+  - from: core:out
+    to: sink:in

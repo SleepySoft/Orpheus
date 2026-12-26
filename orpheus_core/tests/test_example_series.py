@@ -207,7 +207,7 @@ def test_software_examples_have_real_dual_path_results(family, filename):
         # 文件边界还包含 PCM16 的截断量化；FFT 本身的 f32 基线另有组件一致性测试。
         assert max(abs(x-y) for x,y in zip(output[128:],original[:-128]))<4e-5
     if number==8 and filename=="project.yaml":
-        erle=probes(report,"erle_db","learn")
+        erle=probes(report,"erle_db","model__learn")
         assert erle[-1][1]>erle[0][1]+20
     if number==8 and filename=="recipe_nlms_frozen.yaml":
         assert all(value==0 for value in wav(directory/"frozen.wav")[2])

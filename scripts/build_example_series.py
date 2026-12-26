@@ -32,7 +32,7 @@ FAMILIES = [
     ("09_control_envelope", "控制与包络工作台"),
     ("10_rate_block_adaptation", "块长与采样率适配"),
     ("11_host_multitask", "宿主与双任务管线"),
-    ("12_platform_deployment", "同图部署与设备调音"),
+    ("12_platform_deployment", "双平台部署与设备调音"),
 ]
 CASES: list[dict] = []
 AUDIO_BYTES: dict[str, bytes] = {}
@@ -762,10 +762,10 @@ def advanced_series():
     for n in deploy["graph"]["nodes"]:
         column={"in_pc":0,"in_dsp":0,"gain":1,"eq":2,"rms":3,"out_pc":4,"out_dsp":4}[n["id"]]
         n["position"]={"x":80+column*290,"y":320 if n["id"].endswith("dsp") else 120}
-    case(12, "main", "12 · 同图部署与设备调音", deploy,
-         "同一增益图通过 alters 选择 PC 声卡或 DSP embed 边界。\n"
+    case(12, "main", "12 · 双平台部署与设备调音", deploy,
+         "同一增益和均衡模型，分别连接 Windows 声卡和 DSP 嵌入式边界。\n"
          "1. Win 目标选择采集/播放设备，先以 -6 dB 验证音频。\n"
-         "2. generate --target dsp 生成图静态库与平台适配骨架；提交采集块后推进 Task，读取有效输出。\n"
+         "2. 在工具栏选择活动环境「DSP 嵌入式」并保存，再生成图静态库与平台适配骨架；提交采集块后推进 Task，读取有效输出。\n"
          "3. python scripts/run_example_host.py --deployment 用模拟宿主验证参数写入、BULK 系数提交、输出与 RMS 读回。\n"
          "对照 SPORT 扩展的 slot、时钟域和触发组，接入真实 DMA 前先检查生成代码。\n"
          "平台骨架和访问桥需要实际宿主/设备适配，不代表已经上板。缺输入必须报错，不能填零冒充采集成功。", mode="platform")
@@ -828,7 +828,7 @@ def write_guides():
         if not cases:
             continue
         intro = cases[0]["instructions"]
-        content = f"# {title}\n\n{intro}\n\n## 开始\n\n从界面“从示例新建”选择本系列；目录内素材与组件随工程复制。点击模块可展开查看实现与声明。\n\n"
+        content = f"# {title}\n\n{intro}\n\n## 开始\n\n从工程树打开模型或环境。双击环境里的模型盒子可查看内部处理链。工具栏「活动环境」决定运行与完整工程生成的目标，切换编辑页不会改变它。\n\n"
         content += "推荐入口为 `project.yaml`。以下配方复用同目录模块和素材；不要单独上传依赖它们的裸 YAML。\n\n"
         if len(cases)>1:
             content += "要在界面中打开配方，在仓库根运行 `python scripts/materialize_example_recipe.py " + family + "/" + cases[1]["file"] + " workspace/learn_" + family[:2] + "`，随后刷新工程列表。脚本复制完整系列并切换推荐入口，不覆盖已有目录；其它配方替换 YAML 路径即可。\n\n"
@@ -867,7 +867,7 @@ def write_guides():
                 manual_series.append(series)
     catalog.extend(manual_series)
     text(EXAMPLES / "catalog.json", json.dumps(dict(version=1, series=catalog), ensure_ascii=False, indent=2))
-    text(EXAMPLES / "README.md", f"# 场景化示例\n\n{len(catalog)} 个系列，按用途学习；每个系列只有一个推荐入口。所有示例均为自包含目录，创建后不依赖原 examples 路径。\n\n"
+    text(EXAMPLES / "README.md", f"# 场景化示例\n\n编号 01–17 的推荐入口均采用模型与环境分图。从工程树打开模型或环境。双击环境里的模型盒子可查看内部处理链。工具栏「活动环境」决定运行与完整工程生成的目标，切换编辑页不会改变它。\n\n01、02、16、17 可切换 Windows 和文件回归环境。11 可切换双任务宿主与 Buffer 驱动。12 可切换 Windows 声卡和 DSP 嵌入式。独立对照配方保留各自的实验图。另见[模型端口入门](model_ports/project.yaml)和[时钟树入口接线练习](clock_tree_task_release/README.md)。后者专门演示子图 Task 入口，保留原有接线方式。\n\n"
          + "\n".join(f"{i:02d}. [{title}]({family}/README.md)" for i,(family,title) in enumerate(FAMILIES,1))
          + "\n\n01–03 从播放、EQ、节目电平入门；04–08 学习通道、效果、测量、频域和自适应；09–12 学习控制、节拍、宿主和部署。\n\n"
          + "".join(f"{s['id'][:2]}. [{s['name']}]({s['id']}/README.md)\n\n" for s in manual_series)
@@ -893,6 +893,12 @@ def main():
     advanced_series()
     additional_recipes()
     speaker_workbench_recipes()
+    if __package__:
+        from .example_models import split_series
+    else:
+        from example_models import split_series
+    for family, _ in FAMILIES:
+        split_series(EXAMPLES / family)
     write_guides()
     print(f"已生成 {len(FAMILIES)} 个系列、{len(CASES)} 个主实验/配方")
 

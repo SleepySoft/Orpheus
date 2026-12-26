@@ -1,0 +1,38 @@
+sample_rate: 48000
+block_size: 24
+flow_mode: task_sequence
+tasks:
+- id: default
+  sample_rate: 48000
+  block_size: 24
+graph:
+  nodes:
+  - id: source
+    position:
+      x: 175
+      y: 110
+    component: orpheus.builtin.signal_gen
+    params:
+      channels: 2
+      sample_rate: 48000
+      duration_s: 0.1
+  - id: amp
+    position:
+      x: 665
+      y: 110
+    component: demo.amp
+  - id: sink
+    position:
+      x: 1130
+      y: 110
+    component: orpheus.builtin.host_audio
+    params:
+      mode: 1
+      channels: 2
+  connections:
+  - from: source:out
+    to: amp:in
+  - from: source:out
+    to: amp:tick
+  - from: amp:out
+    to: sink:in

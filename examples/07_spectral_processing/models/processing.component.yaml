@@ -1,0 +1,106 @@
+id: example.s07.model
+name: 可展开频域处理
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: mono:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: dispatch:in
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 128
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 1
+    sample_format: f32
+    maps_to: synthesis:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: mono
+    component: orpheus.builtin.channel_router
+    label: 左声道算法实验
+    params:
+      channels_in: 2
+      channels_out: 1
+      indices: '0'
+    position:
+      x: 0
+      y: 80
+  - id: analysis
+    component: example.s07.analysis
+    label: 分析
+    params: {}
+    position:
+      x: 460
+      y: 80
+  - id: weights
+    component: orpheus.builtin.bulk_constant
+    label: 2 kHz 以上衰减十二分贝
+    params:
+      elements: 129
+      values: 1,1,1,1,1,1,1,1,1,1,1,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25
+    position:
+      x: 460
+      y: 520
+  - id: split
+    component: orpheus.builtin.complex_gain_split
+    label: 保留谱与差值谱
+    params:
+      channels: 1
+      elements: 129
+    position:
+      x: 920
+      y: 80
+  - id: synthesis
+    component: example.s07.synthesis
+    label: 重建
+    params: {}
+    position:
+      x: 1380
+      y: 80
+  - id: dispatch
+    component: orpheus.builtin.trigger_divider
+    label: 同拍顺序触发
+    params:
+      factor: 1
+      phase: 0
+    position:
+      x: 0
+      y: 520
+  connections:
+  - from: mono:out
+    to: analysis:in
+  - from: analysis:out
+    to: split:in
+    propagate_drive: false
+  - from: weights:out
+    to: split:gain
+  - from: split:reverb
+    to: synthesis:in
+  - from: dispatch:out
+    to: weights:tick
+  - from: dispatch:out
+    to: split:tick

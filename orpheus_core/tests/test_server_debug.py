@@ -391,12 +391,12 @@ def test_admission_rejects_pending_or_running_local_device_only():
 
 
 def replay_example():
-    path = ROOT / "examples/13_host_replay_debug/project.yaml"
+    path = Path(__file__).with_name("fixtures") / "13_host_replay_debug.yaml"
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
 def fifo_example():
-    path = ROOT / "examples/14_fifo_step_debug/project.yaml"
+    path = Path(__file__).with_name("fixtures") / "14_fifo_step_debug.yaml"
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 

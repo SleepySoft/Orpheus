@@ -1,0 +1,38 @@
+sample_rate: 48000
+block_size: 128
+target: win
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.device_in
+    label: 系统播放采集（先配置路由）
+    params:
+      channels: 2
+      sample_rate: 48000
+      source: loopback
+    position:
+      x: 60
+      y: 120
+  - id: output
+    component: orpheus.builtin.device_out
+    label: 独立播放设备
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 1050
+      y: 120
+  - id: model
+    component: example.s02.model
+    label: 系统音频调音台
+    position:
+      x: 540
+      y: 120
+  connections:
+  - from: source:out
+    to: model:in
+  - from: source:out
+    to: model:tick
+  - from: model:out
+    to: output:in

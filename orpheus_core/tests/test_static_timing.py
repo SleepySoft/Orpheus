@@ -34,7 +34,7 @@ def test_emission_order_validates_identity_not_drive_port_id(contract):
 def test_timing_route_checks_saved_or_draft_without_writing(tmp_path):
     directory = tmp_path / "workspace" / "timing"
     directory.mkdir(parents=True)
-    source = ROOT / "examples/13_host_replay_debug/project.yaml"
+    source = Path(__file__).with_name("fixtures") / "13_host_replay_debug.yaml"
     project = directory / "project.yaml"
     shutil.copyfile(source, project)
     for name in ["task_source", "host_audio", "channel_selector", "delay_line"]:

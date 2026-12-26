@@ -19,8 +19,10 @@ test('配方复制为完整工程后可从工程列表打开', async ({ page, re
   ], { cwd: root, encoding: 'utf8', windowsHide: true });
   await page.goto('/');
   await page.getByLabel('当前工程', { exact: true }).selectOption(recipeName);
-  await expect(page.locator('.react-flow__node')).toHaveCount(5);
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('文件回归');
   await expect(page.locator('.react-flow__node[data-id="output"]')).toContainText('导出处理结果');
+  await page.locator('.react-flow__node[data-id="model"]').dblclick();
   await page.locator('.react-flow__node[data-id="playback"]').dblclick();
   await expect(page.locator('.react-flow__node[data-id="volume"]')).toBeVisible();
   const compiled = await request.post(`/api/projects/${recipeName}/compile`);
@@ -45,7 +47,11 @@ test('推荐菜单只包含公开示例，播放器可导入并展开用途模�
   page.once('dialog', (dialog) => dialog.accept(name));
   await selector.selectOption('01_music_player');
   await expect(page.getByLabel('当前工程', { exact: true })).toHaveValue(name);
-  await expect(page.locator('.react-flow__node')).toHaveCount(5);
+  await expect(page.locator('.react-flow__node')).toHaveCount(3);
+  await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('Windows 播放');
+  await page.getByRole('button', { name: '打开环境 文件回归' }).click();
+  await page.locator('.react-flow__node[data-id="model"]').dblclick();
+  await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('Windows 播放');
   await expect(page.locator('.react-flow__node[data-id="tone"]')).toContainText('音色与平衡');
 
   const directory = path.resolve(__dirname, '../../workspace', name);

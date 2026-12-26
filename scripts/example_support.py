@@ -32,11 +32,17 @@ def cmake(args):
     return result
 
 
-def load(path, output):
+def load(path, output, *, environment=None):
     path = Path(path).resolve()
     registry = Registry([ROOT / "components"])
     registry.scan()
-    project = ProjectLoader(registry).load(path)
+    loader = ProjectLoader(registry)
+    if environment:
+        import yaml
+        doc = yaml.safe_load(path.read_text(encoding="utf-8"))
+        project = loader.load_document(dict(doc, active_environment=environment), path)
+    else:
+        project = loader.load(path)
     registry = project.registry or registry
     project = flatten_project(project, registry)
     for n in project.graph.nodes.values():

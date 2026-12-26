@@ -1,0 +1,51 @@
+abi_version: 7
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 24
+    channels: 2
+    sample_format: f32
+    maps_to: gain:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 24
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 24
+    channels: 2
+    sample_format: f32
+    maps_to: gain:out
+    model_port:
+      name: 输出
+id: demo.amp
+name: 双声道增益
+description: ''
+version: 1.0.0
+package_type: composite
+category: 工程/复合组件
+graph:
+  nodes:
+  - id: gain
+    position:
+      x: 60
+      y: 65
+    component: orpheus.builtin.gain
+    params:
+      channels: 2
+      gain_db: 0.0
+  connections: []

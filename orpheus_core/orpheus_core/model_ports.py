@@ -23,7 +23,7 @@ def resolve_entry(sub):
         if name in graph.nodes or port.signature.get("type") != "trigger" or port.direction != "input":
             raise CompileError(f"模型端口 {sub.id}:{port.id} 无法创建驱动入口 {name}")
         graph.nodes[name] = Node(name, "orpheus.builtin.trigger_divider", params={"factor": 1, "phase": 0})
-        ports[ports.index(port)] = replace(port, maps_to=f"{name}:in")
+        ports[ports.index(port)] = replace(port, maps_to=f"{name}:in", virtual_entry=True)
     return replace(sub, graph=graph, ports=ports)
 
 
@@ -126,6 +126,14 @@ def bind_environment(project):
             automatic = [k for k in tick["requires"] if incoming[k].from_ref == source]
             if len(automatic) > 1:
                 raise CompileError(f"驱动 {instance}:{key} 的音频触发来源重复")
+            # 唯一的音频发布本身就是这次驱动，且入口没有附加动作。
+            # 原音频边已同步完成一次交付，无需临时宿主槽或空的分频节点。
+            if (automatic and automatic == tick["requires"]
+                    and any(b.get("virtual_entry") and b["endpoint"] == tick["endpoint"] for b in bindings)):
+                graph.connections.remove(trigger)
+                del graph.nodes[trigger.to_ref.node_id]
+                entries[-1] = (incoming[automatic[0]].to_ref.node_id, f"{instance}:{key}", tick["drive"])
+                continue
             releases = {}
             for audio in automatic + [k for k in tick["requires"] if k not in automatic]:
                 port = ports[audio]

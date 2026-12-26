@@ -120,6 +120,7 @@ class SubPort:
     signature: dict[str, Any] = field(default_factory=dict)
     ui_role: str | None = None
     model_port: dict[str, Any] | None = None
+    virtual_entry: bool = False  # 仅展开阶段标记无内部接点的驱动输入
 
 
 @dataclass

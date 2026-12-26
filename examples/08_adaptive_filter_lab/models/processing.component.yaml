@@ -1,0 +1,77 @@
+id: example.s08.model
+name: 自适应滤波实验室
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: fanout:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 128
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: learn:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: fanout
+    component: orpheus.builtin.channel_router
+    label: 原样分发
+    params:
+      channels_in: 2
+      channels_out: 2
+      indices: 0,1
+    position:
+      x: 0
+      y: 80
+  - id: plant
+    component: orpheus.builtin.fir
+    label: 已知四抽头虚拟路径
+    params:
+      channels: 2
+      coefficients: 0,0.5,-0.2,0.1
+    position:
+      x: 460
+      y: 80
+  - id: learn
+    component: orpheus.builtin.noise_detector_nlms
+    label: 学习路径并观测残差
+    params:
+      channels: 2
+      filter_length: 32
+      step_size: 0.15
+    position:
+      x: 920
+      y: 80
+  connections:
+  - from: fanout:out
+    to: learn:ref
+  - from: fanout:out
+    to: plant:in
+  - from: plant:out
+    to: learn:in

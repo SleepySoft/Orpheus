@@ -1,0 +1,38 @@
+sample_rate: 48000
+block_size: 32
+target: win
+flow_mode: task_sequence
+graph_parameter_slots:
+  model__gain:gain_db_slot: -6.0
+  model__linear:gain_slot: 0.5
+  model__mute:mute_slot: false
+graph:
+  nodes:
+  - id: sine
+    component: orpheus.builtin.signal_gen
+    params:
+      channels: 1
+      frequency: 750
+    position:
+      x: 60
+      y: 120
+  - id: sink
+    component: orpheus.builtin.null_sink
+    params:
+      channels: 1
+    position:
+      x: 1050
+      y: 120
+  - id: model
+    component: example.s15.model
+    label: 基础组件参数调试
+    position:
+      x: 540
+      y: 120
+  connections:
+  - from: sine:out
+    to: model:in
+  - from: sine:out
+    to: model:tick
+  - from: model:out
+    to: sink:in

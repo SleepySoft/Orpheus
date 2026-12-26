@@ -1,0 +1,93 @@
+id: example.s09.model
+name: 控制与包络工作台
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: mono:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: control:tick
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 128
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 1
+    sample_format: f32
+    maps_to: product:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: mono
+    component: orpheus.builtin.channel_router
+    label: 左声道包络实验
+    params:
+      channels_in: 2
+      channels_out: 1
+      indices: '0'
+    position:
+      x: 0
+      y: 80
+  - id: control
+    component: example.s09.control_state
+    label: 目标与状态
+    params: {}
+    position:
+      x: 0
+      y: 520
+  - id: envelope
+    component: orpheus.builtin.one_pole_envelope
+    label: 逐样本向目标靠近
+    params:
+      channels: 1
+    position:
+      x: 460
+      y: 80
+  - id: product
+    component: orpheus.builtin.sample_product
+    label: 音频乘包络
+    params:
+      channels: 1
+    position:
+      x: 920
+      y: 80
+  connections:
+  - from: mono:out
+    to: envelope:in
+    propagate_drive: false
+  - from: control:target
+    to: envelope:target
+  - from: control:alpha
+    to: envelope:alpha
+  - from: control:freeze
+    to: envelope:freeze
+  - from: control:start
+    to: envelope:start
+  - from: envelope:gains
+    to: control:next
+  - from: envelope:out
+    to: product:gain
+    propagate_drive: false
+  - from: envelope:audio
+    to: product:in

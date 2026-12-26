@@ -1,0 +1,54 @@
+id: example.s10.model
+name: 块长与采样率适配
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 24
+    channels: 2
+    sample_format: f32
+    maps_to: reblock:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: reblock:tick
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 24
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 32
+    channels: 2
+    sample_format: f32
+    maps_to: reblock:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: reblock
+    component: orpheus.builtin.audio_reblock
+    label: 24 → 32 帧 · 拍型 0111
+    params:
+      channels: 2
+      input_frames: 24
+      output_frames: 32
+      capacity_frames: 48
+      pattern: '0111'
+    position:
+      x: 0
+      y: 80
+  connections: []

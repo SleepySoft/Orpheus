@@ -30,7 +30,7 @@ def run(buffer_source=False):
 def deployment():
     example=ROOT/"examples/12_platform_deployment"
     directory=ROOT/"build/example-host/deployment"
-    project,registry=load(example/"project.yaml",directory)
+    project,registry=load(example/"project.yaml",directory,environment="DSP 嵌入式")
     plan=generate(project,registry,directory,target="dsp")
     shutil.copy2(example/"host.c",directory/"src/example_host.c")
     with (directory/"CMakeLists.txt").open("a",encoding="utf-8",newline="\n") as f:

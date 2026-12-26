@@ -1,0 +1,43 @@
+sample_rate: 48000
+block_size: 128
+target: dsp
+flow_mode: task_sequence
+tasks:
+- id: default
+  name: Default
+  sample_rate: 48000
+  block_size: 128
+  priority: 0
+graph:
+  nodes:
+  - id: in_dsp
+    component: orpheus.builtin.embed_in
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 60
+      y: 120
+    label: DSP 采集边界
+  - id: out_dsp
+    component: orpheus.builtin.embed_out
+    params:
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 1050
+      y: 120
+    label: DSP 播放边界
+  - id: model
+    component: example.s12.model
+    label: 双平台均衡
+    position:
+      x: 540
+      y: 120
+  connections:
+  - from: in_dsp:out
+    to: model:in
+  - from: in_dsp:out
+    to: model:tick
+  - from: model:out
+    to: out_dsp:in

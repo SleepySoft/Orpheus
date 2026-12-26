@@ -1,0 +1,37 @@
+sample_rate: 48000
+block_size: 24
+flow_mode: task_sequence
+graph:
+  nodes:
+  - id: source
+    component: orpheus.builtin.wav_in
+    label: 每拍写入 24 帧
+    params:
+      file_path: assets/markers.wav
+      channels: 2
+    position:
+      x: 60
+      y: 120
+  - id: sink
+    component: orpheus.builtin.wav_out
+    label: 每个选中拍写出 32 帧
+    params:
+      file_path: outputs/reblocked.wav
+      channels: 2
+      sample_rate: 48000
+    position:
+      x: 1050
+      y: 120
+  - id: model
+    component: example.s10.model
+    label: 块长与采样率适配
+    position:
+      x: 540
+      y: 120
+  connections:
+  - from: source:out
+    to: model:in
+  - from: source:out
+    to: model:tick
+  - from: model:out
+    to: sink:in

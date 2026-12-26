@@ -10,6 +10,9 @@ interfaces:
     type: audio
     sample_format: f32
     channels: 2
+    sample_rate: 48000
+    block_size: 128
+    model_port: {name: 输入}
     maps_to: headroom:in
     process: true
   out:
@@ -17,7 +20,15 @@ interfaces:
     type: audio
     sample_format: f32
     channels: 2
+    sample_rate: 48000
+    block_size: 128
+    model_port: {name: 输出}
     maps_to: peak:out
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port: {name: 处理, drive: {kind: periodic, reference_rate: 48000, period_frames: 128}, requires: [in]}
   headroom_db:
     name: 输入净空 dB
     type: float

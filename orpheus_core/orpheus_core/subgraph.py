@@ -274,6 +274,7 @@ def _expand_graph(
                 "signature": port.signature,
                 **({"model_port": port.model_port, "instance": prefix + node.id}
                    if port.model_port is not None else {}),
+                **({"virtual_entry": True} if port.virtual_entry else {}),
                 "node": public_node,
             })
         for parameter in sub.public_parameters:

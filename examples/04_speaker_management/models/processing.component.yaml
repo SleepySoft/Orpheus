@@ -1,0 +1,49 @@
+id: example.s04.model
+name: 多声道与音箱管理
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: speakers:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 128
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 4
+    sample_format: f32
+    maps_to: speakers:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: speakers
+    component: example.s04.speaker
+    label: 前左、前右、后左、后右
+    params: {}
+    position:
+      x: 0
+      y: 80
+  connections: []

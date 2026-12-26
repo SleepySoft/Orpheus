@@ -1,46 +1,13 @@
 version: 0.1.0
 metadata:
   name: StereoClarity Pro
-  description: Natural clarity and stable center; same-tick Dry/Original/Pro comparison, frequency-dependent spatial
-    detail, shared peak protection.
-sample_rate: 48000
-block_size: 128
-flow_mode: task_sequence
-target: win
+  description: Natural clarity and stable center; same-tick Dry/Original/Pro comparison,
+    frequency-dependent spatial detail, shared peak protection.
+models:
+- example.s17.stereo_core_pro
 imports:
 - components/stereo_core_pro/component.yaml
-graph:
-  nodes:
-  - id: source
-    component: orpheus.builtin.device_in
-    label: 配置：系统环回虚拟播放端点
-    params:
-      channels: 2
-      sample_rate: 48000
-      source: loopback
-      device: CONFIGURE_DISTINCT_LOOPBACK_ENDPOINT
-    position:
-      x: 80
-      y: 140
-  - id: core
-    component: example.s17.stereo_core_pro
-    label: StereoClarity Pro | 1 Dry 2 Original 3 Pro
-    params: {}
-    position:
-      x: 400
-      y: 140
-  - id: sink
-    component: orpheus.builtin.device_out
-    label: 配置：独立耳机/播放端点
-    params:
-      channels: 2
-      sample_rate: 48000
-      device: CONFIGURE_DISTINCT_PLAYBACK_ENDPOINT
-    position:
-      x: 790
-      y: 140
-  connections:
-  - from: source:out
-    to: core:in
-  - from: core:out
-    to: sink:in
+environment_files:
+  Windows 声卡: environments/windows.yaml
+  文件回归: environments/offline.yaml
+active_environment: Windows 声卡

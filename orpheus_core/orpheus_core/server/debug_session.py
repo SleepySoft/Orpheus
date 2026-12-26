@@ -281,7 +281,8 @@ def _compile(root: Path, project: Project, registry, seconds: int,
         flat, source_paths = flatten_project_with_sources(project)
         if len(flat.tasks) > 1 or flat.bridges or flat.sport_bindings or flat.trigger_groups:
             raise HTTPException(400, "调试不支持多 Task、外部触发或访问桥")
-        if replay and any(n.component not in allowed for n in flat.graph.nodes.values()):
+        virtual = {b["endpoint"].split(":")[0] for b in flat.interface_bindings if b.get("virtual_entry")}
+        if replay and any(n.component not in allowed and n.id not in virtual for n in flat.graph.nodes.values()):
             raise HTTPException(400, "宿主回放不允许设备、文件、桥、第三方实现或未支持的组件")
         plan = GraphCompiler(registry).compile(flat, target="win", backend="dynamic", allow_test_fixtures=True)
     except CompileError as exc:

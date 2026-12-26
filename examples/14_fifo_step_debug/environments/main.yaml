@@ -1,0 +1,82 @@
+sample_rate: 48000
+block_size: 32
+target: win
+flow_mode: task_sequence
+tasks:
+- id: default
+  name: 节目拍
+  sample_rate: 48000
+  block_size: 32
+  priority: 0
+graph:
+  nodes:
+  - id: program_clock
+    component: orpheus.builtin.task_source
+    task: default
+    label: 节目拍 · 1500 Hz
+    params:
+      frequency_hz: 1500
+    position:
+      x: 30
+      y: 300
+  - id: vehicle
+    component: orpheus.builtin.host_audio
+    task: default
+    label: 同拍环境输入 · 2 路合成数据
+    params:
+      channels: 2
+      mode: 0
+    position:
+      x: 640
+      y: 40
+  - id: vehicle_out
+    component: orpheus.builtin.host_audio
+    task: default
+    label: 环境输出 · 2 路
+    params:
+      channels: 2
+      mode: 1
+    position:
+      x: 1120
+      y: 40
+  - id: audio_in
+    component: orpheus.builtin.host_audio
+    task: default
+    label: 同拍节目输入 · 30 路合成信号
+    params:
+      channels: 30
+      mode: 0
+    position:
+      x: 640
+      y: 570
+  - id: audio_out
+    component: orpheus.builtin.host_audio
+    task: default
+    label: FIFO 节目输出 · 1 路
+    params:
+      channels: 1
+      mode: 1
+    position:
+      x: 1590
+      y: 570
+  - id: model
+    component: example.s14.model
+    label: 同拍 FIFO 跟块调试
+    position:
+      x: 1120
+      y: 570
+  connections:
+  - from: program_clock:out
+    to: vehicle:tick
+  - from: program_clock:out
+    to: audio_in:tick
+  - from: vehicle:out
+    to: vehicle_out:in
+  - from: audio_in:out
+    to: model:in
+  - from: audio_in:out
+    to: model:tick
+  - from: model:out
+    to: audio_out:in
+  - from: program_clock:out
+    to: model:consume

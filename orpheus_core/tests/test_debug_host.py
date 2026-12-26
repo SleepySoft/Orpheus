@@ -188,7 +188,8 @@ def replay_plan(plan):
     registry = Registry([ROOT / "components"])
     registry.scan()
     project = ProjectLoader(registry).load(ROOT / "examples/13_host_replay_debug/project.yaml")
-    return asdict(GraphCompiler(registry).compile(project, target="win", backend="dynamic"))
+    from orpheus_core.subgraph import flatten_project
+    return asdict(GraphCompiler(registry).compile(flatten_project(project, project.registry), target="win", backend="dynamic"))
 
 
 def _replay_signal(frame, channel):
@@ -260,8 +261,8 @@ def test_host_replay_tick_sequence_matches_uninterrupted_and_golden(tmp_path, re
             assert j["host_replay"]["completed_ticks"] == tick  # 仍在原生栈上，退栈后才读回
             assert j["host_replay"]["output_fnv1a32"] == _expected_outputs(tick)
             request("step_into", run_id=1, pause_id=j["pause_id"], reject=True)
-        request("watch", node="delay_program", port="out")
-        request("breakpoint", node="delay_program", port="out", kind="PUBLISH")
+        request("watch", node="model__delay_program", port="out")
+        request("breakpoint", node="model__delay_program", port="out", kind="PUBLISH")
         j = advance(request, j, "continue")
         assert j["current"]["frame_index"] == 128 and j["current"]["samples"] == [
             _replay_signal(i - 17, 2) for i in range(128, 160)]
@@ -304,9 +305,9 @@ def test_host_replay_rejects_missing_or_unsafe_sources_before_loading(tmp_path, 
         (("node_configs", "audio_in", "host_ports", 0, "connected"), True),
         (("node_configs", "audio_in", "host_ports", 0, "frames"), 31),
         (("node_configs", "audio_in", "host_ports", 0, "sample_format"), "i32"),
-        (("node_configs", "delay_program", "component"), "orpheus.builtin.device_in"),
-        (("node_configs", "delay_program", "component"), "orpheus.builtin.wav_out"),
-        (("node_configs", "delay_program", "frame_origin"), 32),
+        (("node_configs", "model__delay_program", "component"), "orpheus.builtin.device_in"),
+        (("node_configs", "model__delay_program", "component"), "orpheus.builtin.wav_out"),
+        (("node_configs", "model__delay_program", "frame_origin"), 32),
         (("implementations", "orpheus.builtin.host_audio"), {"kind": "binary", "artifact": "unused"}),
         (("backend",), "generated"), (("target",), "dsp"), (("bridges",), [{}]),
     ]:

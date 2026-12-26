@@ -2,7 +2,9 @@
 
 
 [English](README.en.md) | 简体中文
-13 个系列，按用途学习；每个系列只有一个推荐入口。所有示例均为自包含目录，创建后不依赖原 examples 路径。
+编号 01–17 的推荐入口均采用模型与环境分图。从工程树打开模型或环境。双击环境里的模型盒子可查看内部处理链。工具栏「活动环境」决定运行与完整工程生成的目标，切换编辑页不会改变它。
+
+01、02、16、17 可切换 Windows 和文件回归环境。11 可切换双任务宿主与 Buffer 驱动。12 可切换 Windows 声卡和 DSP 嵌入式。独立对照配方保留各自的实验图。另见[模型端口入门](model_ports/project.yaml)和[时钟树入口接线练习](clock_tree_task_release/README.md)。后者专门演示子图 Task 入口，保留原有接线方式。
 
 01. [单文件可调播放器](01_music_player/README.md)
 02. [系统音频调音台](02_system_equalizer/README.md)
@@ -15,7 +17,7 @@
 09. [控制与包络工作台](09_control_envelope/README.md)
 10. [块长与采样率适配](10_rate_block_adaptation/README.md)
 11. [宿主与双任务管线](11_host_multitask/README.md)
-12. [同图部署与设备调音](12_platform_deployment/README.md)
+12. [双平台部署与设备调音](12_platform_deployment/README.md)
 
 01–03 从播放、EQ、节目电平入门；04–08 学习通道、效果、测量、频域和自适应；09–12 学习控制、节拍、宿主和部署。
 

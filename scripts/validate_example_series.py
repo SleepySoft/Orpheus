@@ -8,6 +8,8 @@ import re
 import shutil
 import tempfile
 
+import yaml
+
 from orpheus_core.compiler import GraphCompiler
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.project import ProjectLoader
@@ -68,13 +70,22 @@ def validate(*, generate=False, only=None):
                         input=local.get(destination.component).manifest["interfaces"].get(connection.to_ref.port_id,{})
                         assert not (output.get("type") != "trigger" and input.get("type")=="trigger"), \
                             f"载荷出口不能伪装为纯触发：{connection.from_ref} → {connection.to_ref}"
-                    targets = ["win", "dsp"] if case["mode"] == "platform" else [None]
+                    # 目录入口逐个选择环境，保留旧配方的多平台验证。
+                    jobs = [(flat, local, target, target or "auto")
+                            for target in (["win", "dsp"] if case["mode"] == "platform" else [None])]
+                    if project.environment_files:
+                        entry = directory / case["file"]
+                        root = yaml.safe_load(entry.read_text(encoding="utf-8"))
+                        jobs = []
+                        for name, path in project.environment_files.items():
+                            env = ProjectLoader(registry).load_document(dict(root, active_environment=name), entry)
+                            jobs.append((flatten_project(env, env.registry), env.registry, None, path.stem))
                     compiled = []
-                    for target in targets:
+                    for flat, local, target, folder in jobs:
                         for backend in ("dynamic", "generated"):
                             plan = GraphCompiler(local).compile(flat, target=target, backend=backend)
                             if generate and backend == "generated":
-                                CodeGenerator(local, ROOT).generate(plan, sandbox / "generated" / series["id"] / Path(case["file"]).stem / (target or "auto"))
+                                CodeGenerator(local, ROOT).generate(plan, sandbox / "generated" / series["id"] / Path(case["file"]).stem / folder)
                             compiled.append(f"{target or plan.target}/{backend}")
                     records.append(dict(case=key, components=sorted(components), compile=compiled))
                     print("OK", key, flush=True)

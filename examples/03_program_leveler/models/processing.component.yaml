@@ -1,0 +1,49 @@
+id: example.s03.model
+name: 节目音量均衡
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: leveler:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 128
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: leveler:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: leveler
+    component: example.s03.leveler
+    label: 大小声均衡
+    params: {}
+    position:
+      x: 0
+      y: 80
+  connections: []

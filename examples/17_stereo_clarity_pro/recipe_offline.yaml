@@ -42,3 +42,5 @@ graph:
     to: core:in
   - from: core:out
     to: sink:in
+  - from: source:out
+    to: core:tick

@@ -5,8 +5,13 @@ version: 1.0.0
 abi_version: 7
 package_type: composite
 interfaces:
-  in: {direction: input, type: audio, sample_format: f32, channels: 2, maps_to: 'headroom:in', process: true}
-  out: {direction: output, type: audio, sample_format: f32, channels: 2, maps_to: 'peak:out'}
+  in: {direction: input, type: audio, sample_format: f32, channels: 2, sample_rate: 48000, block_size: 128, model_port: {name: 输入}, maps_to: 'headroom:in', process: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: 2, sample_rate: 48000, block_size: 128, model_port: {name: 输出}, maps_to: 'peak:out'}
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port: {name: 处理, drive: {kind: periodic, reference_rate: 48000, period_frames: 128}, requires: [in]}
   headroom_db: {name: 输入净空 dB, type: float, default: -4.0, range: [-96.0, 24.0], unit: dB, update_policy: smoothed, maps_to: 'headroom:gain_db'}
   clarity_db: {name: 低中频浑浊抑制 dB, type: float, default: -1.8, range: [-12.0, 12.0], unit: dB, update_policy: smoothed, maps_to: 'mud:gain_db'}
   air_db: {name: 高频空气感 dB, type: float, default: 0.6, range: [-12.0, 12.0], unit: dB, update_policy: smoothed, maps_to: 'air:gain_db'}

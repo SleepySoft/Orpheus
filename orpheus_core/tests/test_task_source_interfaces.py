@@ -142,7 +142,8 @@ def test_task_source_examples_use_real_interfaces(recipe):
     registry = Registry([ROOT / "components"])
     registry.scan()
     project = ProjectLoader(registry).load(ROOT / "examples" / recipe)
-    plan = GraphCompiler(registry).compile(project)
+    from orpheus_core.subgraph import flatten_project
+    plan = GraphCompiler(registry).compile(flatten_project(project, project.registry))
     sources = [nid for nid, cfg in plan.node_configs.items()
                if cfg["component"] == "orpheus.builtin.task_source"]
     assert sources

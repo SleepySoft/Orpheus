@@ -8,7 +8,7 @@ from orpheus_core.environment_store import read_environments
 from orpheus_core.project import ProjectLoader
 from orpheus_core.server.manager import ProjectManager
 
-EXAMPLE = Path(__file__).resolve().parents[2] / "examples/model_ports/project.yaml"
+EXAMPLE = Path(__file__).with_name("fixtures") / "model_ports_inline.yaml"
 
 
 def read(path):

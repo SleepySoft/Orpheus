@@ -1,6 +1,4 @@
 const { test, expect } = require('./editor-test');
-const { readFileSync } = require('fs');
-const yaml = require('js-yaml');
 
 test('空白模型工程分开提供环境与算法组件库', async ({ page, request }) => {
   const name = 'e2e_model_new_' + Date.now();
@@ -36,7 +34,6 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
   page.setDefaultTimeout(12000);
   const name = 'e2e_ports_' + Date.now();
   const url = '/api/projects/' + name;
-  const doc = yaml.load(readFileSync('../examples/model_ports/project.yaml', 'utf8'));
   await page.setViewportSize({ width: 1600, height: 960 });
   await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
   const button = text => page.getByRole('button', { name: text, exact: true });
@@ -48,9 +45,8 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     expect(result.ok(), await result.text()).toBeTruthy();
   };
   try {
-    expect((await request.post('/api/projects', { data: { name } })).ok()).toBeTruthy();
-    const put = await request.put(url, { data: doc });
-    expect(put.ok(), await put.text()).toBeTruthy();
+    const created = await request.post('/api/projects', { data: { name, from_example: 'model_ports' } });
+    expect(created.ok(), await created.text()).toBeTruthy();
     await page.goto('/');
     await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
     await expect(page.locator('.palette h3')).toHaveText('环境组件');

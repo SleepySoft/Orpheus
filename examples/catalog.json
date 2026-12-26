@@ -459,12 +459,12 @@
     },
     {
       "id": "12_platform_deployment",
-      "name": "同图部署与设备调音",
+      "name": "双平台部署与设备调音",
       "cases": [
         {
           "family": "12_platform_deployment",
           "file": "project.yaml",
-          "title": "12 · 同图部署与设备调音",
+          "title": "12 · 双平台部署与设备调音",
           "mode": "platform"
         },
         {

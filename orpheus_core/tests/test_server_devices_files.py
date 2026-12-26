@@ -207,7 +207,7 @@ def test_generated_run_matches_dynamic_run(client):
 def test_generated_graph_slots_match_dynamic_output(client, project, case):
     from yaml import safe_load
 
-    example = (ROOT / "examples" / "15_parameter_slots_debug" / "project.yaml" if case == "basic_components"
+    example = (Path(__file__).with_name("fixtures") / "15_parameter_slots_debug.yaml" if case == "basic_components"
                else Path(__file__).with_name("fixtures") / "graph_parameter_slots.yaml")
     doc = safe_load(example.read_text(encoding="utf-8"))
     nodes = doc["graph"]["nodes"]

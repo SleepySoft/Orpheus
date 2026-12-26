@@ -1,0 +1,78 @@
+id: example.s14.model
+name: 同拍 FIFO 跟块调试
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 32
+    channels: 30
+    sample_format: f32
+    maps_to: select_ch0:a
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: '@entry:in'
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 32
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 32
+    channels: 1
+    sample_format: f32
+    maps_to: fifo_program:out
+    model_port:
+      name: 输出
+  consume:
+    direction: input
+    type: trigger
+    maps_to: fifo_program:tick
+    model_port:
+      name: 读取
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 32
+      requires: []
+graph:
+  nodes:
+  - id: select_ch0
+    component: orpheus.builtin.channel_selector
+    task: default
+    label: 只取节目通道 0 观察
+    params:
+      channels_a: 30
+      channels_out: 1
+      indices: '0'
+    position:
+      x: 0
+      y: 80
+  - id: fifo_program
+    component: orpheus.builtin.audio_reblock_fifo
+    task: default
+    label: 同步 FIFO · 容量 64 帧
+    params:
+      channels: 1
+      input_frames: 32
+      output_frames: 32
+      capacity_frames: 64
+    position:
+      x: 460
+      y: 80
+  connections:
+  - from: select_ch0:out
+    to: fifo_program:in

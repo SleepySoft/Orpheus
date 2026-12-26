@@ -1,0 +1,86 @@
+id: example.s05.model
+name: 效果试听台
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  in:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: fanout:in
+    model_port:
+      name: 输入
+  tick:
+    direction: input
+    type: trigger
+    maps_to: ab:tick
+    model_port:
+      name: 处理
+      drive:
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 128
+      requires:
+      - in
+  out:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 128
+    channels: 2
+    sample_format: f32
+    maps_to: rms:out
+    model_port:
+      name: 输出
+graph:
+  nodes:
+  - id: fanout
+    component: orpheus.builtin.channel_router
+    label: 原样分发
+    params:
+      channels_in: 2
+      channels_out: 2
+      indices: 0,1
+    position:
+      x: 0
+      y: 80
+  - id: effect
+    component: example.s05.effect
+    label: 处理分支
+    params: {}
+    position:
+      x: 460
+      y: 80
+  - id: ab
+    component: orpheus.builtin.same_tick_mux
+    label: 1 原声 / 2 效果
+    params:
+      channels: 2
+      inputs: 2
+      frames: 128
+      select: 2
+    position:
+      x: 920
+      y: 80
+  - id: rms
+    component: orpheus.builtin.probe_rms
+    label: 对照电平
+    params:
+      channels: 2
+    position:
+      x: 1380
+      y: 80
+  connections:
+  - from: fanout:out
+    to: ab:in0
+  - from: fanout:out
+    to: effect:in
+  - from: effect:out
+    to: ab:in1
+  - from: ab:out
+    to: rms:in
