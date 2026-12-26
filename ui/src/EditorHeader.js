@@ -69,7 +69,7 @@ function MenuGroup({ title, children }) {
 }
 
 /** 固定两层工具区；状态只更新预留槽位的内容，不增删常驻控件。 */
-export default function EditorHeader({ project, projects, examples, editing, canvas, execution, actions,
+export default function EditorHeader({ activity, project, projects, examples, editing, canvas, execution, actions,
   hasLesson, status, resolving, diagnostics = [], downloadUrl }) {
   const [open, setOpen] = useState(null);
   const [pending, setPending] = useState('');
@@ -126,12 +126,21 @@ export default function EditorHeader({ project, projects, examples, editing, can
             }
           }}>{$t(label)}<span aria-hidden="true">⌄</span></button>)}
       </nav>
+      <div className="header-project-group">
       <select className="header-project" aria-label={$t("当前工程")} title={project || $t('选择要打开的工程')} value={project || ''}
         disabled={!!pending || !!saving} onChange={(event) => actions.openProject(event.target.value)}>
         <option value="" disabled>{projects.length ? $t('选择工程…') : $t('无工程')}</option>
         {projects.map((item) => <option key={item.name} value={item.name} title={item.error || item.name}>
           {item.name}{item.error ? $t('（信息读取失败）') : ''}</option>)}
       </select>
+      {activity && <label className="ws-target" title="运行、检查及生成完整应用使用这个环境">
+        <i className="ws-dot"/>活动环境
+        <select aria-label="活动环境" disabled={!!pending || !activity.editable || !!saving} value={activity.name}
+          onChange={e => activity.select(e.target.value)}>
+          {activity.names.map(name => <option key={name}>{name}</option>)}
+        </select>
+      </label>}
+      </div>
       <select className="header-language" aria-label={$t('界面语言')} title={$t('切换界面语言')} value={locale}
         onChange={(event) => setLocale(event.target.value)}>
         {locales.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}

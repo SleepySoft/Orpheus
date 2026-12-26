@@ -6,10 +6,10 @@ flow_mode: task_sequence
 tasks: [{id: default, sample_rate: 48000, block_size: 24}]
 graph:
   nodes:
-    - {id: clock, component: orpheus.builtin.task_source, params: {period_frames: 24}}
-    - {id: tone, component: orpheus.builtin.host_tone, params: {channels: 2}}
-    - {id: amp, component: demo.amp}
-    - {id: sink, component: orpheus.builtin.host_audio, params: {mode: 1, channels: 2}}
+    - {id: clock, position: {x: 40, y: 340}, component: orpheus.builtin.task_source, params: {period_frames: 24}}
+    - {id: tone, position: {x: 200, y: 0}, component: orpheus.builtin.host_tone, params: {channels: 2}}
+    - {id: amp, position: {x: 665, y: 110}, component: demo.amp}
+    - {id: sink, position: {x: 1130, y: 110}, component: orpheus.builtin.host_audio, params: {mode: 1, channels: 2}}
   connections:
     - {from: clock:out, to: tone:tick}
     - {from: tone:out, to: amp:in}
@@ -26,9 +26,9 @@ environments:
       tasks: [{id: default, sample_rate: 48000, block_size: 24}]
       graph:
         nodes:
-          - {id: source, component: orpheus.builtin.signal_gen, params: {channels: 2, sample_rate: 48000, duration_s: 0.1}}
-          - {id: amp, component: demo.amp}
-          - {id: sink, component: orpheus.builtin.host_audio, params: {mode: 1, channels: 2}}
+          - {id: source, position: {x: 175, y: 110}, component: orpheus.builtin.signal_gen, params: {channels: 2, sample_rate: 48000, duration_s: 0.1}}
+          - {id: amp, position: {x: 665, y: 110}, component: demo.amp}
+          - {id: sink, position: {x: 1130, y: 110}, component: orpheus.builtin.host_audio, params: {mode: 1, channels: 2}}
         connections:
           - {from: source:out, to: amp:in}
           - {from: source:out, to: amp:tick}
@@ -42,5 +42,5 @@ subcomponents:
       - {id: out, direction: output, type: audio, sample_rate: 48000, block_size: 24, channels: 2, sample_format: f32, maps_to: 'gain:out', model_port: {name: 输出}}
     graph:
       nodes:
-        - {id: gain, component: orpheus.builtin.gain, params: {channels: 2, gain_db: 0.0}}
+        - {id: gain, position: {x: 60, y: 65}, component: orpheus.builtin.gain, params: {channels: 2, gain_db: 0.0}}
       connections: []

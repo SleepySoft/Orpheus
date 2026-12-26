@@ -1,0 +1,57 @@
+.ws-project, .ws-tabs { color: #334960; font-size: 13px; }
+.ws-project button, .ws-tabs button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
+.ws-project button:focus-visible, .ws-tabs button:focus-visible { outline: 2px solid #2981bb; outline-offset: -2px; }
+.ws-project { flex: none; padding: 6px 7px 8px; max-height: min(34vh, 355px); overflow: auto; background: #fff; border-bottom: 1px solid #cfd9e4; }
+.ws-heading, .ws-entry, .ws-open, .ws-options, .ws-heading button, .ws-resource, .ws-tabs, .ws-strip, .ws-tab,
+.ws-tab [role=tab], .ws-target { display: flex; align-items: center; }
+.ws-heading, .ws-entry { min-height: 28px; border-radius: 5px; }
+.ws-heading:hover, .ws-entry:hover { background: #edf3f8; }
+.ws-heading button:first-child, .ws-open { flex: 1; min-width: 0; gap: 7px; align-self: stretch; text-align: left; }
+.ws-heading button:first-child { font-size: 12px; font-weight: 650; color: #425770; }
+.ws-heading small { font-size: 11px; font-weight: 500; color: #73859a; }
+.ws-caret, .ws-project .ws-child { width: 15px; text-align: center; color: #75899c; }
+.ws-project .ws-add, .ws-project .ws-more { width: 25px; height: 23px; border-radius: 4px; color: #536f8c; font-weight: 600; }
+.ws-project .ws-add { font-size: 16px; }
+.ws-project .ws-more:hover, .ws-project .ws-add:hover { color: #005b91; background: #d7e8f6; }
+.ws-entry { position: relative; padding-left: 23px; }
+.ws-project .ws-child { position: absolute; left: 5px; height: 24px; }
+.ws-entry.selected { background: #e1eefb; color: #175b96; font-weight: 600; }
+.ws-open span, .ws-tab span, .ws-leaf, .ws-resource { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ws-icon, .ws-dot { flex: none; }
+.ws-dot { width: 7px; height: 7px; background: #128569; border-radius: 50%; box-shadow: 0 0 0 2px #c2efdf; margin: 0 3px; }
+.ws-model { color: #3372b3; }
+.ws-environment { color: #0d867b; }
+.ws-component { color: #8562ba; }
+.ws-options { padding: 5px; gap: 4px; flex-wrap: wrap; background: #f3f7fb; border-radius: 4px; }
+.ws-project .ws-options button { color: #1e6396; font-size: 12px; padding: 4px; }
+.ws-project .ws-options button:disabled { color: #869bb0; cursor: default; }
+.ws-project .ws-leaf, .ws-resource, .ws-empty { display: block; padding: 5px 8px 5px 45px; text-align: left; max-width: 100%; font-size: 12px; color: #607790; }
+.ws-project .ws-leaf:hover { color: #075b9e; text-decoration: underline; }
+.ws-empty, .ws-resource { padding-left: 24px; }
+.ws-resource svg { vertical-align: middle; margin-right: 6px; }
+.ws-tabs { min-height: 40px; padding: 0 10px; background: #e9eff5; border-bottom: 1px solid #cdd9e5; gap: 12px; }
+.ws-strip { overflow-x: auto; flex: 1; gap: 3px; scrollbar-width: thin; }
+.ws-tab { border-top: 3px solid transparent; padding-right: 6px; border-radius: 5px 5px 0 0; flex: none; }
+.ws-tab:hover { background: #f6faff; }
+.ws-tab.selected { background: white; border-top-color: #2476b8; color: #163f67; font-weight: 600; }
+.ws-tab [role=tab] { padding: 0 9px 0 12px; height: 35px; gap: 8px; }
+.ws-tab span { max-width: 200px; }
+.ws-tabs .ws-close { width: 20px; height: 20px; font-size: 16px; color: #648097; border-radius: 4px; }
+.ws-tabs .ws-close:hover { background: #d4e3f1; color: #194567; }
+.ws-tabs select { max-width: 150px; border: 1px solid #d0dbe7; border-radius: 5px; padding: 4px; color: #45617d; }
+.ws-tabs + .compile-macro-controls { background: #f6f8fb; color: #435676; font-size: 12px; }
+.ws-tabs + .compile-macro-controls button { background: #fff; color: #3b5876; padding: 3px 8px; border: 1px solid #d0dbe5; border-radius: 4px; font-size: inherit; cursor: pointer; }
+.editor-menubar .ws-target { flex: none; gap: 8px; color: #d9e9f7; font-size: 12px; white-space: nowrap; }
+.editor-menubar .ws-target select { width: clamp(96px, 13vw, 220px); min-width: 0; height: 32px; margin: 0; border: 1px solid #49786f; background: #193d40; color: #edfffa; padding: 6px; border-radius: 5px; }
+@media (max-width: 1040px) {
+  .editor-menubar .ws-target { font-size: 0; gap: 2px; }
+  .editor-menubar .ws-target select { width: 90px; font-size: 12px; }
+}
+.editor-menubar .ws-target .ws-dot { background: #71dbb2; box-shadow: none; }
+.side-panel.ws-sidebar { min-width: 236px; }
+.ws-sidebar .palette { min-height: 65px; }
+.ws-sidebar .side-tabs { flex: none; }
+.ws-sidebar .mp-panel { padding: 6px 9px; }
+.ws-sidebar .mp-panel .mp-toggle { font-size: 12px; }
+.ws-dialog input { font-size: 14px; }
+@media(max-height: 780px) { .ws-project { max-height: 26vh; } }

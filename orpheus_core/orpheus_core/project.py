@@ -15,7 +15,8 @@ import yaml
 
 from orpheus_core import schemas
 from orpheus_core.registry import ComponentInfo, Registry
-from orpheus_core.layout import filter_edge_labels, filter_node_ui, load_document_layout, save_document
+from orpheus_core.layout import filter_edge_labels, filter_node_ui, load_document_layout
+from .environment_store import read_environments, save_project_document
 
 
 @dataclass
@@ -226,6 +227,7 @@ class Project:
     root_dir: Path | None = field(default=None, repr=False, compare=False)
     component_manifests: list[Path] = field(default_factory=list, repr=False, compare=False)
     component_export_files: list[Path] = field(default_factory=list, repr=False, compare=False)
+    environment_files: dict[str, Path] = field(default_factory=dict, repr=False, compare=False)
     layout_files: list[Path] = field(default_factory=list, repr=False, compare=False)
     layout_reference: dict[str, str] | None = field(default=None, repr=False, compare=False)
     node_ui: dict[str, Any] = field(default_factory=dict, repr=False, compare=False)
@@ -803,10 +805,15 @@ class ProjectLoader:
     def load_document(self, data: dict[str, Any], path: Path) -> Project:
         """解析内存中的工程快照，不保存工程或组件定义。"""
         path = self._entry_path(path).resolve()
+        data, environments, environment_layout = read_environments(data, path)
         schemas.validate(data, self._schema)
         data, layout, layout_path = load_document_layout(data, path)
 
         project = Project(version=data.get("version", "0.1.0"))
+        project.environment_files = environments
+        for field in ("node_ui", "edge_labels"):
+            if environment_layout.get(field):
+                layout.setdefault(field, {})["main"] = environment_layout[field]
         project.registry = self._registry.fork() if self._registry is not None else Registry()
         project.root_dir = path.parent
         if layout_path is not None:
@@ -969,6 +976,6 @@ class ProjectLoader:
         document = project_to_dict(project)
         if not separate_layout:
             document.pop("layout", None)
-        save_document(document, self._entry_path(path),
+        save_project_document(document, self._entry_path(path), existing=project.environment_files,
                       separate_layout=separate_layout, extra_views=readonly_views,
                       extra_node_ui=project.node_ui, extra_edge_labels=project.edge_labels)

@@ -19,10 +19,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import uuid
 import yaml
 import jsonschema
 
 from orpheus_core import schemas
+from orpheus_core.environment_store import save_project_document
 from orpheus_core.project import Graph, Project, ProjectLoader, Task, project_to_dict, readonly_layout_views
 from orpheus_core.layout import apply_layout, filter_edge_labels, filter_node_ui, load_document_layout, reference_path, save_document, split_document_layout, validate_layout, write_yaml_if_changed
 
@@ -81,7 +83,7 @@ class ProjectRecord:
 
     def current_dependency_versions(self) -> dict[Path, tuple[int, int, str]]:
         versions = {}
-        paths = {self.path, *self.project.component_manifests, *self.project.layout_files,
+        paths = {self.path, *self.project.environment_files.values(), *self.project.component_manifests, *self.project.layout_files,
                  *self.project.component_export_files}
         if self.project.registry:
             for graph in [self.project.graph, *(sub.graph for sub in self.project.subcomponents)]:
@@ -242,7 +244,12 @@ class ProjectManager:
                     project.extra.update(models=[], active_environment="默认环境")
                     project.flow_mode = "task_sequence"
 
-            self._loader.save(project, yaml_path)
+            if project.extra.get("models") and project.subcomponents:
+                root_doc = self._persist_composite_definitions(name, project_to_dict(project), project)
+                save_project_document(root_doc, yaml_path, existing=project.environment_files,
+                                      extra_node_ui=project.node_ui, extra_edge_labels=project.edge_labels)
+            else:
+                self._loader.save(project, yaml_path)
             rec = ProjectRecord(
                 name=name,
                 project=self._load_project(yaml_path),
@@ -385,6 +392,15 @@ class ProjectManager:
                     positions["bridges"][node_id] = change["position"]
                 else:
                     raise ProjectLayoutConflictError(f"节点已删除或更换组件：{node_id}，未保存布局。")
+            if view == "main" and project.environment_files:
+                file = project.environment_files[project.extra["active_environment"]]
+                data = yaml.safe_load(file.read_text(encoding="utf-8"))
+                for kind, entries in (("nodes", data["graph"]["nodes"]), ("bridges", data.get("bridges", []))):
+                    for item in entries:
+                        if item["id"] in positions[kind]:
+                            item["position"] = positions[kind][item["id"]]
+                write_yaml_if_changed(file, data)
+                return rec.revision, self.get(name).revision
             if not project.layout_reference:
                 raise ProjectValidationError("工程尚无独立布局文件，请由编辑者保存工程一次后再移动节点。")
             try:
@@ -461,6 +477,11 @@ class ProjectManager:
             if sub.imported and not sub.read_only and sub.source_path is not None
         }
         read_only_ids = {sub.id for sub in current.subcomponents if sub.imported and sub.read_only}
+        previous_models = {}
+        if current.extra.get("models"):
+            previous_models = {sub["id"]: sub
+                               for sub in project_to_dict(current, materialize_imports=True).get("subcomponents", [])
+                               if sub["id"] in current.extra["models"]}
         inline: list[dict[str, Any]] = []
         for sub in root_document.get("subcomponents", []) or []:
             component_id = sub.get("id", "")
@@ -471,10 +492,21 @@ class ProjectManager:
                 if "." not in component_id:
                     inline.append(sub)
                     continue
-                source_path = self.project_dir(name) / "components" / f"{component_id}.component.yaml"
+                folder = "models" if component_id in document.get("models", []) else "components"
+                directory = self.project_dir(name).resolve()
+                source_path = (directory / folder / f"{component_id}.component.yaml").resolve()
+                if source_path.parent != directory / folder:
+                    raise ValueError("组件定义必须位于本工程目录")
+                if source_path.is_file() and folder == "models":
+                    # 已移出工程的文件可能仍有外部引用，不覆盖旧定义。
+                    source_path = source_path.with_name(f"{component_id}-{uuid.uuid4().hex[:8]}.component.yaml")
+            # 同一个打开的编辑器在首次保存后可能仍未收到新增定义的导入路径。
+            if source_path.parent in (self.project_dir(name) / "models", self.project_dir(name) / "components"):
                 relative = source_path.relative_to(self.project_dir(name)).as_posix()
-                if relative not in imports:
+                if relative not in imports and (component_id not in existing_paths or relative in current.imports):
                     imports.append(relative)
+            if component_id in existing_paths and sub == previous_models.get(component_id):
+                continue
             existing: dict[str, Any] = {}
             if source_path.is_file():
                 with open(source_path, "r", encoding="utf-8") as stream:
@@ -484,6 +516,11 @@ class ProjectManager:
             normalize_composite_manifest(manifest)
             source_path.parent.mkdir(parents=True, exist_ok=True)
             save_document(manifest, source_path)
+        # 从工程中移除模型只解除本地文件引用，不删除文件或改动共享组件。
+        for removed in set(current.extra.get("models", [])) - set(document.get("models", [])):
+            previous = existing_paths.get(removed)
+            if previous and previous.parent == self.project_dir(name) / "models":
+                imports = [item for item in imports if item != f"models/{previous.name}"]
         if imports:
             root_document["imports"] = imports
         else:
@@ -530,8 +567,9 @@ class ProjectManager:
                 edge_labels = filter_edge_labels(doc, doc.get("layout", {}).get("edge_labels", current.edge_labels))
                 if current.layout_reference and "file" not in doc.get("layout", {}):
                     persistent_doc["layout"] = copy.deepcopy(current.layout_reference)
-                save_document(persistent_doc, yaml_path, extra_views=readonly_views,
-                              extra_node_ui=node_ui, extra_edge_labels=edge_labels)
+                save_project_document(persistent_doc, yaml_path, existing=current.environment_files,
+                                       extra_views=readonly_views,
+                                       extra_node_ui=node_ui, extra_edge_labels=edge_labels)
                 project = self._loader.load(yaml_path)
             except Exception as exc:
                 raise ProjectValidationError(f"invalid project document: {exc}") from exc

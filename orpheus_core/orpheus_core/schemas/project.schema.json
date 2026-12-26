@@ -2,10 +2,13 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Orpheus Project",
   "type": "object",
-  "required": ["version", "graph"],
+  "required": ["version"],
+  "oneOf": [{"required": ["graph"]}, {"required": ["environment_files", "active_environment"]}],
   "properties": {
     "version": { "type": "string" },
     "models": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "environment_files": { "type": "object", "additionalProperties": { "type": "string" } },
+    "environment_order": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
     "active_environment": { "type": "string", "minLength": 1 },
     "environments": {
       "type": "array",

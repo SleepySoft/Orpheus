@@ -123,7 +123,7 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
     setMessage('');
   };
   return <section className="mp-panel">
-    {!sub && <div className="mp-nav">
+    {!sub && !policy.separated && <div className="mp-nav">
       {policy.environment && <select aria-label="切换环境" value={environmentName(doc)} disabled={!editable}
         onChange={e => change(e.target.value)}>
         {[environmentName(doc), ...(doc.environments || []).map(e => e.name)].map(n => <option key={n}>{n}</option>)}
@@ -154,6 +154,7 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
         })}
         <footer><button disabled={busy} onClick={() => request(sub.id)}>导出独立模型</button></footer>
       </> : <>
+        {policy.separated ? <strong>正在编辑 · {environmentName(doc)}</strong> : <>
         <label>当前环境<select aria-label="当前环境" disabled={!editable} value={environmentName(doc)} onChange={e => change(e.target.value)}>
           {[environmentName(doc), ...(doc.environments || []).map(e => e.name)].map(n => <option key={n}>{n}</option>)}
         </select></label>
@@ -167,6 +168,7 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
               setMessage('');
             }
           }}>删除环境</button></div>)}
+        </>}
         <p>环境图只连接环境组件和模型实例。先接音频输入，再接驱动。模型变化后，原接线保留到你主动修改。</p>
         {stale.map(edge => <div className="mp-row mp-stale" key={edge.id}>
           <span>待重接 · {edge.source}:{edge.sourceHandle} → {edge.target}:{edge.targetHandle}</span>

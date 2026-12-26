@@ -39,7 +39,7 @@ export function withoutPort(ports, id) {
   });
 }
 
-const keys = ['graph', 'sample_rate', 'block_size', 'buffer_size', 'tasks', 'flow_mode', 'target',
+const keys = ['graph', 'sample_rate', 'block_size', 'buffer_size', 'tasks', 'task_release_routes', 'flow_mode', 'target',
   'debug_mode', 'control_connections', 'drive_connections', 'bridges', 'graph_parameter_slots',
   'clock_domains', 'trigger_groups', 'sport_bindings', 'algorithm_projection', 'active_compile_config', 'double_bank'];
 export const environmentName = doc => doc.active_environment || '默认环境';

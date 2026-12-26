@@ -81,9 +81,12 @@ import SourceComponentDialog from './SourceComponentDialog';
 import ProjectTree from './ProjectTree';
 import { resolveViewPath, retainChainTabs } from './viewHierarchy';
 import ViewNavigation from './ViewNavigation';
+import WorkspaceNavigator, { PageTabs } from './WorkspaceNavigator';
+import { environmentKey, isEnvironment, environmentOf, pageList, environmentNames, editEnvironment,
+  executionDocument, rememberPages, restorePages } from './workspacePages';
 import CompileMacroControls, { activeDefinitions, macroActive, exclusiveCandidates, visibleForMacro } from './CompileMacroControls';
 import ModelPortPanel, { ModelPortNode } from './ModelPortPanel';
-import { endpointOptions, environmentName, placementPolicy, portProjection, staleBindings, withoutPort } from './modelPorts';
+import { endpointOptions, environmentName, placementPolicy, portProjection, staleBindings, switchEnvironment, withoutPort } from './modelPorts';
 import SubPortsPanel from './SubPortsPanel';
 import ProjectSettings from './ProjectSettings';
 import LessonPanel from './LessonPanel';
@@ -190,6 +193,8 @@ function Editor() {
   const [doc, setDoc] = useState(null); // last saved/loaded document
   const [views, setViews] = useState({ main: EMPTY_VIEW });
   const [subsMeta, setSubsMeta] = useState([]);
+  // 视图 main 对应编辑器当前装入的环境，运行目标单独选择。
+  const [runEnvironment, setRunEnvironment] = useState(null);
   const [openTabs, setOpenTabs] = useState(['main']);
   const [activeView, setActiveView] = useState('main');
   const [viewPaths, setViewPaths] = useState({});
@@ -395,6 +400,20 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     [policy, subsMeta, view]);
   const interfaceDocument = useMemo(() => doc ? viewsToDoc(views, subsMeta, doc) : null,
     [views, subsMeta, doc]);
+  const editorEnv = policy.separated ? environmentName(doc) : null;
+  const activeEnv = policy.separated ? runEnvironment || editorEnv : null;
+  const editorPage = policy.environment ? environmentKey(editorEnv) : activeView;
+  const pages = policy.separated ? pageList(doc, subsMeta, policy.ids) : [];
+  const runtimeDocument = useMemo(() => activeEnv ? executionDocument(interfaceDocument, activeEnv) : interfaceDocument,
+    [activeEnv, interfaceDocument]);
+  const editingActive = !activeEnv || activeEnv === editorEnv;
+  const editingActiveRef = useRef(editingActive);
+  editingActiveRef.current = editingActive;
+  useEffect(() => {
+    if (policy.separated && current && !loading && !debug) {
+      rememberPages(current, { page: editorPage, editor: editorEnv, tabs: openTabs });
+    }
+  }, [current, policy.separated, editorPage, editorEnv, openTabs, loading, debug]);
   const portInterfaces = usePortInterfaces(current, interfaceDocument, activeView, componentSchemaRevision);
 
   // Stable key for per-node notes: main graph uses node id; subcomponent views
@@ -408,14 +427,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }, []);
 
   useEffect(() => {
-    const viewKey = `${current || 'empty'}:${activeView}`;
+    const viewKey = `${current || 'empty'}:${editorPage}`;
     if (debug?.component || !nodesInitialized || !view.nodes.length || initializedViewRef.current === viewKey) return;
     initializedViewRef.current = viewKey;
     updateView(activeView, (currentView) => ({
       ...currentView,
       nodes: currentView.nodes.map((node) => ({ ...node })),
     }));
-  }, [activeView, current, debug?.component, nodesInitialized, updateView, view.nodes.length]);
+  }, [editorPage, activeView, current, debug?.component, nodesInitialized, updateView, view.nodes.length]);
 
   // ---------------------------------------------------------- data loading
 
@@ -449,7 +468,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }, []);
 
   const loadDocument = useCallback(async (name, document, comps, controller, notes, revision, preserveView) => {
-    const { views: v, subsMeta: sm } = await docToViewsAsync(document, comps, {
+    const structured = !!document.models || document.subcomponents?.some(s => s.ports?.some(p => p.model_port));
+    const restored = structured ? restorePages(name, document) : null;
+    const draft = restored?.document || document;
+    const { views: v, subsMeta: sm } = await docToViewsAsync(draft, comps, {
       signal: controller.signal,
       onProgress: (progress) => reportLoading(controller, { stage: 'convert', ...progress }),
     });
@@ -460,11 +482,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setExternalChange(false);
     setCatalog(comps);
     setCurrent(name);
-    setDoc(document);
+    setDoc(draft);
+    setRunEnvironment(structured ? environmentName(document) : null);
     setViews(v);
     setSubsMeta(sm);
-    setOpenTabs((tabs) => preserveView ? tabs.filter((key) => v[key]) : ['main']);
-    setActiveView((key) => preserveView && v[key] ? key : 'main');
+    setOpenTabs((tabs) => restored ? restored.tabs : preserveView ? tabs.filter((key) => v[key]) : ['main']);
+    setActiveView((key) => restored ? (isEnvironment(restored.page) ? 'main' : restored.page)
+      : preserveView && v[key] ? key : 'main');
     if (!preserveView) setViewPaths({});
     setSelectedId(null);
     setSelectedIds([]);
@@ -508,21 +532,6 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     ]);
     await loadDocument(name, document, projectComponents, controller, notes, revision, preserveView);
   }, [loadDocument, reportLoading]);
-
-  const openProject = useCallback(
-    async (name) => {
-      const controller = startLoading(name);
-      try {
-        if (canEditRef.current && current && current !== name && rt.running) {
-          await api.rtStop(current);
-        }
-        await fetchProject(name, controller);
-      } catch (e) {
-        failLoading(controller, $t("打开工程失败: {0}", [api.errorDetail(e)]));
-      }
-    },
-    [current, fetchProject, failLoading, rt.running, startLoading, canEditRef]
-  );
 
   useEffect(() => {
     const controller = startLoading(null, 'bootstrap');
@@ -662,7 +671,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             .catch(() => {});
         }
         setRt((previous) => mergeRuntimeSnapshot(previous, s));
-        if (Object.keys(s.probes || {}).length > 0) {
+        if (editingActiveRef.current && Object.keys(s.probes || {}).length > 0) {
           setViews((prev) => {
             const next = {};
             for (const [key, v] of Object.entries(prev)) {
@@ -731,7 +740,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         .then(async () => {
           const snapshot = snapshotRef.current;
           if (snapshot?.name !== current || !snapshot.revision) throw new Error($t('缺少工程版本，请重新加载。'));
-          const result = await api.saveProject(current, document, snapshot.revision, token);
+          const result = await api.saveProject(current, executionDocument(document, activeEnv), snapshot.revision, token);
           if (snapshotRef.current === snapshot) {
             const saved = { ...snapshot, revision: result.revision };
             snapshotRef.current = saved;
@@ -756,7 +765,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       saveBusyRef.current = false;
       setSaving(false);
     }
-  }, [current, externalChange, canEditRef]);
+  }, [current, externalChange, canEditRef, activeEnv]);
 
   const doSave = useCallback(() => doc && persistDocument(viewsToDoc(views, subsMeta, doc)),
     [doc, persistDocument, views, subsMeta]);
@@ -814,7 +823,11 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   const saveViewPositions = useCallback((moved) => {
     // 新环境尚未保存时，布局接口仍指向上一次保存的主图。
-    if (activeView === 'main' && doc?.active_environment && dirtyRef.current) return;
+    if (activeView === 'main' && editorEnv) {
+      // 非活动页不走仅识别运行图的旧布局补丁。
+      if (canEditRef.current && moved.some(m => m.position)) setDirty(true);
+      return;
+    }
     const graph = activeView === 'main' ? doc?.graph
       : doc?.subcomponents?.find((sub) => subViewKey(sub.id) === activeView)?.graph;
     const existing = new Map(graph?.nodes.map((node) => [node.id, node.component]));
@@ -827,14 +840,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       }
     }
     savePositions(positions);
-  }, [activeView, doc, savePositions]);
+  }, [activeView, doc, savePositions, editorEnv, canEditRef]);
 
   const [arranging, setArranging] = useState(false);
   const layoutContextRef = useRef(null);
   useLayoutEffect(() => {
-    layoutContextRef.current = { current, activeView, view, blocked: loading || saving || externalChange };
+    layoutContextRef.current = { current, activeView, editorPage, view, blocked: loading || saving || externalChange };
     return () => { layoutContextRef.current = null; };
-  }, [activeView, current, externalChange, loading, saving, view]);
+  }, [activeView, editorPage, current, externalChange, loading, saving, view]);
 
   const autoLayout = useCallback(async () => {
     if (!current || arranging || loading || saving || externalChange || draggingRef.current || !nodesInitialized) return;
@@ -847,7 +860,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       ...node, width: measured[index].width, height: measured[index].height,
     }));
     const onSamePage = () => layoutContextRef.current?.current === current
-      && layoutContextRef.current.activeView === activeView;
+      && layoutContextRef.current.editorPage === editorPage;
     setArranging(true);
     try {
       const { positions, bounds } = await layoutCanvas(sized, view.edges);
@@ -874,7 +887,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     } finally {
       if (layoutContextRef.current) setArranging(false);
     }
-  }, [activeView, arranging, current, externalChange, fitBounds, getNode, loading, nodesInitialized, saveViewPositions,
+  }, [activeView, editorPage, arranging, current, externalChange, fitBounds, getNode, loading, nodesInitialized, saveViewPositions,
     saving, updateView, view]);
 
   const onNodesChange = useCallback(
@@ -1208,6 +1221,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const pushLive = useCallback(async (edits) => {
     const { running, sessionId, stopping, endpointFaulted } = rtRef.current;
     if (!edits.length || !running || !current || stopping) return;
+    if (!editingActiveRef.current) {
+      setStatus('已保留编辑页修改，未向其他环境的运行实例写入');
+      return;
+    }
     const epoch = rtPollEpochRef.current;
     const sequence = ++liveSequence.current;
     const active = (state) => epoch === rtPollEpochRef.current && state.running
@@ -1424,11 +1441,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   const activateView = useCallback((viewKey, path) => {
     setHighlightedExport(null);
     if (path) setViewPaths((previous) => ({ ...previous, [viewKey]: path }));
-    setOpenTabs((tabs) => tabs.includes(viewKey) ? tabs : [...tabs, viewKey]);
+    const key = viewKey === 'main' && editorEnv ? environmentKey(editorEnv) : viewKey;
+    setOpenTabs((tabs) => tabs.includes(key) ? tabs : [...tabs, key]);
     setActiveView(viewKey);
     setSelectedId(null);
     setSelectedIds([]);
-  }, []);
+  }, [editorEnv]);
 
   const [portTrace, setPortTrace] = useState(null);
   const [portTraceFocus, setPortTraceFocus] = useState(null);
@@ -1679,11 +1697,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     return id;
   }, [subsMeta]);
 
-  const createSub = useCallback((asModel = false) => {
-    const id = promptSubId(asModel === true || policy.environment);
+  const createSub = useCallback((asModel = false, requestedId) => {
+    const id = requestedId || promptSubId(asModel === true || policy.environment);
     if (!id) return;
     setSubsMeta((prev) => [...prev, { id, name: id, description: '', ports: [], public_parameters: [] }]);
     if (asModel === true || policy.environment) setDoc(d => ({ ...d, models: [...(d.models || []), id] }));
+    setSelectedId(null);
+    setSelectedIds([]);
     setViews((prev) => ({ ...prev, [subViewKey(id)]: EMPTY_VIEW }));
     setOpenTabs((tabs) => [...tabs, subViewKey(id)]);
     setActiveView(subViewKey(id));
@@ -1798,7 +1818,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   }, [selectedIds, view, activeView, doc?.graph_parameter_slots, promptSubId, activateView, viewPath, policy.environment]);
 
   const deleteSub = useCallback(
-    (subComponentId) => {
+    (subComponentId, confirmed = false) => {
       const id = subIdOf(subComponentId);
       const used = (doc?.environments || []).some(e => e.settings.graph.nodes.some(n => n.component === id))
         || Object.values(views).some((v) =>
@@ -1806,15 +1826,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       );
       if (used) {
         setStatus($t("子组件 {0} 仍被实例引用，无法删除", [id]));
-        return;
+        return '仍有实例引用该定义，请先从对应画布移除实例';
       }
-      if (!window.confirm($t("确认删除工程子组件「{0}」？此操作不可撤销。", [id]))) return;
+      if (!confirmed && !window.confirm($t("确认删除工程子组件「{0}」？此操作不可撤销。", [id]))) return;
       setSubsMeta((prev) => prev.filter((s) => s.id !== id));
       setViews((prev) => {
         const next = { ...prev };
         delete next[subComponentId];
         return next;
       });
+      setDoc(d => d.models ? { ...d, models: d.models.filter(key => key !== id) } : d);
       closeTab(subComponentId);
       setDirty(true);
     },
@@ -2024,14 +2045,39 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   const ensureSaved = useCallback(async () => {
     await pendingSaveRef.current.catch(() => {});
-    if (dirtyRef.current) await doSave();
+    if (dirtyRef.current && !(await doSave())) throw new Error('工程尚未保存，请检查保存错误');
+    if (dirtyRef.current) throw new Error('工程仍在修改，请先保存');
   }, [doSave]);
 
+  const openProject = useCallback(
+    async (name) => {
+      if (canEditRef.current && editorEnv && current !== name) {
+        try {
+          await ensureSaved();
+        } catch (error) {
+          setStatus('未切换工程，' + api.errorDetail(error));
+          return;
+        }
+      }
+      const controller = startLoading(name);
+      try {
+        if (canEditRef.current && current && current !== name && rt.running) {
+          await api.rtStop(current);
+        }
+        await fetchProject(name, controller);
+      } catch (e) {
+        failLoading(controller, $t("打开工程失败: {0}", [api.errorDetail(e)]));
+      }
+    },
+    [current, fetchProject, failLoading, rt.running, startLoading, canEditRef, editorEnv, ensureSaved]
+  );
+
   const setDebugMode = useCallback(async (enabled) => {
-    if (doc && await persistDocument(viewsToDoc(views, subsMeta, { ...doc, debug_mode: enabled }))) {
+    const updated = { ...runtimeDocument, debug_mode: enabled };
+    if (doc && await persistDocument(editorEnv ? switchEnvironment(updated, editorEnv) : updated)) {
       setStatus(enabled ? $t('已开启并保存调试旁路') : $t('已关闭并保存调试旁路'));
     }
-  }, [doc, views, subsMeta, persistDocument]);
+  }, [doc, runtimeDocument, editorEnv, persistDocument]);
 
   const [buildingComponents, setBuildingComponents] = useState(false);
   // 后台任务进度（构建/生成等）：{title, text, done, total}
@@ -2108,7 +2154,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       });
       const checkLogId = logSeq.current;
       // annotate nodes with compiled rate info (time-tree badges)
-      if (r.node_rates) {
+      if (editingActiveRef.current && r.node_rates) {
         setViews((prev) => {
           const next = {};
           for (const [key, v] of Object.entries(prev)) {
@@ -2227,7 +2273,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       setOutputs(r.outputs || []);
       if (r.faults) setRt(mergeRuntimeSnapshot({ logs: [], probes: {} }, { ...r, probes: {} }, true));
       // inject probe readback values into node bodies (e.g. level meters)
-      if (r.probes?.length) {
+      if (editingActiveRef.current && r.probes?.length) {
         const byNode = {};
         for (const p of r.probes) {
           (byNode[p.node] = byNode[p.node] || {})[p.param] = p.value;
@@ -2440,7 +2486,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     return entries;
   }, [sequenceNodes, view.edges]);
 
-  const graphTiming = !dirty && !saving && !externalChange && compiledTiming?.snapshot === snapshotRef.current
+  const graphTiming = editingActive && !dirty && !saving && !externalChange && compiledTiming?.snapshot === snapshotRef.current
     ? compiledTiming?.timing : null;
   const clockDraftKey = releasePreview && doc && !externalChange && releasePreview.snapshot === snapshotRef.current
     ? JSON.stringify(viewsToDoc(views, subsMeta, doc)) : null;
@@ -2590,9 +2636,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     [views, flowMode, locale]);
   const memberships = viewMemberships[activeView] || {};
   const activeRuntimeFaults = useMemo(() => {
+    if (!editingActive) return EMPTY_FAULTS;
     const active = rt.running ? (rt.faults || []).filter((fault) => fault.flags) : [];
     return active.length ? active : EMPTY_FAULTS;
-  }, [rt.running, rt.faults]);
+  }, [rt.running, rt.faults, editingActive]);
   const displayNodes = useMemo(() => {
     const focusedExport = highlightedExport && activeSub && highlightedExport.subId === activeSub.id
       ? (highlightedExport.kind === 'audio' ? activeSub.ports : activeSub.public_parameters || [])
@@ -2699,6 +2746,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setSubsMeta(prev => prev.map(s => s.id !== activeSub.id ? s : { ...s,
       ports: s.ports.some(p => p.id === port.id) ? s.ports.map(p => p.id === port.id ? port : p) : [...s.ports, port],
     }));
+    if (!policy.separated) {
+      setRunEnvironment(environmentName(doc));
+      setOpenTabs(tabs => tabs.map(key => key === 'main' ? environmentKey(environmentName(doc)) : key));
+    }
     if (!doc.models?.includes(activeSub.id)) {
       setDoc(d => ({ ...d, models: [...(d.models || []), activeSub.id] }));
     }
@@ -2728,7 +2779,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     }
     saveModelPort({ ...p, maps_to });
   };
-  const changeEnvironment = next => {
+  const changeEnvironment = (next, modified = true) => {
     const main = docToViews(next, catalog).views.main;
     setViews(prev => ({ ...prev, main }));
     setDoc(next);
@@ -2736,7 +2787,75 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setSelectedIds([]);
     setViewPaths({});
     setEdgeInspection(null);
+    if (modified) setDirty(true);
+  };
+  const managePages = canEdit && !saving && !loading && !rt.running && !jobProgress && !buildingComponents && !externalChange;
+  const selectRunEnvironment = name => {
+    if (!managePages || name === activeEnv || !environmentNames(doc).includes(name)) return;
+    setRunEnvironment(name);
     setDirty(true);
+    dirtyRef.current = true;
+    setCompiledTiming(null);
+    setOutputs([]);
+    setGeneratedInfo(null);
+    setRt({ running: false, logs: [], probes: {} });
+    setStatus('已切换活动环境 · ' + name + '，当前编辑页保持不变');
+  };
+  const openPage = key => {
+    if (key === editorPage) return;
+    if (!isEnvironment(key)) {
+      activateView(key);
+      return;
+    }
+    const name = environmentOf(key);
+    if (name !== editorEnv) changeEnvironment(switchEnvironment(interfaceDocument, name), false);
+    setOpenTabs(tabs => tabs.includes(key) ? tabs : [...tabs, key]);
+    setHighlightedExport(null);
+    setActiveView('main');
+    setSelectedId(null);
+    setSelectedIds([]);
+  };
+  const closePage = key => {
+    if (openTabs.length <= 1) return;
+    const remaining = openTabs.filter(t => t !== key);
+    setOpenTabs(remaining);
+    if (key === editorPage) openPage(remaining[Math.max(0, openTabs.indexOf(key) - 1)]);
+  };
+  const managePage = (action, kind, item, name) => {
+    if (!managePages) return '运行或构建期间不能修改页面';
+    if (!name && action !== 'delete') return '名称不能为空';
+    if (kind === 'model') {
+      if (action === 'new') {
+        if (!/^[a-z0-9_]+(\.[a-z0-9_]+)+$/.test(name)) return '请输入分段模型 ID，例如 demo.amp';
+        if (catalogById[name] || views[subViewKey(name)]) return '模型或组件 ID 已存在';
+        createSub(true, name);
+      } else if (action === 'rename') {
+        setSubsMeta(prev => prev.map(s => s.id === item.sub.id ? { ...s, name } : s));
+        setDirty(true);
+      } else return deleteSub(item.key, true);
+      return;
+    }
+    try {
+      if (action === 'delete' && item.name === activeEnv) return '请先切换活动环境';
+      const next = editEnvironment(interfaceDocument, action, name, item?.name);
+      const key = environmentKey(environmentName(next));
+      if (action === 'rename') {
+        if (item.name === activeEnv) setRunEnvironment(name);
+        setOpenTabs(tabs => tabs.map(k => k === item.key ? environmentKey(name) : k));
+        setDoc(next);
+      } else if (action === 'delete') {
+        if (item.name === editorEnv) changeEnvironment(next);
+        else setDoc(next);
+        setOpenTabs(tabs => Array.from(new Set([...tabs.filter(k => k !== item.key),
+          ...(editorPage === item.key ? [key] : [])])));
+      } else {
+        changeEnvironment(next);
+        setOpenTabs(tabs => [...tabs, key]);
+        setActiveView('main');
+      }
+      setDirty(true);
+      dirtyRef.current = true;
+    } catch (error) { return error.message; }
   };
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
   const localSlots = selectedNode && activeView === 'main'
@@ -2835,7 +2954,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   return (
     <>
     <div className={debugging ? 'app debugging' : 'app'} aria-busy={!!loading} inert={loading ? '' : undefined}>
-      {!debug && <EditorHeader project={current} projects={projects} examples={examples}
+      {!debug && <EditorHeader activity={policy.separated ? {
+          name: activeEnv, names: environmentNames(doc), select: selectRunEnvironment, editable: managePages,
+        } : null} project={current} projects={projects} examples={examples}
         editing={{ canEdit, leaseStatus: editLease.status, leaseMessage: editLease.message,
           dirty, notesDirty: nodeNotesDirty, saving, autoSave, externalChange }}
         canvas={{ selectedCount: selectedIds.length, nodeCount: view.nodes.length,
@@ -2843,7 +2964,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           ready: nodesInitialized && !loading, arranging, flowMode, driveDisplay, showControlLinks,
           componentDebugAvailable: activeView === 'main' && selectedIds.length === 1 && !!selectedNode }}
         execution={{ running: rt.running, faulted: rt.endpointFaulted, buildingComponents, target: rtTarget, ports: serialPorts,
-          baud: serialBaud, pace: paceRun, debugMode: !!doc?.debug_mode }}
+          baud: serialBaud, pace: paceRun, debugMode: !!runtimeDocument?.debug_mode }}
         hasLesson={!!doc?.lesson} status={rt.running && rt.liveMessage ? [rt.liveMessage, status].filter(Boolean).join($t(' ｜ ')) : status}
         resolving={!!(current && interfaceDocument && !portInterfaces)} diagnostics={portInterfaces?.diagnostics || []}
         downloadUrl={current ? api.downloadUrl(current) : undefined}
@@ -2894,11 +3015,13 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         }} />}
       {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
       <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
-      {!debug?.component && <ViewNavigation environmentLabel={policy.separated ? '环境 · ' + environmentName(doc) : null} current={current} views={views} openTabs={openTabs} activeView={activeView}
+      {!debug && policy.separated && <PageTabs pages={pages} tabs={openTabs} selected={editorPage}
+        active={activeEnv} open={openPage} close={closePage}/>}
+      {!debug?.component && !policy.separated && <ViewNavigation current={current} views={views} openTabs={openTabs} activeView={activeView}
         viewPaths={viewPaths} viewPath={viewPath} catalogById={catalogById} subsMeta={subsMeta}
         onActivate={activateView} onClose={closeTab}
         onRetainChain={() => setOpenTabs((tabs) => retainChainTabs(tabs, viewPath))} />}
-      {!debug && current && <CompileMacroControls doc={doc} disabled={!canEdit || rt.running || externalChange}
+      {!debug && current && <CompileMacroControls key={editorPage} doc={doc} disabled={!canEdit || rt.running || externalChange}
         definitionReadOnly={activeSub?.read_only} selectedCount={selectedIds.length}
         selectedCondition={(() => {const values=[...new Set(view.nodes.filter(n=>selectedIds.includes(n.id)).map(n=>n.data.compileCondition || ''))];return values.length===1 ? values[0] : null;})()}
         usedMacros={[...new Set(Object.values(views).flatMap(v=>v.nodes.map(n=>n.data.compileCondition?.replace(/^!/, '')).filter(Boolean)))]}
@@ -2915,13 +3038,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         </button>}
         {!debug && leftOpen && (
           <>
-          <div className="side-panel side-panel-left" style={{ width: leftWidth }}>
+          <div className={'side-panel side-panel-left' + (policy.separated ? ' ws-sidebar' : '')} style={{ width: leftWidth }}>
             <div className="side-panel-header">
               <span>{$t("工程导航")}</span>
               <button className="side-collapse" onClick={() => setLeftOpen(false)} title={$t("收起组件库")}>
                 {$t("« 收起")}
               </button>
             </div>
+            {policy.separated && <WorkspaceNavigator key={current} pages={pages} selected={editorPage}
+              active={activeEnv} editable={managePages} open={openPage} apply={managePage} resources={doc.resources}
+              views={views} locate={onLocateNode} setActive={selectRunEnvironment}/>}
             <div className="side-tabs">
               <button className={leftTab === 'todos' ? 'active' : ''} onClick={() => setLeftTab('todos')}>
                 TODO
@@ -2938,7 +3064,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 onClick={() => setLeftTab('tree')}
                 title={$t("工程结构树：按层级浏览/定位节点")}
               >
-                {$t("工程树")}
+                {policy.separated ? '节点' : $t("工程树")}
               </button>
               <button
                 className={leftTab === 'notes' ? 'active' : ''}
@@ -2948,7 +3074,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
                 {$t("笔记")}
               </button>
             </div>
-            {current && interfaceDocument && <ModelPortPanel key={current + ':' + activeView}
+            {current && interfaceDocument && <ModelPortPanel key={current + ':' + editorPage}
               project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
               stale={stale} policy={policy} createModel={() => createSub(true)}
               edit={portEdit} setEdit={setPortEdit} editable={portEditable} save={saveModelPort} remove={removeSubPort}
@@ -2970,6 +3096,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             )}
             {leftTab === 'tree' && (
               <ProjectTree
+                page={policy.separated ? pages.find(p => p.key === editorPage) : null}
                 doc={doc}
                 views={views}
                 subsMeta={subsMeta}
@@ -3027,7 +3154,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
               onEnter={clearPortTraceTimer} onLeave={leavePortTrace} onPin={()=>setPortTrace(prev=>prev && {...prev,pinned:true})}
               onGo={jumpPortTrace} onReturn={()=>portTrace && jumpPortTrace(portTrace.origin)} />
             <ReactFlow
-            key={`${current || 'empty'}:${debug?.component ? 'component-debug' : activeView}`}
+            key={`${current || 'empty'}:${debug?.component ? 'component-debug' : editorPage}`}
             nodes={debugNodes ? debugNodes.map(({ node }) => node) : [...macroCanvasNodes, ...projected.nodes]}
             edges={debug ? (debug.component ? debug.views.main.edges : macroCanvasEdges).map(debugCanvas.decorateEdge) : [...macroCanvasEdges, ...projected.edges]}
             onNodesChange={debug ? (changes) => {
@@ -3085,6 +3212,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             multiSelectionKeyCode="Control"
             minZoom={0.02}
             fitView
+            fitViewOptions={activeSub && policy.separated ? { padding: 0.24 } : undefined}
           >
             <Background />
             <Controls showInteractive={!debugging} />
@@ -3100,7 +3228,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           graph={debugCanvas.graph} recordingDock={recordingDock} pipelineDock={pipelineDock} onShowResources={handleShowResources}
           onClose={() => setDebug(null)} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
-          contextKey={`${current}/${activeView}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
+          contextKey={`${current}/${editorPage}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
           module={activeSub} node={selectedNode} edge={inspectedEdge}
           project={current} viewKey={activeView} viewPath={viewPath} moduleInstance={viewEntry(views, viewPath)}
           onRenameNode={onRenameNode}

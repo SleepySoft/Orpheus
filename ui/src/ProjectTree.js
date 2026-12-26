@@ -378,6 +378,14 @@ function ProjectOutline({ doc, views, subsMeta, catalogById = {}, activeView, ac
 
 /** 左侧栏：工程树导航（含可选的蒸馏分析内嵌）。 */
 export default function ProjectTree(props) {
+  if (props.page) return <div className="project-tree">
+    <strong className="tree-item-label">{props.page.name}</strong>
+    {(props.views[props.activeView]?.nodes || []).map(node =>
+      <button key={node.id} type="button" className="tree-item-row" title={node.data.component}
+        onClick={() => props.onLocate(props.activeView, node.id, props.activePath)}>
+        <span className="tree-item-label">{node.data.label || node.id}</span>
+      </button>)}
+  </div>;
   return (
     <ProjectOutline
       doc={props.doc}
