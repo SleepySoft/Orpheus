@@ -85,6 +85,7 @@ import WorkspaceNavigator, { PageTabs } from './WorkspaceNavigator';
 import { environmentKey, isEnvironment, environmentOf, pageList, environmentNames, editEnvironment,
   executionDocument, rememberPages, restorePages } from './workspacePages';
 import CompileMacroControls, { activeDefinitions, macroActive, exclusiveCandidates, visibleForMacro } from './CompileMacroControls';
+import ModelDriveTree from './ModelDriveTree';
 import ModelPortPanel, { ModelPortNode } from './ModelPortPanel';
 import { endpointOptions, environmentName, placementPolicy, portProjection, staleBindings, switchEnvironment, withoutPort } from './modelPorts';
 import SubPortsPanel from './SubPortsPanel';
@@ -2495,10 +2496,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   // 保留关闭前的草稿键；同一工程重新打开可立即复用预览，变更后的键不会命中。
   const ordinaryClockDraftKey = useMemo(() => dirty && doc ? JSON.stringify(viewsToDoc(views, subsMeta, doc)) : null,
     [dirty, doc, views, subsMeta]);
-  const clockPreview = useClockTimingPreview({ open: showClockTree && !debug, project: current,
+  const modelOnly = !!activeSub && policy.ids.has(activeSub.id);
+  const clockPreview = useClockTimingPreview({ open: showClockTree && !debug && !modelOnly, project: current,
     snapshot: snapshotRef.current, blocked: !doc || loading || saving || externalChange,
-    existing: verifiedClockTiming, draftKey: ordinaryClockDraftKey });
-  const clockTiming = clockPreview.timing;
+    existing: editingActive ? verifiedClockTiming : null,
+    draftKey: editingActive ? ordinaryClockDraftKey : JSON.stringify(interfaceDocument) });
+  const clockTiming = modelOnly ? null : clockPreview.timing;
   const editableClockTiming = verifiedClockTiming || (!dirty ? clockTiming : null);
   const releaseContextRef = useRef(null);
   releaseContextRef.current = { doc, views, subsMeta, current, externalChange, running: rt.running, buildingComponents };
@@ -3076,6 +3079,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             </div>
             {current && interfaceDocument && <ModelPortPanel key={current + ':' + editorPage}
               project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
+              setDeliveries={rows => { setDoc(d => ({ ...d, model_deliveries: rows })); setDirty(true); }}
               stale={stale} policy={policy} createModel={() => createSub(true)}
               edit={portEdit} setEdit={setPortEdit} editable={portEditable} save={saveModelPort} remove={removeSubPort}
               open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
@@ -3320,7 +3324,14 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         <ClockTree key={current + ':' + documentVersion} open={showClockTree} timing={clockTiming} selected={selectedNode?.data.graphTiming?.id}
           onClose={() => setShowClockTree(false)} canLocate={(path) => !!resolveClockAddress(views, path)}
           onLocate={locateClockNode} releaseRoutes={doc?.task_release_routes}
-          previewError={clockPreview.error} onRefresh={clockPreview.refresh}
+          modelOnly={modelOnly}
+          modelTree={policy.separated && (modelOnly || policy.environment) &&
+            <ModelDriveTree catalog={catalogById} sub={activeSub} subs={subsMeta} views={views} deliveries={doc?.model_deliveries}
+              timing={clockTiming} edit={modelOnly ? port => {
+                setShowClockTree(false);
+                setPortEdit({ port, type: port.type, direction: port.direction });
+              } : null}/>}
+          previewError={!modelOnly && clockPreview.error} onRefresh={clockPreview.refresh}
           previewBlocked={externalChange ? $t('磁盘版本已变化，请重新加载工程。') : loading || saving ? $t('正在等待工程载入或保存…') : ''}
           draftPreview={dirty && !clockDraftMatches && !!clockTiming}
           onAddRelease={!!editableClockTiming && canEdit && !externalChange && !rt.running && !saving && !buildingComponents ? editClockRelease : undefined}

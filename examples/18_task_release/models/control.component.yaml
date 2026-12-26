@@ -1,0 +1,44 @@
+id: example.s18.control
+name: 分级控制
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  A:
+    direction: input
+    type: trigger
+    maps_to: fast:in
+    model_port:
+      name: 基础驱动
+      drive: {mode: active, kind: periodic, reference_rate: 48000, period_frames: 24}
+  B:
+    direction: input
+    type: trigger
+    maps_to: slow:in
+    model_port:
+      name: 音频更新
+      drive: {mode: triggered, kind: periodic, reference_rate: 48000, period_frames: 48}
+  C:
+    direction: input
+    type: trigger
+    maps_to: work:tick
+    model_port:
+      name: 控制计算
+      drive: {mode: triggered, kind: periodic, reference_rate: 48000, period_frames: 192}
+  release_B:
+    direction: output
+    type: trigger
+    maps_to: fast:out
+    model_port: {name: 释放 B, release: {source: A, target: B}}
+  release_C:
+    direction: output
+    type: trigger
+    maps_to: slow:out
+    model_port: {name: 释放 C, release: {source: B, target: C}}
+graph:
+  nodes:
+  - {id: fast, component: orpheus.builtin.trigger_divider, params: {factor: 2, phase: 1}, position: {x: 80, y: 0}}
+  - {id: slow, component: orpheus.builtin.trigger_divider, params: {factor: 4, phase: 3}, position: {x: 80, y: 350}}
+  - {id: work, component: orpheus.builtin.scalar_math, position: {x: 80, y: 700}}
+  connections: []

@@ -10,6 +10,8 @@ export function ModelPortNode({ data }) {
   const input = data.direction === 'input';
   return <div className={'mp-node mp-' + data.type}>
     <Handle type={input ? 'source' : 'target'} position={input ? Position.Right : Position.Left} id={data.id} />
+    {input && <Handle type="target" style={{ opacity: 0 }} position={Position.Left} id="relation" isConnectable={false}/>}
+    {data.model_port.release && <Handle type="source" position={Position.Right} id="request" isConnectable={false}/>}
     <small>{kindLabel(data)} · {data.id}</small>
     <strong>{data.model_port.name || data.id}</strong>
     <span>{data.maps_to === '@unbound:port' ? '待连接内部接点' : portSpec(data)}</span>
@@ -37,7 +39,10 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
   const inputs = sub.ports.filter(p => p.model_port && p.type === 'audio' && p.direction === 'input');
   const [d, set] = useState(() => ({
     type, direction, id: port?.id || '', name: meta?.name || '', position: edit.position || meta?.position,
-    maps_to: port?.maps_to || (tick ? '@entry:in' : '@unbound:port'),
+    mode: meta?.drive?.mode || 'active', release: !!(edit.release || meta?.release),
+    source: meta?.release?.source || '', target: meta?.release?.target || '',
+    maps_to: port?.maps_to === '@entry:in' ? '@publish:inputs'
+      : port?.maps_to || (tick && inputs.length ? '@publish:inputs' : '@unbound:port'),
     channels: port?.channels || 2, sample_rate: meta?.drive?.reference_rate || port?.sample_rate || doc.sample_rate || 48000,
     block_size: meta?.drive?.period_frames || port?.block_size || doc.block_size || 128,
     kind: meta?.drive?.kind || 'periodic', requires: meta?.requires || inputs.filter(p =>
@@ -67,11 +72,21 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
           patch({ maps_to: e.target.value, ...(Number.isInteger(count) ? { channels: count } : {}) });
         }}>
           <option value="@unbound:port">待连接 · 在画布接线</option>
-          {tick && <option value="@entry:in">仅发布就绪音频</option>}
+          {tick && <option value="@publish:inputs">仅发布就绪音频</option>}
           {options.map(o => <option key={o.id}>{o.id}</option>)}
         </select></label>
         {audio && <><label>样本格式<span>f32 · 交错排列</span></label>{number('channels', '通道数', 64)}</>}
-        {tick && <label>驱动方式<select value={d.kind} onChange={e => patch({ kind: e.target.value })}>
+        {d.release && ['source', 'target'].map(k => <label key={k}>{k === 'source' ? '来源驱动' : '目标驱动'}
+          <select required value={d[k]} onChange={e => patch({ [k]: e.target.value })}>
+            <option value="">请选择驱动输入</option>
+            {sub.ports.filter(p => p.model_port?.drive && (k === 'source' ||
+              (p.model_port.drive.mode === 'triggered' && p.id !== d.source)))
+              .map(p => <option key={p.id} value={p.id}>{p.id} · {p.model_port.name}</option>)}
+          </select></label>)}
+        {tick && <label>驱动类型<select value={d.mode} onChange={e => patch({ mode: e.target.value })}>
+          <option value="active">主动型</option><option value="triggered">需触发型</option>
+        </select></label>}
+        {tick && <label>时间特性<select value={d.kind} onChange={e => patch({ kind: e.target.value })}>
           <option value="periodic">周期</option><option value="event">事件</option>
         </select></label>}
         {(audio || tick) && <>{number('sample_rate', audio ? '采样率 (Hz)' : '参考速率 (Hz)', 192000)}
@@ -92,14 +107,21 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
 }
 
 export default function ModelPortPanel({ project, doc, policy, createModel, stale, sub, subs, view, editable, edit, setEdit, save, remove,
-  changeEnvironment, open, connect, disconnect }) {
+  changeEnvironment, open, connect, disconnect, setDeliveries }) {
   const [show, setShow] = useState(false);
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const list = sub ? [] : portBindings(subs, { ...view, edges: view.edges.filter(e => !stale.includes(e)) });
   const models = subs.filter(s => policy.ids.has(s.id));
-  const missing = list.filter(b => !b.links.length).length;
+  const deliveries = doc.model_deliveries || [];
+  const rows = list.filter(b => b.p.model_port.release).map(({ instance, p }) => ({
+    from: instance + ':' + p.id, to: instance + ':' + p.model_port.release.target,
+  }));
+  const obsolete = deliveries.filter(d => !rows.some(r => r.from === d.from && r.to === d.to));
+  const missing = list.filter(b => !b.links.length && !b.p.model_port.release &&
+    b.p.model_port.drive?.mode !== 'triggered').length + rows.filter(r =>
+      !deliveries.some(d => r.from === d.from && r.to === d.to && (d.policy === 'direct' || d.endpoint))).length;
   const close = () => { setShow(false); setMessage(''); };
   const request = async id => {
     setBusy(true);
@@ -138,9 +160,9 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
       <strong>{sub ? '模型端口' : '环境 · ' + environmentName(doc)}</strong>
       <span>{sub ? sub.ports.filter(p => p.model_port).length + ' 个' : stale.length ? stale.length + ' 待重接' : missing ? missing + ' 待接' : '配置'} ›</span>
     </button>
-    {sub && editable && <div className="mp-kinds">{modelKinds.map(([type, direction, label]) =>
-      <button key={label} draggable onDragStart={e => e.dataTransfer.setData('application/model-port', JSON.stringify({ type, direction }))}
-        onClick={() => setEdit({ type, direction })}>＋ {label}</button>)}</div>}
+    {sub && editable && <div className="mp-kinds">{modelKinds.map(([type, direction, label, release]) =>
+      <button key={label} draggable onDragStart={e => e.dataTransfer.setData('application/model-port', JSON.stringify({ type, direction, release }))}
+        onClick={() => setEdit({ type, direction, release })}>＋ {label}</button>)}</div>}
     {sub && edit && <PortEditor {...{ sub, doc, view, edit, save, remove, editable }} close={() => setEdit(null)}/>}
     {show && <Modal title={sub ? '模型端口 · ' + sub.name : '环境与模型端口'} close={close}>
       {sub ? <>
@@ -170,6 +192,8 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
           }}>删除环境</button></div>)}
         </>}
         <p>环境图只连接环境组件和模型实例。先接音频输入，再接驱动。模型变化后，原接线保留到你主动修改。</p>
+        {obsolete.map(d => <div className="mp-row mp-stale" key={d.from}>已失配 · {d.from} → {d.to}
+          {editable && <button onClick={() => setDeliveries(deliveries.filter(v => v !== d))}>移除旧交付</button>}</div>)}
         {stale.map(edge => <div className="mp-row mp-stale" key={edge.id}>
           <span>待重接 · {edge.source}:{edge.sourceHandle} → {edge.target}:{edge.targetHandle}</span>
           {editable && <button onClick={() => { disconnect(edge); setMessage(''); }}>断开旧线</button>}
@@ -177,8 +201,18 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
         {!list.length && <p>新建模型并添加模型端口，再从「模型实例」拖到环境图。</p>}
         {list.map(({ sub: model, instance, p, links, peers }, i) => {
           const input = p.direction === 'input';
+          const row = rows.find(r => r.from === instance + ':' + p.id);
+          const delivery = row && deliveries.find(d => d.from === row.from && d.to === row.to);
+          const update = (policy, endpoint = '') => {
+            const next = deliveries.filter(d => d.from !== row.from);
+            if (policy) next.push({ ...row, policy, busy: 'reject', ...(policy === 'external' ? { endpoint } : {}) });
+            setDeliveries(next);
+            setMessage('');
+          };
+          const triggered = p.model_port.drive?.mode === 'triggered';
           const options = endpointOptions(view.nodes, input ? 'output' : 'input', p.type, instance)
-            .filter(o => !isSubRef(o.node.data.component) || o.port.model_port);
+            .filter(o => !isSubRef(o.node.data.component) || (o.port.model_port &&
+              !o.port.model_port.release && o.port.model_port.drive?.mode !== 'triggered'));
           const audioTicks = input && p.type === 'trigger' ? list.filter(b => b.instance === instance
             && p.model_port.requires?.includes(b.p.id)).flatMap(b => b.peers) : [];
           return <div key={instance + ':' + p.id} className="mp-binding">
@@ -189,7 +223,15 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
             <small>{portSpec(p)}</small>
             {links.map((link, j) => <div key={link.id} className="mp-row">{peers[j]}
               {editable && <button onClick={() => { disconnect(link); setMessage(''); }}>断开</button>}</div>)}
-            {(!input || !links.length) && <select disabled={!editable} aria-label={instance + ':' + p.id} value="" onChange={e => {
+            {row && <><label>交付到 {row.to}<select disabled={!editable} aria-label={row.from + ' 交付方式'}
+              value={delivery?.policy || ''} onChange={e => update(e.target.value)}>
+              <option value="">待配置</option><option value="direct">直接调用</option><option value="external">外部调度</option>
+            </select></label>
+            {delivery?.policy === 'external' && <label>调度端点<input disabled={!editable} value={delivery.endpoint || ''}
+              placeholder="例如 SWI_0" onChange={e => update('external', e.target.value)} /></label>}
+            <small>忙时拒绝新请求</small></>}
+            {triggered && <small>由 {rows.find(r => r.to === instance + ':' + p.id)?.from || '待声明的任务释放'} 触发</small>}
+            {!row && !triggered && (!input || !links.length) && <select disabled={!editable} aria-label={instance + ':' + p.id} value="" onChange={e => {
               if (!e.target.value) return;
               const [node, handle] = e.target.value.split(':');
               connect(input ? { source: node, sourceHandle: handle, target: instance, targetHandle: p.id }

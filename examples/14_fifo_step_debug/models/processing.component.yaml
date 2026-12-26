@@ -18,10 +18,11 @@ interfaces:
   tick:
     direction: input
     type: trigger
-    maps_to: '@entry:in'
+    maps_to: 'fifo_program:tick'
     model_port:
       name: 处理
       drive:
+        mode: active
         kind: periodic
         reference_rate: 48000
         period_frames: 32
@@ -37,17 +38,6 @@ interfaces:
     maps_to: fifo_program:out
     model_port:
       name: 输出
-  consume:
-    direction: input
-    type: trigger
-    maps_to: fifo_program:tick
-    model_port:
-      name: 读取
-      drive:
-        kind: periodic
-        reference_rate: 48000
-        period_frames: 32
-      requires: []
 graph:
   nodes:
   - id: select_ch0

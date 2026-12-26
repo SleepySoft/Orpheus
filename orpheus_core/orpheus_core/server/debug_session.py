@@ -284,7 +284,7 @@ def _compile(root: Path, project: Project, registry, seconds: int,
         virtual = {b["endpoint"].split(":")[0] for b in flat.interface_bindings if b.get("virtual_entry")}
         if replay and any(n.component not in allowed and n.id not in virtual for n in flat.graph.nodes.values()):
             raise HTTPException(400, "宿主回放不允许设备、文件、桥、第三方实现或未支持的组件")
-        plan = GraphCompiler(registry).compile(flat, target="win", backend="dynamic", allow_test_fixtures=True)
+        plan = GraphCompiler(registry).compile(flat, target="win", backend="dynamic", allow_test_fixtures=True, host_replay=replay)
     except CompileError as exc:
         raise HTTPException(400, f"调试编译失败：{exc}") from exc
     compat = project is not original

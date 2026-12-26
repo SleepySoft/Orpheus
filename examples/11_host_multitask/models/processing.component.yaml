@@ -18,10 +18,11 @@ interfaces:
   tick:
     direction: input
     type: trigger
-    maps_to: '@entry:in'
+    maps_to: '@publish:inputs'
     model_port:
       name: 写入
       drive:
+        mode: active
         kind: periodic
         reference_rate: 48000
         period_frames: 32
@@ -44,6 +45,7 @@ interfaces:
     model_port:
       name: 读取
       drive:
+        mode: active
         kind: periodic
         reference_rate: 48000
         period_frames: 32

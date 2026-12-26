@@ -7,6 +7,13 @@
   "properties": {
     "version": { "type": "string" },
     "models": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "model_deliveries": {
+      "type": "array", "items": {"type": "object", "properties": {
+        "from": {"type": "string"}, "to": {"type": "string"},
+        "policy": {"enum": ["direct", "external"]}, "endpoint": {"type": "string"},
+        "busy": {"const": "reject"}
+      }}
+    },
     "environment_files": { "type": "object", "additionalProperties": { "type": "string" } },
     "environment_order": { "type": "array", "items": { "type": "string" }, "uniqueItems": true },
     "active_environment": { "type": "string", "minLength": 1 },
@@ -280,9 +287,13 @@
                       "properties": { "x": { "type": "number" }, "y": { "type": "number" } }
                     },
                     "requires": { "type": "array", "items": { "type": "string" } },
+                    "release": {"type": "object", "properties": {
+                      "source": {"type": "string"}, "target": {"type": "string"}
+                    }},
                     "drive": {
                       "type": "object",
                       "properties": {
+                        "mode": {"enum": ["active", "triggered"]},
                         "kind": { "enum": ["periodic", "event"] },
                         "reference_rate": { "type": "integer", "minimum": 1 },
                         "period_frames": { "type": "integer", "minimum": 1 }

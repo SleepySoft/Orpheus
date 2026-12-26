@@ -124,6 +124,9 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
     for(const auto& id : plan.execution_order) faults_[id] = OrpheusFaultSlot{};
     for(auto& entry : faults_) fault_index_.push_back({&entry.first,&entry.second});
     block_counter_ = 0;
+    releases_.clear();
+    for (const auto& entry : plan_.node_configs)
+        if (!entry.second.release_task.empty()) releases_[entry.second.release_task] = ReleaseState{};
     task_counters_.clear();
     frame_index_ = 0;
     timeline_epoch_ = 1;
@@ -1938,7 +1941,7 @@ int Runtime::build_chain(ChainScope& scope, const std::vector<std::string>& node
         binding.node.children = binding.children.data();
         binding.node.child_count = static_cast<uint32_t>(binding.children.size());
         if (std::find(plan_.entry_nodes.begin(), plan_.entry_nodes.end(), id)
-            != plan_.entry_nodes.end()) scope.entries.push_back(&binding.node);
+            != plan_.entry_nodes.end() && !(binding.config->released_entry && &scope == &global_chain_)) scope.entries.push_back(&binding.node);
     }
     return ORPHEUS_OK;
 }
@@ -1991,6 +1994,7 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
     Runtime& runtime = *binding.runtime;
     const std::string& node_id = binding.instance->node_id;
     const NodeConfig& cfg = *binding.config;
+    if (!cfg.release_task.empty()) return runtime.dispatch_release(cfg);
     auto* debug = runtime.inspector_;
     if (debug) debug->begin_call();
     if (cfg.timeline_from_delivery && !run->delivery) {
@@ -2073,7 +2077,8 @@ int Runtime::invoke_chain(OrpheusChainNode* node, const OrpheusChainRun* run) {
 
     if (debug) debug->enter(inst, cfg, ctx, true);
     if (runtime.plan_.flow_mode == "task_sequence") {
-        const int result = runtime.control_tick_for_task(nullptr, &node_id);
+        const int result = runtime.control_tick_for_task(
+            runtime.releases_.empty() ? nullptr : &cfg.task, &node_id);
         if (result != ORPHEUS_OK) return result;
     }
     const auto parameters = runtime.graph_parameters_.find(node_id);
@@ -2245,15 +2250,25 @@ int Runtime::process_block(uint32_t frame_count) {
     if (inspector_)
         inspector_->tick_begin(block_counter_, frame_index_, timeline_epoch_, timeline_flags_,
                                frame_count, plan_.sample_rate);
-    commit_bulk();
-    orpheus_bridge_bulk_service(bulk_bridge_.load(std::memory_order_acquire), nullptr);
+    // 单主动根的全局入口只提交本任务的控制数据。子任务在实际交付时自行提交。
+    const std::string* primary = nullptr;
+    if (!releases_.empty()) {
+        for (const auto& task : plan_.tasks) {
+            if (releases_.count(task.id)) continue;
+            if (primary) return ORPHEUS_ERR_UNSUPPORTED;
+            primary = &task.id;
+        }
+    }
+    commit_bulk(primary);
+    orpheus_bridge_bulk_service(bulk_bridge_.load(std::memory_order_acquire),
+                                primary ? primary->c_str() : nullptr);
     const uint32_t advance = frame_count > 0
         ? frame_count
         : (plan_.schedule_tick > 0 ? plan_.schedule_tick : plan_.block_size);
     const OrpheusChainRun run{block_counter_, frame_count, timeline_flags_,
                               timeline_epoch_, nullptr, false};
     const int result = process_chain(global_chain_, run);
-    const int control_result = control_tick();
+    const int control_result = control_tick_for_task(primary);
     if (observer_) observer_->block_end(*this, frame_index_ + advance, block_counter_,
         timeline_epoch_, timeline_flags_, advance, plan_.sample_rate,
         result != ORPHEUS_OK ? result : control_result);
@@ -2271,6 +2286,23 @@ int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
     ProcessGateScope scope(&process_gate_);
     if(!scope.entered) return ORPHEUS_OK;
     if(!ready_) return ORPHEUS_ERR_PROCESSING;
+    return execute_task(task_id, frame_count);
+}
+
+int Runtime::dispatch_release(const NodeConfig& cfg) {
+    auto& state = releases_.at(cfg.release_task);
+    if (state.pending) return ORPHEUS_ERR_PROCESSING;
+    if (cfg.release_policy != "direct" && !release_handler_) return ORPHEUS_ERR_UNSUPPORTED;
+    state.pending = true;
+    ++state.sequence;
+    if (cfg.release_policy == "direct") return execute_task(cfg.release_task, 0);
+    const int rc = release_handler_(release_context_, cfg.release_endpoint.c_str(),
+                                    cfg.release_task.c_str(), state.sequence);
+    if (rc != ORPHEUS_OK) state.pending = false;
+    return rc;
+}
+
+int Runtime::execute_task(const std::string& task_id, uint32_t frame_count) {
     const TaskConfig* task = nullptr;
     for (const auto& candidate : plan_.tasks) {
         if (candidate.id == task_id) {
@@ -2279,6 +2311,13 @@ int Runtime::process_task(const std::string& task_id, uint32_t frame_count) {
         }
     }
     if (task == nullptr) return ORPHEUS_ERR_NOT_FOUND;
+    auto release = releases_.find(task_id);
+    if (release != releases_.end()) {
+        if (!release->second.pending || (frame_count && frame_count != task->block_size))
+            return ORPHEUS_ERR_PROCESSING;
+        release->second.pending = false;
+        frame_count = task->block_size;
+    }
 
     if (inspector_)
         inspector_->tick_begin(task_counters_.at(task_id), task_frame_indices_.at(task_id),

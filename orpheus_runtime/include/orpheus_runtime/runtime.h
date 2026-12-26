@@ -219,6 +219,12 @@ public:
 
     // Execute one declared Task entry. Phase 1 is deterministic and caller-serialized;
     // task-local counters and periods are independent from the legacy graph scheduler.
+    // 外部调度回调只通知宿主，宿主在图调用返回后串行消费请求。
+    using ReleaseHandler = int (*)(void*, const char*, const char*, uint64_t);
+    void set_release_handler(ReleaseHandler fn, void* context) {
+        release_handler_ = fn;
+        release_context_ = context;
+    }
     int process_task(const std::string& task_id, uint32_t frame_count);
 
     // 控制链路：块边界两相快照（先读全部源、再写全部目标），每图块一次。
@@ -300,6 +306,12 @@ private:
     struct RegisteredHook { OrpheusHookFn fn; void* ctx; };
     std::map<uint32_t, RegisteredHook> hooks_;         // 外部注册 hook（按 route_id）
     uint64_t block_counter_ = 0;  // for rate-divisor scheduling
+    struct ReleaseState { bool pending = false; uint64_t sequence = 0; };
+    std::map<std::string, ReleaseState> releases_;
+    ReleaseHandler release_handler_ = nullptr;
+    void* release_context_ = nullptr;
+    int execute_task(const std::string& task_id, uint32_t frame_count);
+    int dispatch_release(const NodeConfig& cfg);
     std::map<std::string, uint64_t> task_counters_;  // per-Task entry scheduling counters
     uint64_t frame_index_ = 0;    // 全局入口主时间线绝对帧位置
     uint64_t timeline_epoch_ = 1;

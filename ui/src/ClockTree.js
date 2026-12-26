@@ -283,6 +283,8 @@ function ClockNode({ item, tree, selected, canLocate, onLocate, name, viewMode, 
         </small>}
         {primary && !reference && released && node.task_release?.target_frames && <small className="clock-derived-info">
           {cadence({ sample_rate: node.task_release.sample_rate, tick_frames: node.task_release.target_frames })}
+          {node.task_release.release && ' · ' + node.task_release.release + ' · ' +
+            (node.task_release.policy === 'direct' ? '直接调用' : '外部调度 ' + node.task_release.endpoint)}
         </small>}
       </div>
     </div>
@@ -490,7 +492,7 @@ const sourceAdapterKinds = new Set([
   'sweep_delivery', 'constant_delivery',
 ]);
 
-export default function ClockTree({ open = true, timing, selected, onLocate, canLocate, onClose,
+export default function ClockTree({ modelTree, modelOnly, open = true, timing, selected, onLocate, canLocate, onClose,
   previewError, onRefresh, previewBlocked, draftPreview,
   releaseRoutes, onAddRelease, onUndoRelease, canUndoRelease, releaseSaveState, releaseSaveError, onSaveRelease }) {
   const dialog = useRef(null);
@@ -545,6 +547,7 @@ export default function ClockTree({ open = true, timing, selected, onLocate, can
     </header>
     <div ref={viewport} className="clock-window-viewport" role="region" tabIndex={0} aria-label={$t("时钟树滚动画布")}>
       <div className="clock-window-content">
+        {open && modelTree}
         {releaseSaveState && <small role="status">
           {releaseSaveState === 'saving' ? $t('时钟树已更新，正在保存工程…')
             : releaseSaveError ? $t('工程尚未保存：') + releaseSaveError : $t('时钟树已更新，工程尚未保存。')}
@@ -552,9 +555,9 @@ export default function ClockTree({ open = true, timing, selected, onLocate, can
         {draftPreview && <small role="status">{$t("当前为未保存草稿的只读预览；不会保存工程。")}</small>}
         {timing?.task_release_routes?.some((route) => sourceAdapterKinds.has(route.source_release_contract?.kind)) &&
           <small className="clock-fold-note">{$t("此音频源的子 Task 由生成宿主适配器释放；本机默认运行不会自动派发。")}</small>}
-        {open && (onAddRelease || canUndoRelease) && <TaskReleaseEditor timing={timing} routes={releaseRoutes}
+        {!modelOnly && open && (onAddRelease || canUndoRelease) && <TaskReleaseEditor timing={timing} routes={releaseRoutes}
           onAdd={onAddRelease} onUndo={onUndoRelease} canUndo={canUndoRelease} />}
-        {!timing ? (previewError ? <p role="alert">{$t("无法生成时钟树：")}{previewError}</p>
+        {modelOnly ? null : !timing ? (previewError ? <p role="alert">{$t("无法生成时钟树：")}{previewError}</p>
           : <p role="status">{previewBlocked || $t('正在读取时钟树…')}</p>)
           : !primaryTrees.length ? <p>{$t("当前编译计划没有已接入的驱动根。")}</p>
             : primaryTrees.map((tree) => <TaskTree key={tree.task} tree={tree} viewMode="clock"

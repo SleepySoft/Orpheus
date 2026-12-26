@@ -292,6 +292,12 @@ class CodeGenerator:
         if not win_host and plan.target != "adsp21593":
             self._generate_host_cli_c(plan, link_nodes, src_dir / "host_cli.c")
         task_decls: list[str] = []
+        if any(c.get("release_policy") == "external" for c in plan.node_configs.values()):
+            task_decls.extend([
+                '/* 只通知宿主，返回成功后由宿主串行调用目标入口。 */',
+                'typedef int (*OrpheusReleaseHandler)(void*, const char*, const char*, uint64_t);',
+                'void orpheus_graph_set_release_handler(OrpheusReleaseHandler handler, void* user);',
+            ])
         if any(task.get("trigger_group") for task in getattr(plan, "tasks", [])):
             task_decls.extend([
                 'typedef struct OrpheusExternalTriggerContext {',
@@ -881,6 +887,39 @@ class CodeGenerator:
         lines.append("")
         lines.append('static OrpheusGraphError g_graph_error = {"", "", "", ORPHEUS_OK};')
         lines.append('static uint32_t g_graph_initialized = 0;')
+        releases = {self._sanitized_node_id(c['release_task']): c for c in plan.node_configs.values()
+                    if c.get('release_task')}
+        has_external = any(c['release_policy'] == 'external' for c in releases.values())
+        if has_external:
+            lines.extend([
+                'static OrpheusReleaseHandler g_release_handler;',
+                'static void* g_release_user;',
+                'void orpheus_graph_set_release_handler(OrpheusReleaseHandler handler, void* user) {',
+                '    g_release_handler = handler;',
+                '    g_release_user = user;',
+                '}',
+            ])
+        for sym, release in releases.items():
+            lines.extend([
+                f'static uint32_t pending_{sym};',
+                f'static uint64_t sequence_{sym};',
+                f'static int release_{sym}(void) {{',
+                f'    if (pending_{sym}) return ORPHEUS_ERR_PROCESSING;',
+            ])
+            if release['release_policy'] == 'external':
+                endpoint = self._c_escape(release['release_endpoint'])
+                task_name = self._c_escape(release['release_task'])
+                lines.extend([
+                    '    if (!g_release_handler) return ORPHEUS_ERR_UNSUPPORTED;',
+                    f'    pending_{sym} = 1;',
+                    f'    int rc = g_release_handler(g_release_user, "{endpoint}", "{task_name}", ++sequence_{sym});',
+                    f'    if (rc) pending_{sym} = 0;',
+                    '    return rc;',
+                ])
+            else:
+                lines.extend([f'    pending_{sym} = 1;',
+                              f'    return orpheus_generated_process_task_{sym}(0);'])
+            lines.append('}')
         file_release_sources = {
             r["source_node"]: plan.node_configs[r["source_node"]]["component"]
             for r in getattr(plan, "task_release_routes", [])
@@ -1567,6 +1606,8 @@ class CodeGenerator:
         lines.append('    orpheus_generated_bridge_init();')
         for d in link_nodes:
             lines.append(f'    orpheus_link_{self._uart_link_sym(d)}_init();')
+        for sym in releases:
+            lines.append(f'    pending_{sym} = 0; sequence_{sym} = 0;')
         lines.append('    g_graph_initialized = 1;')
         lines.append('    return ORPHEUS_OK;')
         lines.append('}')
@@ -1596,7 +1637,13 @@ class CodeGenerator:
             lines.append('    rc = orpheus_platform_io_pre_block(NULL);')
             lines.append('    if (rc != ORPHEUS_OK) return orpheus_graph_fail("platform_io:pre", "", "", rc);')
             lines.append('')
-        lines.append('    orpheus_control_commit_bulk();')
+        primary = 'NULL'
+        roots = [t for t in plan.tasks if not t.get("activation")]
+        if releases and len(roots) == 1:
+            primary = f'"{self._c_escape(roots[0]["id"])}"'
+            lines.append(f'    orpheus_control_commit_bulk_task({primary});')
+        else:
+            lines.append('    orpheus_control_commit_bulk();')
         lines.append('')
         for node_id in plan.execution_order:
             block_start = len(lines)
@@ -1649,7 +1696,7 @@ class CodeGenerator:
             lines.append(f'{indent}ctx.input_count = {n_in};')
             lines.append(f'{indent}ctx.output_count = {n_out};')
             if task_sequence and ctl_links:
-                lines.append(f'{indent}rc = control_tick(NULL, "{self._c_escape(node_id)}");')
+                lines.append(f'{indent}rc = control_tick({primary}, "{self._c_escape(node_id)}");')
                 lines.append(f'{indent}if (rc != ORPHEUS_OK) return rc;')
             lines.append(f'{indent}rc = g_iface_{s}->process(g_state_{s}, &ctx);')
             lines.append(
@@ -1695,7 +1742,7 @@ class CodeGenerator:
             lines.append('    if (rc != ORPHEUS_OK) return orpheus_graph_fail("platform_io:post", "", "", rc);')
         if ctl_links:
             lines.append('')
-            lines.append('    rc = control_tick(NULL, NULL);' if task_sequence
+            lines.append(f'    rc = control_tick({primary}, NULL);' if task_sequence
                          else '    rc = control_tick(NULL);')
         lines.append('    g_block_counter++;')
         lines.append('    g_frame_index += advance;')
@@ -1736,6 +1783,14 @@ class CodeGenerator:
                 f'        return orpheus_graph_fail("process_task:{self._c_escape(task_id)}", '
                 f'"", "", ORPHEUS_ERR_INVALID_ARG);'
             )
+            if task_sym in releases:
+                frames = int(task["block_size"])
+                lines.extend([
+                    f'    if (!pending_{task_sym} || (frame_count && frame_count != {frames}u))',
+                    '        return ORPHEUS_ERR_PROCESSING;',
+                    f'    pending_{task_sym} = 0;',
+                    f'    frame_count = {frames}u;',
+                ])
             lines.append(f'    ctx.sample_rate = {int(task.get("sample_rate", plan.sample_rate))};')
             lines.append('    ctx.scratch = NULL;')
             lines.append('    ctx.scratch_size = 0;')
@@ -1948,6 +2003,8 @@ class CodeGenerator:
             )
             lines.append(f'    g_state_{s} = NULL;')
         lines.append('    g_created_nodes = 0;')
+        if has_external:
+            lines.append('    orpheus_graph_set_release_handler(NULL, NULL);')
         lines.append('    g_graph_initialized = 0;')
         lines.append('}')
         lines.append("")
@@ -2018,6 +2075,9 @@ class CodeGenerator:
                 '    ctx.trigger_input = UINT32_MAX;',
                 '    ctx.delivery = run->delivery;',
             ])
+            if cfg.get("release_task"):
+                # 释放接点只交付一次请求，不执行占位节点的组件算法。
+                invoke = [f'    return release_{self._sanitized_node_id(cfg["release_task"])}();']
             if cfg.get("timeline_from_delivery"):
                 definitions.append(
                     f'    if (!run->delivery) return orpheus_graph_fail("delivery", '
@@ -2085,7 +2145,9 @@ class CodeGenerator:
                         f'        memcpy(g_device_samples_{output_sym},ctx.inputs[0]->data,(size_t)ctx.frame_count*g_device_buffer_{output_sym}.channels*sizeof(float));',
                         f'        g_device_buffer_{output_sym}.frame_count=ctx.frame_count;', '    }',
                     ])
-            definitions.extend(['    return ORPHEUS_OK;', '}'])
+            if not cfg.get("release_task"):
+                definitions.append('    return ORPHEUS_OK;')
+            definitions.append('}')
             definitions.append(
                 f'static int {symbol}_publish_selected(OrpheusChainNode* node, const OrpheusChainRun* run, uint32_t publish_port, const OrpheusBuffer* delivery_buffer) {{'
             )
@@ -2167,7 +2229,7 @@ class CodeGenerator:
                 f'    .child_count = {len(edges)}, .period = {period}, .phase = {phase}',
                 '};',
             ])
-            if nid in plan.entry_nodes:
+            if nid in plan.entry_nodes and not (scope == "global" and cfg.get("released_entry")):
                 calls.extend([
                     f'    if (orpheus_chain_due(&{symbol}, &chain_run)) {{',
                     f'        rc = orpheus_chain_enter(&{symbol}, &chain_run);',

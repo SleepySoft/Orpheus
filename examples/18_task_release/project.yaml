@@ -1,0 +1,8 @@
+version: 0.1.0
+metadata: {name: 18 · 分频与任务释放, description: 基础驱动每两拍释放 B，B 每四次释放 C。可切换直接交付与外部调度。}
+models: [example.s18.control]
+imports: [models/control.component.yaml]
+active_environment: 直接调用
+environment_files:
+  直接调用: environments/direct.yaml
+  软中断适配: environments/external.yaml

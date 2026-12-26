@@ -23,7 +23,7 @@ def registry():
     return catalog
 
 
-@pytest.mark.parametrize("number", range(1, 18))
+@pytest.mark.parametrize("number", range(1, 19))
 def test_import_model_and_switch_environments(number, registry, tmp_path):
     folder, = (ROOT / "examples").glob(f"{number:02d}_*")
     shutil.copytree(folder, tmp_path / "examples" / folder.name)
@@ -31,7 +31,7 @@ def test_import_model_and_switch_environments(number, registry, tmp_path):
     record = manager.create("test", from_example=folder.name)
     doc = manager.get_document("test")
     model, = doc["models"]
-    assert len(record.project.environment_files) == (2 if number in (1, 2, 11, 12, 16, 17) else 1)
+    assert len(record.project.environment_files) == (2 if number in (1, 2, 11, 12, 16, 17, 18) else 1)
     manager.put("test", doc)
     entry = record.path
     root = yaml.safe_load(entry.read_text(encoding="utf-8"))
@@ -53,6 +53,8 @@ def test_import_model_and_switch_environments(number, registry, tmp_path):
                 assert "model__select_ch0" in paths
                 if number == 14:
                     assert debug.call_graph["program_clock"][-1]["node"] == "model__fifo_program"
-    if number != 14:  # 同步 FIFO 的写入与读出必须共用一个 Task。
-        _, ports = isolated_model(project, model)
+    _, ports = isolated_model(project, model)
+    if number == 18:
+        assert ports["B"]["drive"]["mode"] == "triggered"
+    else:
         assert ports["tick"]["requires"] == ["in"]

@@ -128,6 +128,8 @@ export function validateTriggerConnection(nodes, connection, edges = []) {
     ?.find((port) => port.id === connection.sourceHandle);
   const target = nodes.find((node) => node.id === connection.target)?.data.ports
     ?.find((port) => port.id === connection.targetHandle);
+  if (source?.model_port?.release || target?.model_port?.drive?.mode === 'triggered')
+    return $t('请在环境面板配置任务释放交付，需触发型入口不能接普通驱动线');
   // 环境可将已绑定音频的同次发布显式接到依赖它的驱动输入。
   if (source?.type === 'audio' && target?.type === 'trigger' && target.model_port?.requires?.some(id =>
     edges.some(e => e.source === connection.source && e.sourceHandle === connection.sourceHandle

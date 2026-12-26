@@ -55,6 +55,11 @@ def _inspect(flat, sources, registry, target, backend, compiled_plan=None):
     flat.debug_mode = False
     compiler = GraphCompiler(registry)
     plan = compiled_plan if compiled_plan is not None else compiler.compile(flat, target=target, backend=backend)
+    if plan.model_releases:
+        sources = dict(sources)
+        for release in plan.model_releases:
+            sources[release["root"]] = (release["instance"], "@port/" + release["target"])
+            sources[release["sink"]] = (release["instance"], "@port/" + release["release"])
     if plan.ignored_nodes or len(set(sources.values())) != len(sources) or any(n not in sources for n in plan.node_configs):
         raise TuningImportError('invalid or ambiguous instance mapping')
     ids = {(r['node'], r['key']): r for r in plan.id_map}
@@ -132,6 +137,9 @@ def _inspect(flat, sources, registry, target, backend, compiled_plan=None):
     # Bridge graph/plan hashes intentionally include configured values, unlike tuning compatibility.
     # Recompute from the structural plan; do not reuse those value-sensitive hashes.
     structure={k:v for k,v in plan.__dict__.items() if k not in ('backend','implementations','warnings','id_map','node_configs','bridge_identity')}
+    # 没有模型释放的已有工程保持原有调音包指纹。
+    if not plan.model_releases:
+        structure.pop('model_releases', None)
     structure['node_configs']={n:{**c,'params':{k:v for k,v in c['params'].items() if k not in excluded.get(n,set())}} for n,c in plan.node_configs.items()}
     idmap=[{k:v for k,v in r.items() if k != 'name'} for r in plan.id_map]
     compatibility=dict(graph_sha256=digest({'schema':1,'paths':sources,'slots':slots,'plan':structure,'id_map':idmap}),plan_sha256=digest(structure),id_map_sha256=digest(idmap))

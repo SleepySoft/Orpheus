@@ -18,6 +18,16 @@ def export_model(project, model_id, output, root, target="auto"):
     reset = []
     demo = ['#include "orpheus_model.h"', 'int main(void) {', '    if (orpheus_model_init()) return 1;']
 
+    if getattr(plan, "model_releases", None):
+        header.insert(1, '#include "orpheus_graph.h"')
+        demo[1:1] = [
+            '/* 最小示例只记录请求。实际适配器在返回后调用对应 trigger 入口。 */',
+            'static int notify(void* user, const char* endpoint, const char* task, uint64_t seq) {',
+            '    (void)user; (void)endpoint; (void)task; (void)seq; return 0;',
+            '}',
+        ]
+        demo.append('    orpheus_graph_set_release_handler(notify, 0);')
+
     def function(declaration, body):
         header.append(declaration + ";")
         code.extend([declaration + " {", *["    " + line for line in body], "}"])
@@ -44,6 +54,9 @@ def export_model(project, model_id, output, root, target="auto"):
         accept = [f"if (!mp_active || (mp_pending_{key} ? seq != mp_seq_{key} :",
                   f"        (mp_started_{key} && seq <= mp_seq_{key}))) return ORPHEUS_ERR_PROCESSING;"]
         trigger = accept.copy()
+        demo_start = len(demo)
+        if tick["drive"]["mode"] == "triggered":
+            trigger.append(f"if (!pending_{sym}) return ORPHEUS_ERR_PROCESSING;")
         for audio in tick["requires"]:
             count = ports[audio]["samples"]
             code.append(f"static int mp_has_{audio};")
@@ -69,7 +82,10 @@ def export_model(project, model_id, output, root, target="auto"):
         trigger += [f'int rc = orpheus_graph_process_task_{sym}({task["block_size"]}u);',
                     "if (rc) { mp_active = 0; return rc; }", *published, "return ORPHEUS_OK;"]
         function(f"int orpheus_model_trigger_{key}(uint64_t seq)", trigger)
-        demo.append(f"    if (orpheus_model_trigger_{key}(0)) return 3;")
+        if tick["drive"]["mode"] == "triggered":
+            del demo[demo_start:]
+        else:
+            demo.append(f"    if (orpheus_model_trigger_{key}(0)) return 3;")
 
     function("int orpheus_model_init(void)", [
         "int rc = orpheus_graph_init(ORPHEUS_GRAPH_SAMPLE_RATE, ORPHEUS_GRAPH_BLOCK_SIZE);",

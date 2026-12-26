@@ -117,6 +117,7 @@ class ExecutionPlan:
     entry_nodes: list[str] = field(default_factory=list)
     task_release_targets: list[dict[str, Any]] = field(default_factory=list)
     task_release_routes: list[dict[str, Any]] = field(default_factory=list)
+    model_releases: list[dict[str, Any]] = field(default_factory=list)
     node_configs: dict[str, dict[str, Any]] = field(default_factory=dict)
     backend: Backend | None = None
     implementations: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -1034,7 +1035,8 @@ class GraphCompiler:
         return {key: port_signature_to_dict(port) for key, port in ports.items()}, expanded
 
     def compile(self, project: Project, target: str | None = None, *,
-                backend: Backend | None = None, allow_test_fixtures: bool = False) -> ExecutionPlan:
+                backend: Backend | None = None, allow_test_fixtures: bool = False,
+                host_replay: bool = False) -> ExecutionPlan:
         from .compile_macros import prepare_compile_graph
         project = prepare_compile_graph(project)
         local_slots = project.extra.get("graph_parameter_slots", {})
@@ -1069,7 +1071,7 @@ class GraphCompiler:
         from orpheus_core.resolve import resolve_project
         from .model_ports import bind_environment
 
-        project, model_entries = bind_environment(project)
+        project, model_entries, deliveries = bind_environment(project, host_replay=host_replay)
         project, ignored_nodes = self.prepare_debug_project(project)
         resolved, _resolution = resolve_project(project, self.registry, target, backend=backend)
         project = resolved
@@ -1832,6 +1834,9 @@ class GraphCompiler:
         plan.modules = self._build_module_layout(execution_order)
         # 数据点 ID 表：同一份工程内稳定，动态 Runtime 与代码生成共用同一寻址
         plan.id_map = self._build_id_map(plan, getattr(project, "double_bank", "auto"))
+        if deliveries:
+            from .model_drives import finish_deliveries
+            finish_deliveries(plan, deliveries, {key: (node, drive) for node, key, drive in model_entries}, self.registry)
         if project.task_release_routes or project.task_entry_anchors:
             from orpheus_core.task_release import materialize_task_releases
             materialize_task_releases(project, plan)

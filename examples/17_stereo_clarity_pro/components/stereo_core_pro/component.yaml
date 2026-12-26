@@ -27,8 +27,8 @@ interfaces:
   tick:
     direction: input
     type: trigger
-    maps_to: '@entry:in'
-    model_port: {name: 处理, drive: {kind: periodic, reference_rate: 48000, period_frames: 128}, requires: [in]}
+    maps_to: '@publish:inputs'
+    model_port: {name: 处理, drive: {mode: active, kind: periodic, reference_rate: 48000, period_frames: 128}, requires: [in]}
   headroom_db:
     name: 输入净空 dB
     type: float

@@ -71,12 +71,12 @@ def split_series(folder: Path):
 
     def drive(label, endpoint, requires):
         return dict(direction="input", type="trigger", maps_to=endpoint,
-                    model_port=dict(name=label, drive=dict(kind="periodic", reference_rate=rate,
+                    model_port=dict(name=label, drive=dict(mode="active", kind="periodic", reference_rate=rate,
                                                            period_frames=size), requires=requires))
 
     interfaces = {"in": audio("input", inputs[0], channels, size),
                   "tick": drive("写入" if number == 11 else "处理",
-                                ticks[0] if ticks and number != 11 else "@entry:in", ["in"]),
+                                ticks[0] if ticks and number != 11 else "@publish:inputs", ["in"]),
                   "out": audio("output", outputs[0], nodes[dst]["params"]["channels"], 32 if number == 10 else size)}
     if number == 11:
         interfaces["consume"] = drive("读取", ticks[0], [])

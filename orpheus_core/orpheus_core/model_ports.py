@@ -6,6 +6,7 @@ from copy import deepcopy
 from dataclasses import replace
 
 from .compiler import CompileError, GraphCompiler
+from .model_drives import prepare_delivery, validate_drives
 from .project import Connection, Graph, Node, PortRef, Project, Task
 
 # 纯音频算法无需显式摆放一个空的处理节点。该入口只负责发布已准备的数据。
@@ -13,7 +14,7 @@ ENTRY = "@entry:in"
 
 
 def resolve_entry(sub):
-    virtual = [p for p in sub.ports if p.model_port is not None and p.maps_to == ENTRY]
+    virtual = [p for p in sub.ports if p.model_port is not None and p.maps_to in (ENTRY, "@publish:inputs")]
     if not virtual:
         return sub
     graph = replace(sub.graph, nodes=dict(sub.graph.nodes))
@@ -38,10 +39,14 @@ def contract(instance, bindings):
         kind = sig.get("type")
         if b["direction"] == "input" and any(
                 p["direction"] == "input" and p["endpoint"] == b["endpoint"]
-                for p in ports.values()) and b["endpoint"] != ENTRY:
+                for p in ports.values()) and b["endpoint"] not in (ENTRY, "@publish:inputs"):
             raise CompileError(f"模型端口 {instance}:{key} 重复映射同一输入 {b['endpoint']}")
         port = {"id": key, "direction": b["direction"], "type": kind,
                 "endpoint": b["endpoint"], "name": m.get("name", key)}
+        if "release" in m:
+            if kind != "trigger" or port["direction"] != "output":
+                raise CompileError(f"{instance}:{key} 任务释放必须是触发输出")
+            port["release"] = m["release"]
         if kind == "audio":
             for field, limit in (("sample_rate", 192000), ("channels", 64), ("block_size", 8192)):
                 v = sig.get(field)
@@ -58,6 +63,11 @@ def contract(instance, bindings):
                         or any(type(drive.get(k)) is not int or not 1 <= drive[k] <= 192000
                                for k in ("reference_rate", "period_frames"))):
                     raise CompileError(f"模型端口 {instance}:{key} 需要驱动类型、参考速率和帧长")
+                drive = {"mode": "active", **drive}
+                if drive["mode"] not in ("active", "triggered"):
+                    raise CompileError(f"{instance}:{key} 驱动来源无效")
+                if (b.get("virtual_entry") or b["endpoint"] in (ENTRY, "@publish:inputs")) and not m.get("requires"):
+                    raise CompileError(f"{instance}:{key} 必须指定内部接点或要发布的音频")
                 port["drive"] = drive
                 port["requires"] = m.get("requires", [])
         else:
@@ -83,27 +93,37 @@ def contract(instance, bindings):
             used.add(key)
     if inputs - used:
         raise CompileError(f"模型 {instance} 音频输入未指定驱动：{sorted(inputs - used)}")
+    validate_drives(instance, ports)
     return ports
 
 
-def bind_environment(project):
+def bind_environment(project, *, host_replay=False):
     """将端口关系编译为普通的同拍检查链，保持原图及预览端点不变。"""
     groups = {}
     for b in project.interface_bindings:
         if b.get("model_port") is not None:
             groups.setdefault(b["instance"], []).append(b)
-    if not groups:
-        return project, []
+    pending = {}
+    for item in project.extra.get("model_deliveries", []):
+        if not item.get("from") or item["from"] in pending:
+            raise CompileError("任务释放交付缺少来源或重复配置")
+        pending[item["from"]] = item
+    if not groups and not pending:
+        return project, [], []
     if project.flow_mode != "task_sequence":
         raise CompileError("模型端口需要显式任务顺序（task_sequence）")
     graph = deepcopy(project.graph)
-    entries = []
+    entries, deliveries = [], []
+    tasks = dict(project.tasks)
     for index, (instance, bindings) in enumerate(groups.items()):
         ports = contract(instance, bindings)
+        deliveries.extend(prepare_delivery(instance, ports, graph, tasks, pending, index))
         incoming = {}
         for key, port in ports.items():
             endpoint = port["endpoint"]
             if port["direction"] == "output":
+                if "release" in port and sum(str(c.from_ref) == endpoint for c in graph.connections) != 1:
+                    raise CompileError(f"{instance}:{key} 任务释放只能通过环境调度交付")
                 if not any(str(c.from_ref) == endpoint for c in graph.connections):
                     raise CompileError(f"模型端口 {instance}:{key} 缺少接收端")
                 continue
@@ -134,6 +154,13 @@ def bind_environment(project):
                 del graph.nodes[trigger.to_ref.node_id]
                 entries[-1] = (incoming[automatic[0]].to_ref.node_id, f"{instance}:{key}", tick["drive"])
                 continue
+            # 回放宿主整拍预置所有输入。仅当同一根明确先发给供数端再调用入口时复用原顺序。
+            # 回放校验器仍会校验供数端、唯一根及所有调用边。
+            if host_replay and len(tick["requires"]) == 1:
+                provider = incoming[tick["requires"][0]].from_ref.node_id
+                if any(c.from_ref == source and c.to_ref.node_id == provider
+                       for c in graph.connections[:graph.connections.index(trigger)]):
+                    continue
             releases = {}
             for audio in automatic + [k for k in tick["requires"] if k not in automatic]:
                 port = ports[audio]
@@ -159,7 +186,9 @@ def bind_environment(project):
                 for audio in tick["requires"]:
                     graph.connections.append(Connection(source, PortRef(releases[audio], "tick")))
                 graph.connections.append(Connection(source, trigger.to_ref))
-    return replace(project, graph=graph), entries
+    if pending:
+        raise CompileError(f"任务释放交付已失效：{list(pending)}")
+    return replace(project, graph=graph, tasks=tasks), entries, deliveries
 
 
 def isolated_model(project, model_id, target="auto"):
@@ -223,4 +252,18 @@ def isolated_model(project, model_id, target="auto"):
         if binding.get("instance") == "model":
             binding.pop("model_port", None)
     plan = GraphCompiler(project.registry).compile(flat, backend="generated")
+    from .model_drives import finish_deliveries
+    rows = []
+    for key, port in ports.items():
+        if "release" in port:
+            target = port["release"]["target"]
+            rows.append(dict(instance="model", source=port["release"]["source"], target=target,
+                             release=key, sink="capture_" + key, root="drive_" + target,
+                             policy="external", endpoint=key, busy="reject", outlet=port["endpoint"]))
+    anchors = {"model:" + p["id"]: (next((b["endpoint"].split(":")[0] for b in flat.interface_bindings
+                if b["origin"] == "model:" + p["id"]), "drive_" + p["id"]), p["drive"]) for p in drives}
+    finish_deliveries(plan, rows, anchors, project.registry)
+    if rows:
+        from .bridge.identity import build_identity
+        plan.bridge_identity = build_identity(plan)
     return plan, ports

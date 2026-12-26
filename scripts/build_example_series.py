@@ -867,7 +867,7 @@ def write_guides():
                 manual_series.append(series)
     catalog.extend(manual_series)
     text(EXAMPLES / "catalog.json", json.dumps(dict(version=1, series=catalog), ensure_ascii=False, indent=2))
-    text(EXAMPLES / "README.md", f"# 场景化示例\n\n编号 01–17 的推荐入口均采用模型与环境分图。从工程树打开模型或环境。双击环境里的模型盒子可查看内部处理链。工具栏「活动环境」决定运行与完整工程生成的目标，切换编辑页不会改变它。\n\n01、02、16、17 可切换 Windows 和文件回归环境。11 可切换双任务宿主与 Buffer 驱动。12 可切换 Windows 声卡和 DSP 嵌入式。独立对照配方保留各自的实验图。另见[模型端口入门](model_ports/project.yaml)和[时钟树入口接线练习](clock_tree_task_release/README.md)。后者专门演示子图 Task 入口，保留原有接线方式。\n\n"
+    text(EXAMPLES / "README.md", f"# 场景化示例\n\n编号 01–18 的推荐入口均采用模型与环境分图。从工程树打开模型或环境。双击环境里的模型盒子可查看内部处理链。工具栏「活动环境」决定运行与完整工程生成的目标，切换编辑页不会改变它。\n\n01、02、16、17 可切换 Windows 和文件回归环境。11 可切换双任务宿主与 Buffer 驱动。12 可切换 Windows 声卡和 DSP 嵌入式。18 演示同一分频链在直接调用与外部调度环境间切换。独立对照配方保留各自的实验图。另见[模型端口入门](model_ports/project.yaml)和[时钟树入口接线练习](clock_tree_task_release/README.md)。后者专门演示子图 Task 入口，保留原有接线方式。\n\n"
          + "\n".join(f"{i:02d}. [{title}]({family}/README.md)" for i,(family,title) in enumerate(FAMILIES,1))
          + "\n\n01–03 从播放、EQ、节目电平入门；04–08 学习通道、效果、测量、频域和自适应；09–12 学习控制、节拍、宿主和部署。\n\n"
          + "".join(f"{s['id'][:2]}. [{s['name']}]({s['id']}/README.md)\n\n" for s in manual_series)

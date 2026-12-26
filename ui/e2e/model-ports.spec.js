@@ -20,7 +20,7 @@ test('空白模型工程分开提供环境与算法组件库', async ({ page, re
     await page.getByLabel('模型 ID').fill('demo.new_model');
     await page.getByRole('button', { name: '新建', exact: true }).click();
     await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
-    await expect(page.locator('.mp-kinds button')).toHaveCount(4);
+    await expect(page.locator('.mp-kinds button')).toHaveCount(5);
     await expect(library.getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(1);
     await search.fill('orpheus.builtin.device_in');
     await expect(library.getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(0);
@@ -203,5 +203,43 @@ test('新建、重命名、移除环境与带修改切换工程', async ({ page,
   } finally {
     await page.close();
     for (const id of projects) await request.delete('/api/projects/' + id);
+  }
+});
+
+test('任务释放在环境选择交付，在模型查看分频和目标', async ({ page, request }) => {
+  const name = 'e2e_release_' + Date.now();
+  const url = '/api/projects/' + name;
+  const button = text => page.getByRole('button', { name: text, exact: true });
+  page.setDefaultTimeout(16000);
+  try {
+    const created = await request.post('/api/projects', { data: { name, from_example: '18_task_release' } });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
+    await page.goto('/');
+    await button('时钟树').click();
+    const tree = page.getByLabel('模型驱动关系');
+    await expect(tree).toContainText('直接调用');
+    await expect(page.locator('.clock-tree-dialog')).not.toContainText('正在读取时钟树');
+    await expect(page.locator('.clock-tree-dialog')).not.toContainText('无法生成时钟树');
+    await expect(page.locator('.clock-tree-dialog .clock-execution-toggle')).toHaveCount(3);
+    await page.locator('.clock-tree-dialog').getByText('关闭', { exact: true }).click();
+    await page.locator('.mp-toggle').click();
+    const delivery = page.getByLabel('engine:release_B 交付方式');
+    await expect(delivery).toHaveValue('direct');
+    await delivery.selectOption('external');
+    await page.getByPlaceholder('例如 SWI_0').fill('SWI_7');
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过');
+    await button('编辑模型').click();
+    await button('时钟树').click();
+    await expect(tree).toContainText('÷2');
+    await expect(tree).toContainText('释放 C');
+    await expect(tree).not.toContainText('SWI_7');
+    await tree.getByRole('button', { name: 'release_B', exact: true }).click();
+    await expect(page.getByLabel('目标驱动')).toHaveValue('B');
+    await expect(page.getByLabel('来源驱动')).toHaveValue('A');
+  } finally {
+    await page.close();
+    await request.delete(url);
   }
 });

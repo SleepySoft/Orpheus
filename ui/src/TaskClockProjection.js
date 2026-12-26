@@ -26,7 +26,14 @@ export function projectTaskClock(timing) {
     .filter((task) => task.id && task.source?.node);
   const byTask = new Map(tasks.map((task) => [task.id, task]));
   const publicNodes = new Set(targets.map((target) => target.node));
-  const validReleases = releases.filter((release) => release.source_task !== release.target_task
+  const modelRoutes = list(timing?.model_releases).map(r => {
+    const target = byTask.get(r.target_task);
+    const step = r.steps?.length === 1 ? r.steps[0] : null;
+    return { ...r, id: r.instance + ':' + r.release, source_node: byTask.get(r.source_task)?.source.node,
+      target_node: r.root, target_instance_path: [r.instance], entry: r.target,
+      target_frames: r.frames, sample_rate: target?.sample_rate, every: step?.every, phase: step?.phase };
+  });
+  const validReleases = [...releases, ...modelRoutes].filter((release) => release.source_task !== release.target_task
     && byTask.get(release.source_task)?.source.node === release.source_node
     && byTask.get(release.target_task)?.source.node === release.target_node);
   const releasedNodes = new Set(validReleases.map((release) => release.target_node));

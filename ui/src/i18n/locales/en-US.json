@@ -1474,6 +1474,7 @@
     "纯宿主音频缓冲，不产生驱动；宿主在实际Task调用边界交付或读取完整交错f32块": "Pure host audio buffer with no drive; the host delivers or reads full interleaved f32 blocks at actual Task call boundaries",
     "纯触发": "Trigger only",
     "纯触发 ·": "Pure trigger ·",
+    "请在环境面板配置任务释放交付，需触发型入口不能接普通驱动线": "Configure task release delivery in the environment panel. Triggered entries cannot receive ordinary drive connections.",
     "纯触发接口不传输 PCM，当前只支持触发 → 触发连接；不能直接连到音频或其它类型接口，也不是旧的虚拟执行引脚": "Trigger-only interfaces carry no PCM and currently only support trigger → trigger connections; they cannot connect directly to audio or other interface types and are not legacy virtual execution pins",
     "纯驱动源：{0}": "Pure drive source: {0}",
     "线性波形": "Linear waveform",

@@ -522,6 +522,18 @@
           "mode": "offline"
         }
       ]
+    },
+    {
+      "id": "18_task_release",
+      "name": "分频与任务释放",
+      "cases": [
+        {
+          "family": "18_task_release",
+          "file": "project.yaml",
+          "title": "分频与任务释放",
+          "mode": "host"
+        }
+      ]
     }
   ]
 }

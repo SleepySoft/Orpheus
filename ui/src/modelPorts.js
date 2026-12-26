@@ -39,7 +39,7 @@ export function withoutPort(ports, id) {
   });
 }
 
-const keys = ['graph', 'sample_rate', 'block_size', 'buffer_size', 'tasks', 'task_release_routes', 'flow_mode', 'target',
+const keys = ['graph', 'sample_rate', 'block_size', 'buffer_size', 'tasks', 'task_release_routes', 'model_deliveries', 'flow_mode', 'target',
   'debug_mode', 'control_connections', 'drive_connections', 'bridges', 'graph_parameter_slots',
   'clock_domains', 'trigger_groups', 'sport_bindings', 'algorithm_projection', 'active_compile_config', 'double_bank'];
 export const environmentName = doc => doc.active_environment || '默认环境';
@@ -73,12 +73,13 @@ export function switchEnvironment(doc, name, mode = 'switch') {
 
 export const modelKinds = [
   ['audio', 'input', '音频输入'], ['audio', 'output', '音频输出'],
-  ['trigger', 'input', '驱动输入'], ['trigger', 'output', '驱动输出'],
+  ['trigger', 'input', '驱动输入'], ['trigger', 'output', '驱动输出'], ['trigger', 'output', '任务释放', true],
 ];
-export const kindLabel = p => modelKinds.find(([t, d]) => t === p.type && d === p.direction)?.[2];
+export const kindLabel = p => (p.model_port?.release || p.release) ? '任务释放' : modelKinds.find(([t, d]) => t === p.type && d === p.direction)?.[2];
 export const modelNodeId = id => '@port/' + id;
 export const portSpec = p => p.type === 'audio' ? [p.channels + ' ch', p.sample_rate + ' Hz', p.block_size + ' 帧'].join(' · ')
-  : p.model_port.drive ? (p.model_port.drive.kind === 'event' ? '事件' : '周期') + ' · ' + p.model_port.drive.period_frames + ' 帧' : '纯触发';
+  : p.model_port.release ? p.model_port.release.source + ' → ' + p.model_port.release.target
+  : p.model_port.drive ? (p.model_port.drive.mode === 'triggered' ? '需触发型 · ' : '主动型 · ') + (p.model_port.drive.kind === 'event' ? '事件' : '周期') + ' · ' + p.model_port.drive.period_frames + ' 帧' : '纯触发';
 export function portProjection(sub, nodes, editable) {
   const ports = (sub?.ports || []).filter(p => p.model_port);
   const left = Math.min(...nodes.map(n => n.position.x), 0) - 250;
@@ -92,6 +93,15 @@ export function portProjection(sub, nodes, editable) {
     const [node, handle] = p.maps_to.split(':');
     result.nodes.push({ id, data: p, type: 'modelPort', draggable: editable, selectable: false,
       deletable: false, position: p.model_port.position || { x: input ? left : right, y } });
+    const release = p.model_port.release;
+    const deps = release ? [release.target] : p.model_port.requires || [];
+    deps.forEach((key, index) => {
+      if (!ports.some(q => q.id === key && q.direction === 'input')) return;
+      result.edges.push({ id: 'relation/' + p.id + '/' + key, source: id, target: modelNodeId(key),
+        sourceHandle: release ? 'request' : p.id, targetHandle: 'relation', selectable: false,
+        deletable: false, updatable: false, label: release ? '释放 ' + key : '发布 ' + (index + 1),
+        type: 'smoothstep', style: { stroke: release ? '#db9a4d' : '#2db4a7', strokeDasharray: '5 4' } });
+    });
     if (!nodes.some(n => n.id === node)) return;
     const [source, sourceHandle, target, targetHandle] = input ? [id, p.id, node, handle] : [node, handle, id, p.id];
     result.edges.push({ id: 'wire' + id, source, sourceHandle, target, targetHandle, selectable: false,
@@ -123,9 +133,10 @@ export function savedPort(port, draft) {
   const { id, name, type, direction, maps_to, channels, sample_rate, block_size, requires, kind, position } = draft;
   const model_port = { ...port?.model_port, name, position };
   if (type === 'trigger' && direction === 'input') {
-    model_port.drive = { kind, reference_rate: sample_rate, period_frames: block_size };
+    model_port.drive = { mode: draft.mode || 'active', kind, reference_rate: sample_rate, period_frames: block_size };
     model_port.requires = requires;
   }
+  if (draft.release) model_port.release = { source: draft.source, target: draft.target };
   return { ...port, id, type, direction, maps_to, model_port,
     ...(type === 'audio' ? { channels, sample_rate, block_size, sample_format: 'f32' } : {}) };
 }

@@ -269,6 +269,7 @@ def _component_to_dict(info: ComponentInfo, builtin_root: Path | None = None,
     data = {
         **source_metadata,
         "graph_role": component_role(m),
+        **({"trigger_cadence": m["trigger_cadence"]} if m.get("trigger_cadence") else {}),
         "id": info.id,
         "version": info.version,
         "abi_version": info.abi_version,
@@ -356,6 +357,8 @@ def create_app(project_root: Path, *,
         return plan, plan_path
 
     def require_task_release_adapter(plan: ExecutionPlan) -> None:
+        if any(r["policy"] == "external" for r in getattr(plan, "model_releases", ())):
+            raise HTTPException(status_code=400, detail="外部调度需要宿主适配器，请生成工程并注册任务释放回调。")
         if plan.task_release_routes or plan.task_release_targets:
             raise HTTPException(
                 status_code=400,
@@ -365,7 +368,7 @@ def create_app(project_root: Path, *,
 
     def require_single_source_host(plan: ExecutionPlan) -> None:
         require_task_release_adapter(plan)
-        if plan.flow_mode == "task_sequence" and len(plan.tasks) > 1:
+        if plan.flow_mode == "task_sequence" and sum(not t.get("activation") for t in plan.tasks) > 1:
             raise HTTPException(
                 status_code=400,
                 detail="本机默认宿主暂不自动分派多个 Source 的独立 Task；"

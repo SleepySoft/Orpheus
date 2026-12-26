@@ -14,7 +14,7 @@ from .layout import save_document, write_yaml_if_changed
 FIELDS = (
     "graph", "sample_rate", "block_size", "buffer_size", "double_bank", "target", "tasks",
     "clock_domains", "trigger_groups", "sport_bindings", "drive_connections", "control_connections",
-    "task_release_routes", "flow_mode", "bridges", "graph_parameter_slots", "algorithm_projection",
+    "task_release_routes", "model_deliveries", "flow_mode", "bridges", "graph_parameter_slots", "algorithm_projection",
     "active_compile_config", "debug_mode",
 )
 

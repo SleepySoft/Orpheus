@@ -2,9 +2,9 @@
 
 
 [English](README.en.md) | 简体中文
-编号 01–17 的推荐入口均采用模型与环境分图。从工程树打开模型或环境。双击环境里的模型盒子可查看内部处理链。工具栏「活动环境」决定运行与完整工程生成的目标，切换编辑页不会改变它。
+编号 01–18 的推荐入口均采用模型与环境分图。从工程树打开模型或环境。双击环境里的模型盒子可查看内部处理链。工具栏「活动环境」决定运行与完整工程生成的目标，切换编辑页不会改变它。
 
-01、02、16、17 可切换 Windows 和文件回归环境。11 可切换双任务宿主与 Buffer 驱动。12 可切换 Windows 声卡和 DSP 嵌入式。独立对照配方保留各自的实验图。另见[模型端口入门](model_ports/project.yaml)和[时钟树入口接线练习](clock_tree_task_release/README.md)。后者专门演示子图 Task 入口，保留原有接线方式。
+01、02、16、17 可切换 Windows 和文件回归环境。11 可切换双任务宿主与 Buffer 驱动。12 可切换 Windows 声卡和 DSP 嵌入式。18 演示同一分频链在直接调用与外部调度环境间切换。独立对照配方保留各自的实验图。另见[模型端口入门](model_ports/project.yaml)和[时钟树入口接线练习](clock_tree_task_release/README.md)。后者专门演示子图 Task 入口，保留原有接线方式。
 
 01. [单文件可调播放器](01_music_player/README.md)
 02. [系统音频调音台](02_system_equalizer/README.md)
@@ -37,4 +37,6 @@
 
 旧 29 个入口在 recycled/legacy-2026-12（历史资料另存） 原样保留；已有 recycled 内容保持原位。根目录 test_input.* 是兼容回归资产。
 
-17. [StereoClarity Pro](17_stereo_clarity_pro/README.md) (Dry / Original / Pro)
+17. [StereoClarity Pro](17_stereo_clarity_pro/README.md)
+
+18. [分频与任务释放](18_task_release/README.md) (Dry / Original / Pro)

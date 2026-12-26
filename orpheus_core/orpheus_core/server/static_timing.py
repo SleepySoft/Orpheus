@@ -64,10 +64,19 @@ def _clock_trees(plan, timing_nodes, timing_tasks, registry):
         branch_nodes = [*members[task["id"]]]
         for release in releases:
             branch_nodes.extend(members[release["target_task"]])
+        # 下级任务保留各自执行树中的选拍、分频等节点信息。
+        descendants = [task["id"]]
+        for parent in descendants:
+            for link in plan.model_releases:
+                if link["source_task"] == parent and link["target_task"] not in descendants:
+                    descendants.append(link["target_task"])
+                    branch_nodes.extend(members[link["target_task"]])
         for node in branch_nodes:
             release = release_by_target.get(node["id"])
             cid = plan.node_configs[node["id"]]["component"]
-            params = plan.node_configs[node["id"]]["params"]
+            cfg = plan.node_configs[node["id"]]
+            params = cfg["params"]
+            spec = registry.get(cid).manifest.get("trigger_cadence", {})
             ports = defaultdict(int)
             for edge in node["dispatch"]:
                 ports[edge["from_port"]] += 1
@@ -88,14 +97,16 @@ def _clock_trees(plan, timing_nodes, timing_tasks, registry):
                 role = "root"
             elif release is not None:
                 role = "derived_task"
-            elif cid == "orpheus.builtin.trigger_divider":
+            elif cfg.get("release_task"):
+                role = "model_release"
+            elif "factor" in spec:
                 role = "divider"
-                every, phase = params.get("factor"), params.get("phase")
+                every, phase = params.get(spec["factor"]), params.get(spec["phase"])
                 if type(every) is int and type(phase) is int and 0 <= phase < every:
                     divider = {"every": every, "phase": phase, "basis": "received_trigger"}
-            elif cid == "orpheus.builtin.trigger_selector":
+            elif "pattern" in spec:
                 role = "selector"
-                pattern = params.get("pattern")
+                pattern = params.get(spec["pattern"])
                 if isinstance(pattern, str) and 1 <= len(pattern) <= 64 and set(pattern) <= {"0", "1"}:
                     selector = {"pattern": pattern, "basis": "received_trigger"}
             tree_nodes.append({
@@ -212,6 +223,11 @@ def _unattached_sources(flat, plan, paths, trees, registry):
 def preview_static_timing(project, registry):
     flat, paths = flatten_project_with_sources(project, registry)
     plan = GraphCompiler(registry).compile(flat, backend="dynamic", allow_test_fixtures=True)
+    for release in getattr(plan, "model_releases", []):
+        for node, key in (("sink", "release"), ("root", "target")):
+            paths[release[node]] = [release["instance"], "@port/" + release[key]]
+    for node in plan.node_configs:
+        paths.setdefault(node, [node])
     tasks = {item["id"]: item for item in plan.tasks}
 
     def endpoint(node):
@@ -288,6 +304,7 @@ def preview_static_timing(project, registry):
         "task_release_roots": roots,
         "task_release_targets": plan.task_release_targets,
         "task_release_routes": plan.task_release_routes,
+        "model_releases": getattr(plan, "model_releases", []),
         "clock_tree_capabilities": {
             "queued_task_activation": False, "physical_alignment_verified": False,
             "instance_task_release": plan.flow_mode == "task_sequence",

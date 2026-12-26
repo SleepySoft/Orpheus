@@ -11,6 +11,7 @@ description: >-
   01表示每两拍放行第二拍，0111表示每四拍跳过首拍。
   只传纯触发，不搬运数据；复位从拍型第一位开始。
 algorithm: {lifecycle: [validate, reset]}
+trigger_cadence: {outlet: out, pattern: pattern}
 interfaces:
   in: {direction: input, type: trigger, process: true}
   out: {direction: output, type: trigger, drive_port_no: 1}

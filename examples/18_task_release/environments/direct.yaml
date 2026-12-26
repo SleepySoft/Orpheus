@@ -1,0 +1,12 @@
+sample_rate: 48000
+block_size: 24
+flow_mode: task_sequence
+graph:
+  nodes:
+  - {id: clock, component: orpheus.builtin.task_source, params: {period_frames: 24, duration_s: 0.1}, position: {x: 0, y: 120}}
+  - {id: engine, component: example.s18.control, position: {x: 700, y: 60}}
+  connections:
+  - {from: 'clock:out', to: 'engine:A'}
+model_deliveries:
+  - {from: 'engine:release_B', to: 'engine:B', policy: direct, busy: reject}
+  - {from: 'engine:release_C', to: 'engine:C', policy: direct, busy: reject}

@@ -11,6 +11,7 @@ version: 1.0.0
 abi_version: 7
 package_type: source
 algorithm: {lifecycle: [validate, reset]}
+trigger_cadence: {outlet: out, factor: factor, phase: phase}
 interfaces:
   in: {direction: input, type: trigger, process: true}
   out: {direction: output, type: trigger, drive_port_no: 1}

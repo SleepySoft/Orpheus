@@ -52,7 +52,7 @@ _RATE_SCALE = re.compile(
 _PAYLOAD_RATIO = re.compile(
     r"(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*)(?:[*/](?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))+")
 LIFECYCLE_HOOKS = ("normalize", "validate", "prepare", "reset", "destroy", "set_parameter", "get_parameter", "register_slots", "hook")
-_TOP = {"id", "graph_role", "name", "version", "abi_version", "package_type", "clock_source", "clock_domain",
+_TOP = {"id", "trigger_cadence", "graph_role", "name", "version", "abi_version", "package_type", "clock_source", "clock_domain",
         "category", "description", "interfaces", "algorithm", "order", "execution", "memory",
         "platforms", "ui_hidden", "palette_level", "user_owned", "test_fixture", "scheduling", "input_alternatives", "deps",
         "codegen_template", "bridge_config", "dynamic_interface"}
@@ -699,6 +699,18 @@ def _validate(raw):
                     if not isinstance(dimension, str) or not re.fullmatch(r"param:[A-Za-z][A-Za-z0-9_]*", dimension):
                         _fail("shape 维度必须是正整数、param 引用或资源的 config:frames", loc)
                     references[(key, f"shape{len(references)}")] = dimension
+    if "trigger_cadence" in raw:
+        cadence = raw["trigger_cadence"]
+        if not isinstance(cadence, dict) or set(cadence) not in (
+                {"outlet", "factor", "phase"}, {"outlet", "pattern"}):
+            _fail("触发节拍需指定出口和分频相位或选拍模式", "trigger_cadence")
+        for field, ref in cadence.items():
+            interface = interfaces.get(ref) if isinstance(ref, str) else None
+            expected = {"outlet": "trigger", "pattern": "string"}.get(field, "int")
+            if (not interface or interface.get("type") != expected
+                    or (field == "outlet" and interface.get("direction") != "output")
+                    or (field != "outlet" and interface.get("update_policy") != "restart_required")):
+                _fail("触发节拍引用了错误的出口或非固定配置", "trigger_cadence." + field)
     _validate_port_groups(interfaces)
     _validate_input_alternatives(raw.get("input_alternatives", []), interfaces)
     count_parameters = {item["count"].split(":")[1] for item in interfaces.values()

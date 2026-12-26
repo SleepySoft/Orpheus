@@ -74,9 +74,7 @@ graph:
     to: vehicle_out:in
   - from: audio_in:out
     to: model:in
-  - from: audio_in:out
-    to: model:tick
   - from: model:out
     to: audio_out:in
   - from: program_clock:out
-    to: model:consume
+    to: model:tick
