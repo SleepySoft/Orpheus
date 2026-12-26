@@ -15,6 +15,7 @@ graph:
     - {from: tone:out, to: amp:in}
     - {from: clock:out, to: amp:tick}
     - {from: amp:out, to: sink:in}
+models: [demo.amp]
 active_environment: 默认环境
 environments:
   - name: 音频回调

@@ -71,6 +71,54 @@ def test_multiple_instances_keep_independent_bindings(loader):
         compile_env(p)
 
 
+def test_environment_may_keep_old_wires_and_model_exports_independently(loader, tmp_path):
+    p = loader.load(EXAMPLE)
+    sub = p.subcomponents[0]
+    sub.ports[-1].id = "monitor"
+    path = tmp_path / "project.yaml"
+    loader.save(p, path)
+    saved = loader.load(path)
+    assert str(saved.graph.connections[-1].from_ref) == "amp:out"
+    assert saved.extra["environments"][0]["settings"]["graph"]["connections"][-1]["from"] == "amp:out"
+    export_model(saved, sub.id, tmp_path / "model", ROOT)
+    with pytest.raises(CompileError, match="amp:out.*已失效"):
+        compile_env(saved)
+    saved.graph.connections[-1].from_ref.port_id = "monitor"
+    compile_env(saved)
+    assert saved.extra["environments"][0]["settings"]["graph"]["connections"][-1]["from"] == "amp:out"
+
+
+def test_role_validation_inside_model_and_environment(loader, tmp_path):
+    p = loader.load(EXAMPLE)
+    p.graph.nodes["tone"].component = "orpheus.builtin.gain"
+    with pytest.raises(CompileError, match="tone.*算法或功能组件"):
+        compile_env(p)
+    export_model(p, "demo.amp", tmp_path / "ok", ROOT)
+    p = loader.load(EXAMPLE)
+    p.subcomponents[0].graph.nodes["gain"].component = "orpheus.builtin.device_out"
+    with pytest.raises(CompileError, match="gain.*环境组件"):
+        compile_env(p)
+    with pytest.raises(CompileError, match="gain.*环境组件"):
+        export_model(p, "demo.amp", tmp_path / "invalid", ROOT)
+
+
+def test_model_can_be_an_unreferenced_draft(loader):
+    from copy import deepcopy
+    p = loader.load(EXAMPLE)
+    draft = deepcopy(p.subcomponents[0])
+    draft.id = "demo.draft"
+    draft.ports[0].maps_to = "@unbound:port"
+    p.subcomponents.append(draft)
+    compile_env(p)
+
+
+def test_environment_cannot_connect_ordinary_export(loader):
+    p = loader.load(EXAMPLE)
+    p.subcomponents[0].ports[-1].model_port = None
+    with pytest.raises(CompileError, match="amp:out.*模型端口"):
+        compile_env(p)
+
+
 def test_unmapped_port_can_be_saved_but_not_exported(loader, tmp_path):
     p = loader.load(EXAMPLE)
     p.subcomponents[0].ports[0].maps_to = "@unbound:port"

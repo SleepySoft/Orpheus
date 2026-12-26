@@ -83,7 +83,7 @@ import { resolveViewPath, retainChainTabs } from './viewHierarchy';
 import ViewNavigation from './ViewNavigation';
 import CompileMacroControls, { activeDefinitions, macroActive, exclusiveCandidates, visibleForMacro } from './CompileMacroControls';
 import ModelPortPanel, { ModelPortNode } from './ModelPortPanel';
-import { endpointOptions, portProjection } from './modelPorts';
+import { endpointOptions, environmentName, placementPolicy, portProjection, staleBindings, withoutPort } from './modelPorts';
 import SubPortsPanel from './SubPortsPanel';
 import ProjectSettings from './ProjectSettings';
 import LessonPanel from './LessonPanel';
@@ -389,6 +389,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   useEffect(() => { setPortEdit(null); }, [activeView, current]);
   const activeSubId = activeView === 'main' ? null : subIdOf(activeView);
   const activeSub = activeSubId ? subsMeta.find((s) => s.id === activeSubId) : null;
+  const policy = useMemo(() => placementPolicy(doc, subsMeta, activeView, catalogById),
+    [doc, subsMeta, activeView, catalogById]);
+  const stale = useMemo(() => policy.environment ? staleBindings(subsMeta, view, policy.ids) : [],
+    [policy, subsMeta, view]);
   const interfaceDocument = useMemo(() => doc ? viewsToDoc(views, subsMeta, doc) : null,
     [views, subsMeta, doc]);
   const portInterfaces = usePortInterfaces(current, interfaceDocument, activeView, componentSchemaRevision);
@@ -1011,6 +1015,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       } else if (key === 'v' && clipboardRef.current?.nodes.length) {
         if (!canEditRef.current) return;
         event.preventDefault();
+        if (activeSub?.read_only || clipboardRef.current.nodes.some(n => !policy.allows(n.data.component))) {
+          setStatus('无法粘贴，请检查组件所属画布和编辑权限');
+          return;
+        }
         pasteCountRef.current += 1;
         const pasted = pasteFlowSelection(view, clipboardRef.current, pasteCountRef.current * 40);
         updateView(activeView, () => pasted);
@@ -1022,7 +1030,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeView, current, selectedIds, updateView, view, canEditRef, debugging]);
+  }, [activeView, current, selectedIds, updateView, view, canEditRef, debugging, policy, activeSub]);
 
   const [connectingStep, setConnectingStep] = useState(null);
   const onConnect = useCallback(
@@ -1139,6 +1147,10 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       const componentId = event.dataTransfer.getData('application/orpheus-component');
       const comp = catalogById[componentId];
       if (!comp) return;
+      if (activeSub?.read_only || !policy.allows(componentId)) {
+        setStatus(policy.environment ? '环境图只能放置环境组件和模型实例' : '模型图不能放置环境组件');
+        return;
+      }
       if (comp.bridge_config && activeView !== 'main') {
         setStatus($t('访问桥属于工程部署配置，只能放在主图'));
         return;
@@ -1150,8 +1162,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       const short = isSubRef(componentId) ? subIdOf(componentId) : componentId.split('.').pop();
       const id = uniqueNodeId(view.nodes, short);
       const params = defaultParams(comp);
-      if (['orpheus.builtin.task_source', 'orpheus.builtin.buffer_source'].includes(componentId)
-        && flowMode !== 'task_sequence') {
+      if ((['orpheus.builtin.task_source', 'orpheus.builtin.buffer_source'].includes(componentId)
+        || (policy.environment && isSubRef(componentId))) && flowMode !== 'task_sequence') {
         setDoc((previous) => ({ ...previous, flow_mode: 'task_sequence' }));
         setStatus($t('已启用显式驱动：按接口的驱动入口和编号出口连线'));
       }
@@ -1189,7 +1201,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       setSelectedIds([id]);
       setDirty(true);
     },
-    [catalogById, activeView, view.nodes, screenToFlowPosition, updateView, doc, flowMode, canEditRef]
+    [catalogById, activeView, view.nodes, screenToFlowPosition, updateView, doc, flowMode, canEditRef, activeSub, policy]
   );
 
   const liveSequence = useRef(0);
@@ -1652,8 +1664,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   // ---------------------------------------------------------- subcomponents
 
-  const promptSubId = useCallback(() => {
-    const name = window.prompt($t('复合组件 id（如 company.product.module）:'));
+  const promptSubId = useCallback((model = false) => {
+    const name = window.prompt(model ? '模型 ID（例如 company.product.model）' : $t('复合组件 id（如 company.product.module）:'));
     if (!name) return null;
     const id = name.trim();
     if (!/^[a-z0-9_]+(\.[a-z0-9_]+)+$/.test(id)) {
@@ -1667,17 +1679,22 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     return id;
   }, [subsMeta]);
 
-  const createSub = useCallback(() => {
-    const id = promptSubId();
+  const createSub = useCallback((asModel = false) => {
+    const id = promptSubId(asModel === true || policy.environment);
     if (!id) return;
     setSubsMeta((prev) => [...prev, { id, name: id, description: '', ports: [], public_parameters: [] }]);
+    if (asModel === true || policy.environment) setDoc(d => ({ ...d, models: [...(d.models || []), id] }));
     setViews((prev) => ({ ...prev, [subViewKey(id)]: EMPTY_VIEW }));
     setOpenTabs((tabs) => [...tabs, subViewKey(id)]);
     setActiveView(subViewKey(id));
     setDirty(true);
-  }, [promptSubId]);
+  }, [promptSubId, policy.environment]);
 
   const wrapSelection = useCallback(() => {
+    if (policy.environment) {
+      setStatus('请在模型图内封装算法组件');
+      return;
+    }
     const S = new Set(selectedIds.filter((id) => view.nodes.some((n) => n.id === id)));
     if (S.size === 0) {
       setStatus($t('请先在当前视图中选择要包装的节点'));
@@ -1778,7 +1795,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     activateView(subViewKey(subId), [...viewPath, { viewKey: subViewKey(subId), nodeId: instanceId }]);
     setDirty(true);
     setStatus($t("已包装为子组件 {0}（{1} 个端口）", [subId, ports.length]));
-  }, [selectedIds, view, activeView, doc?.graph_parameter_slots, promptSubId, activateView, viewPath]);
+  }, [selectedIds, view, activeView, doc?.graph_parameter_slots, promptSubId, activateView, viewPath, policy.environment]);
 
   const deleteSub = useCallback(
     (subComponentId) => {
@@ -1885,13 +1902,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
       const port = activeSub.ports.find((item) => item.id === portId);
       if (!port) return;
       const key = subViewKey(activeSub.id);
-      const used = (doc?.environments || []).some(env => {
-        const graph = env.settings.graph;
-        const ids = new Set(graph.nodes.filter(n => n.component === activeSub.id).map(n => n.id + ':' + portId));
-        return graph.connections.some(c => ids.has(c.from) || ids.has(c.to));
-      }) || activeSub.ports.some(p => p.model_port?.requires?.includes(portId)) || Object.entries(views).some(
+      const used = Object.entries(views).some(
         ([vk, v]) =>
-          vk !== key &&
+          vk !== key && !(port.model_port && vk === 'main') &&
           v.edges.some((e) => {
             const srcNode = v.nodes.find((n) => n.id === e.source);
             const dstNode = v.nodes.find((n) => n.id === e.target);
@@ -1905,17 +1918,19 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         setStatus($t("端口 {0} 仍被实例连接引用，无法删除", [portId]));
         return;
       }
-      if (!confirmationWindow.confirm($t("确认删除模块「{0}」的导出端口「{1}」？\n内部映射：{2}\n此修改将影响使用该模块定义的所有实例，内部组件端口会保留。", [activeSub.name || activeSub.id, portId, port.maps_to]))) return;
+      if (port.model_port && !confirmationWindow.confirm(
+        '删除模型端口 ' + port.id + '？将移除模型内对应的驱动依赖。各环境原有接线会保留为待重接。')) return;
+      if (!port.model_port && !confirmationWindow.confirm($t("确认删除模块「{0}」的导出端口「{1}」？\n内部映射：{2}\n此修改将影响使用该模块定义的所有实例，内部组件端口会保留。", [activeSub.name || activeSub.id, portId, port.maps_to]))) return;
       setSubsMeta((prev) =>
         prev.map((s) =>
-          s.id === activeSub.id ? { ...s, ports: s.ports.filter((p) => p.id !== portId) } : s
+          s.id === activeSub.id ? { ...s, ports: withoutPort(s.ports, portId) } : s
         )
       );
       setHighlightedExport((previous) => previous?.subId === activeSub.id
         && previous.kind === 'audio' && previous.id === portId ? null : previous);
       setDirty(true);
     },
-    [activeSub, views, canEditRef, doc?.environments]
+    [activeSub, views, canEditRef]
   );
 
   const syncSubParameters = useCallback((subId, publicParameters) => {
@@ -2622,10 +2637,15 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             ? { kind: 'audio', id: portTraceFocus.port } : null,
         },
       };
+      if (policy.environment && isSubRef(node.data.component)) {
+        const allowed = new Set((catalogById[node.data.component]?.ports || []).filter(p => p.model_port).map(p => p.id));
+        decorated.data.ports = decorated.data.ports.filter(p => allowed.has(p.id));
+        decorated.data.parameters = [];
+      }
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;
     });
-  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath, timingNodes, portTraceFocus, current]);
+  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath, timingNodes, portTraceFocus, current, policy.environment]);
 
   const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
     ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
@@ -2667,7 +2687,8 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     selected: visibleForMacro(n.data.compileCondition, debug ? 'effective' : macroView, doc) && n.selected,
     data: { ...n.data, macroInactive: !macroActive(n.data.compileCondition, macroDefs) } }));
   const macroHiddenNodes = new Set(macroCanvasNodes.filter(n=>n.hidden).map(n=>n.id));
-  const macroCanvasEdges = displayEdges.map(e=>({ ...e, hidden: macroHiddenNodes.has(e.source) || macroHiddenNodes.has(e.target) }));
+  const staleIds = new Set(stale.map(e => e.id));
+  const macroCanvasEdges = displayEdges.filter(e => !staleIds.has(e.id)).map(e=>({ ...e, hidden: macroHiddenNodes.has(e.source) || macroHiddenNodes.has(e.target) }));
   const previewNodes = debug ? (debug.component ? debug.views.main.nodes : macroCanvasNodes).map(debugCanvas.preview) : macroCanvasNodes;
   const debugNodes = debug ? previewNodes.map((node) => debugCanvas.decorate(node, onNodeDoubleClick)) : null;
 
@@ -2678,7 +2699,9 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
     setSubsMeta(prev => prev.map(s => s.id !== activeSub.id ? s : { ...s,
       ports: s.ports.some(p => p.id === port.id) ? s.ports.map(p => p.id === port.id ? port : p) : [...s.ports, port],
     }));
-    if (flowMode !== 'task_sequence') setDoc(d => ({ ...d, flow_mode: 'task_sequence' }));
+    if (!doc.models?.includes(activeSub.id)) {
+      setDoc(d => ({ ...d, models: [...(d.models || []), activeSub.id] }));
+    }
     setDirty(true);
   };
   for (const n of projected.nodes) Object.assign(n, portSizes[n.id]);
@@ -2871,7 +2894,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
         }} />}
       {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
       <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
-      {!debug?.component && <ViewNavigation current={current} views={views} openTabs={openTabs} activeView={activeView}
+      {!debug?.component && <ViewNavigation environmentLabel={policy.separated ? '环境 · ' + environmentName(doc) : null} current={current} views={views} openTabs={openTabs} activeView={activeView}
         viewPaths={viewPaths} viewPath={viewPath} catalogById={catalogById} subsMeta={subsMeta}
         onActivate={activateView} onClose={closeTab}
         onRetainChain={() => setOpenTabs((tabs) => retainChainTabs(tabs, viewPath))} />}
@@ -2927,16 +2950,18 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             </div>
             {current && interfaceDocument && <ModelPortPanel key={current + ':' + activeView}
               project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
+              stale={stale} policy={policy} createModel={() => createSub(true)}
               edit={portEdit} setEdit={setPortEdit} editable={portEditable} save={saveModelPort} remove={removeSubPort}
               open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
               connect={onConnect} disconnect={edge => onEdgesChange([{ type: 'remove', id: edge.id }])}/>}
             {leftTab === 'palette' && (
-              <Palette readOnly={!canEdit}
-                onCreateSource={current ? async () => {
+              <Palette readOnly={!canEdit || activeSub?.read_only}
+                graphKind={policy.separated ? (policy.environment ? 'environment' : 'model') : null}
+                onCreateSource={current && !policy.environment ? async () => {
                   if (await doSave()) setSourceComponentProject(current);
                 } : null}
-                components={catalog}
-                subsMeta={subsMeta}
+                components={catalog.filter(c => policy.allows(c.id))}
+                subsMeta={subsMeta.filter(s => policy.allows(subViewKey(s.id)))}
                 onDeleteSub={deleteSub}
                 onDeleteComponent={onDeleteComponent}
                 onPromoteComponent={onPromoteComponent}

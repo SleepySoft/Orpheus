@@ -817,6 +817,9 @@ export function viewsToDoc(views, subsMeta, baseDoc) {
       )
     ),
   };
+  // 即使删除最后一个端口，也保留模型身份与所有环境里的旧接线。
+  const models = subsMeta.filter(s => baseDoc.models?.includes(s.id) || s.ports.some(p => p.model_port));
+  if (models.length || baseDoc.models) doc.models = models.map(s => s.id);
   const nodeUi = {};
   const edgeLabels = {};
   for (const [viewKey, view] of Object.entries(views)) {

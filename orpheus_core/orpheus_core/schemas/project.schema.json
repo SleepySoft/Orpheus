@@ -5,6 +5,7 @@
   "required": ["version", "graph"],
   "properties": {
     "version": { "type": "string" },
+    "models": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
     "active_environment": { "type": "string", "minLength": 1 },
     "environments": {
       "type": "array",

@@ -156,7 +156,7 @@ def bind_environment(project):
 
 def isolated_model(project, model_id, target="auto"):
     """只用模型定义及其依赖构造独立调用入口，不继承当前环境节点和时钟。"""
-    from .subgraph import flatten_project
+    from .subgraph import _flatten_project
     sub = next((s for s in project.subcomponents if s.id == model_id), None)
     if not sub:
         raise CompileError(f"没有找到模型 {model_id}")
@@ -208,7 +208,7 @@ def isolated_model(project, model_id, target="auto"):
                        tasks=tasks, subcomponents=list(needed.values()), target=target or "auto",
                        sample_rate=first["reference_rate"], block_size=first["period_frames"],
                        root_dir=project.root_dir)
-    flat = flatten_project(isolated)
+    flat = _flatten_project(isolated, project.registry, None, scope="standalone")
     # 独立 C 入口已在调用 Task 前统一检查整组输入。只消去最外层环境适配，
     # 保留叶端口签名检查及模型内部嵌套实例的交付约束。
     for binding in flat.interface_bindings:

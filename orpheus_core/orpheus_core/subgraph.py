@@ -381,15 +381,20 @@ def flatten_project_with_sources(
 
 def _flatten_project(
     project: Project, registry: Registry | None, source_paths: dict[str, tuple[str, ...]] | None,
+    *, scope: str = "environment",
 ) -> Project:
     from .compile_macros import prepare_compile_graph
     project = prepare_compile_graph(project)
     from .model_ports import resolve_entry
-    subs = {s.id: resolve_entry(s) for s in project.subcomponents}
+    from .graph_roles import check_graph_roles
+    # 接口预览的局部片段可能来自模型内部，不能按环境图检查。
+    definitions = project.subcomponents if scope == "preview" else check_graph_roles(
+        project, registry or project.registry, standalone=scope == "standalone")
+    subs = {s.id: resolve_entry(s) for s in definitions}
     has_release_metadata = bool(project.task_release_routes or any(sub.task_entries for sub in subs.values()))
     if has_release_metadata and source_paths is None:
         source_paths = {}
-    if source_paths is not None and len(subs) != len(project.subcomponents):
+    if source_paths is not None and len(subs) != len(definitions):
         raise CompileError("复合组件定义 ID 重复，无法唯一定位原图实例")
     for sub in subs.values():
         _validate_subcomponent(sub, subs)

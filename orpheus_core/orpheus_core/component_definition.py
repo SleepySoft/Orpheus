@@ -52,7 +52,7 @@ _RATE_SCALE = re.compile(
 _PAYLOAD_RATIO = re.compile(
     r"(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*)(?:[*/](?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))+")
 LIFECYCLE_HOOKS = ("normalize", "validate", "prepare", "reset", "destroy", "set_parameter", "get_parameter", "register_slots", "hook")
-_TOP = {"id", "name", "version", "abi_version", "package_type", "clock_source", "clock_domain",
+_TOP = {"id", "graph_role", "name", "version", "abi_version", "package_type", "clock_source", "clock_domain",
         "category", "description", "interfaces", "algorithm", "order", "execution", "memory",
         "platforms", "ui_hidden", "palette_level", "user_owned", "test_fixture", "scheduling", "input_alternatives", "deps",
         "codegen_template", "bridge_config", "dynamic_interface"}
@@ -144,6 +144,8 @@ def _string(value, location, nonempty=False):
 
 
 def _metadata(raw):
+    if "graph_role" in raw and raw["graph_role"] not in ("algorithm", "environment"):
+        _fail("组件图归属必须是 algorithm 或 environment", "graph_role")
     if "deps" in raw:
         dependencies = raw["deps"]
         if not isinstance(dependencies, list):

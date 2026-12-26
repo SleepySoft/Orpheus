@@ -218,7 +218,7 @@ class ProjectManager:
         )
         return sorted(names)
 
-    def create(self, name: str, from_example: str | None = None) -> ProjectRecord:
+    def create(self, name: str, from_example: str | None = None, *, model_project: bool = False) -> ProjectRecord:
         with self._lock:
             pdir = self.project_dir(name)
             yaml_path = self._project_yaml(name)
@@ -238,6 +238,9 @@ class ProjectManager:
                 )
                 project.tasks["default"] = Task(id="default", name="Default")
                 project.graph = Graph()
+                if model_project:
+                    project.extra.update(models=[], active_environment="默认环境")
+                    project.flow_mode = "task_sequence"
 
             self._loader.save(project, yaml_path)
             rec = ProjectRecord(

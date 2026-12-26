@@ -2,6 +2,35 @@ const { test, expect } = require('./editor-test');
 const { readFileSync } = require('fs');
 const yaml = require('js-yaml');
 
+test('空白模型工程分开提供环境与算法组件库', async ({ page, request }) => {
+  const name = 'e2e_model_new_' + Date.now();
+  const url = '/api/projects/' + name;
+  page.setDefaultTimeout(12000);
+  try {
+    const created = await request.post('/api/projects', { data: { name, model_project: true } });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
+    await page.goto('/');
+    await expect(page.locator('.palette h3')).toHaveText('环境组件');
+    const search = page.locator('.palette-search');
+    const library = page.locator('.palette-item-id');
+    await search.fill('orpheus.builtin.device_in');
+    await expect(library.getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(1);
+    await search.fill('orpheus.builtin.gain');
+    await expect(library.getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(0);
+    page.once('dialog', dialog => dialog.accept('demo.new_model'));
+    await page.getByRole('button', { name: '＋ 新建模型' }).click();
+    await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
+    await expect(page.locator('.mp-kinds button')).toHaveCount(4);
+    await expect(library.getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(1);
+    await search.fill('orpheus.builtin.device_in');
+    await expect(library.getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(0);
+  } finally {
+    await page.close();
+    await request.delete(url);
+  }
+});
+
 test('模型端口编辑、环境切换、检查和独立导出', async ({ page, request }) => {
   page.setDefaultTimeout(12000);
   const name = 'e2e_ports_' + Date.now();
@@ -23,6 +52,11 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     expect(put.ok(), await put.text()).toBeTruthy();
     await page.goto('/');
     await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+    await expect(page.locator('.palette h3')).toHaveText('环境组件');
+    const search = page.locator('.palette-search');
+    await search.fill('orpheus.builtin.gain');
+    await expect(page.locator('.palette-item-id').getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(0);
+    await search.fill('');
     await open();
     await button('检查当前环境').click();
     await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
@@ -41,6 +75,10 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
     await button('编辑模型').click();
     await expect(page.locator('.mp-node')).toHaveCount(3);
+    await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
+    await search.fill('orpheus.builtin.device_in');
+    await expect(page.locator('.palette-item-id').getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(0);
+    await search.fill('');
     await page.locator('.mp-node').filter({ hasText: '音频输入' }).click();
     await page.getByLabel('显示名称', { exact: true }).fill('麦克风');
     await button('保存端口').click();
@@ -67,6 +105,34 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await page.getByLabel('当前环境', { exact: true }).selectOption('默认环境');
     await button('检查当前环境').click();
     await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
+    await page.locator('.mp-dialog [aria-label="关闭"]').click();
+    await page.getByLabel('打开模型', { exact: true }).selectOption('demo.amp');
+    await page.locator('.mp-node').filter({ hasText: '音频输出' }).click();
+    page.once('dialog', dialog => dialog.accept());
+    await button('删除端口').click();
+    await button('＋ 音频输出').click();
+    await page.getByLabel('端口 ID').fill('monitor');
+    await page.getByLabel('内部接点').selectOption('gain:out');
+    await button('保存端口').click();
+    await save();
+    const edited = await (await request.get(url)).json();
+    expect(edited.graph.connections.some(c => c.from === 'amp:out')).toBe(true);
+    expect(edited.environments.every(e => e.settings.graph.connections.some(c => c.from === 'amp:out'))).toBe(true);
+    await page.reload();
+    await expect(page.locator('.mp-toggle')).toContainText('待重接');
+    await open();
+    await expect(page.locator('.mp-stale')).toContainText('amp:out');
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('amp:out');
+    const standalone = page.waitForEvent('download');
+    await button('导出独立模型').click();
+    expect((await standalone).suggestedFilename()).toBe('demo.amp.zip');
+    await button('断开旧线').click();
+    await page.getByLabel('amp:monitor').selectOption('sink:in');
+    await button('检查当前环境').click();
+    await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过');
+    await page.getByLabel('当前环境', { exact: true }).selectOption('音频回调');
+    await expect(page.locator('.mp-stale')).toContainText('amp:out');
   } finally {
     await page.close();
     await request.delete(url);

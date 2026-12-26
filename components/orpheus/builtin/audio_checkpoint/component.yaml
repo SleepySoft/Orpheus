@@ -1,5 +1,6 @@
 id: orpheus.builtin.audio_checkpoint
 name: 同拍音频就绪检查
+graph_role: environment
 category: 驱动与缓冲
 palette_level: advanced
 description: 音频到达时仅存块，检查触发到达时核对代次与帧位置。成功才放行纯触发，供多个输入串联检查。

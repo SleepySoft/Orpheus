@@ -67,7 +67,7 @@ function countItems(node) {
 }
 
 /** Left-hand palette: project subcomponents + category tree of global components. */
-export default function Palette({ components, subsMeta, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowResources, onCreateSource, readOnly = false }) {
+export default function Palette({ components, subsMeta, graphKind, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowResources, onCreateSource, readOnly = false }) {
   const catalogById = useMemo(() => Object.fromEntries(components.map((component) => [component.id, component])), [components]);
   const [collapsed, setCollapsed] = useState({ '@project-subs': true, '@project-custom': true });
   const [searchCollapsed, setSearchCollapsed] = useState({});
@@ -248,6 +248,7 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
 
   return (
     <div className="palette">
+      {graphKind && <h3>{graphKind === 'environment' ? '环境组件' : '算法与功能组件'}</h3>}
       {onCreateSource && <button disabled={readOnly} onClick={onCreateSource}>{$t("＋ 新建源码组件")}</button>}
       <input
         className="palette-search"
@@ -263,7 +264,7 @@ export default function Palette({ components, subsMeta, onDeleteSub, onDeleteCom
         </label>
       )}
       {searching && <div className="palette-category-header static">{$t("搜索结果（")}{resultCount}{$t("）")}</div>}
-      {renderProjectSection($t('工程子组件'), '@project-subs', subs)}
+      {renderProjectSection(graphKind === 'environment' ? '模型实例' : $t('工程子组件'), '@project-subs', subs)}
       {renderProjectSection($t('工程定制组件'), '@project-custom', custom)}
       {tree.children.size > 0 && renderNode(tree, '', 0)}
       {searching && resultCount === 0 && <p className="muted">{$t("无匹配组件")}</p>}

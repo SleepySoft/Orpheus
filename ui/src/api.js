@@ -105,7 +105,7 @@ export const promoteComponent = (id) => unwrap(api.post(`/components/${id}/promo
 export const listProjects = (config) => unwrap(api.get('/projects', config));
 export const listExamples = (config) => unwrap(api.get('/examples', config));
 export const createProject = (name, fromExample = null) =>
-  unwrap(api.post('/projects', { name, from_example: fromExample }));
+  unwrap(api.post('/projects', { name, from_example: fromExample, model_project: !fromExample }));
 export const importDistilled = (name, yamlText) =>
   unwrap(api.post(`${projectPath(name)}/distill`, { yaml: yamlText }));
 export const checkModelPorts = (name, doc) =>

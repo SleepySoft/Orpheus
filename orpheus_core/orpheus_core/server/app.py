@@ -40,6 +40,7 @@ from orpheus_core.builder import BuildError, ComponentBuilder, run_cmake_with_ms
 from orpheus_core.compiler import Backend, CompileError, ExecutionPlan, GraphCompiler
 from orpheus_core.distill_topology import build_topology
 from orpheus_core.generator import CodeGenerator
+from orpheus_core.graph_roles import component_role
 from orpheus_core.lesson import evaluate_lesson
 from orpheus_core.interfaces import preview_interfaces
 from orpheus_core.project import ProjectLoader
@@ -158,6 +159,7 @@ def _parse_probe_lines(stdout: str) -> list[dict[str, Any]]:
 class CreateProjectRequest(BaseModel):
     name: str
     from_example: str | None = None
+    model_project: bool = False
 
 
 class InterfacePreviewRequest(BaseModel):
@@ -266,6 +268,7 @@ def _component_to_dict(info: ComponentInfo, builtin_root: Path | None = None,
         }
     data = {
         **source_metadata,
+        "graph_role": component_role(m),
         "id": info.id,
         "version": info.version,
         "abi_version": info.abi_version,
@@ -1393,7 +1396,7 @@ def create_app(project_root: Path, *,
     @app.post("/api/projects", status_code=201)
     def create_project(req: CreateProjectRequest) -> dict[str, Any]:
         try:
-            rec = manager.create(req.name, from_example=req.from_example)
+            rec = manager.create(req.name, from_example=req.from_example, model_project=req.model_project)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         return {"name": rec.name, "document": manager.get_document(rec.name)}

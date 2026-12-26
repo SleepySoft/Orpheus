@@ -6,7 +6,7 @@ import './ViewNavigation.css';
 import { t as $t } from './i18n';
 
 export default function ViewNavigation({ current, views, openTabs, activeView, viewPaths, viewPath,
-  catalogById, subsMeta, onActivate, onClose, onRetainChain }) {
+  catalogById, subsMeta, environmentLabel, onActivate, onClose, onRetainChain }) {
   const strip = useRef(null);
   const trail = useRef(null);
   const tabs = openTabs.map((key) => {
@@ -14,7 +14,7 @@ export default function ViewNavigation({ current, views, openTabs, activeView, v
     const entry = viewEntry(views, path);
     const componentName = subsMeta.find((sub) => subViewKey(sub.id) === key)?.name || key;
     const identity = entry ? nodeIdentity(entry, catalogById[entry.data.component]) : null;
-    return { key, label: key === 'main' ? $t('主图') : identity?.purpose || componentName,
+    return { key, label: key === 'main' ? environmentLabel || $t('主图') : identity?.purpose || componentName,
       title: identity ? $t("{0}\n当前页编辑共享组件定义", [identity.tooltip])
         : key === 'main' ? $t('工程主图') : $t("组件名称：{0}\n未从工程实例进入的共享定义", [componentName]) };
   });
@@ -62,7 +62,7 @@ export default function ViewNavigation({ current, views, openTabs, activeView, v
       <ol ref={trail}>
         {viewPath.map(({ viewKey, nodeId }, index) => {
           const node = views[viewPath[index - 1]?.viewKey]?.nodes.find((item) => item.id === nodeId);
-          const label = viewKey === 'main' ? $t('主图') : node?.data.label || nodeId
+          const label = viewKey === 'main' ? environmentLabel || $t('主图') : node?.data.label || nodeId
             || tabs.find((tab) => tab.key === viewKey)?.label || viewKey;
           return <li key={index} title={node ? nodeIdentity(node, catalogById[node.data.component]).tooltip : viewKey}>
             {index > 0 && <span className="view-hierarchy-separator" aria-hidden="true">›</span>}

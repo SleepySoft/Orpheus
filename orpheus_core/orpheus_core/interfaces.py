@@ -10,7 +10,7 @@ from typing import Any
 from orpheus_core.compiler import CompileError, GraphCompiler, NodeSignatureError, _resolve_value
 from orpheus_core.project import Graph, Node, Project, Subcomponent
 from orpheus_core.registry import Registry
-from orpheus_core.subgraph import NODE_SEP, flatten_project, instantiate_subgraph, subcomponent_id
+from orpheus_core.subgraph import NODE_SEP, _flatten_project, instantiate_subgraph, subcomponent_id
 
 
 def _groups(graph: Graph, members: set[str] | None = None) -> list[set[str]]:
@@ -104,7 +104,7 @@ def preview_interfaces(project: Project, registry: Registry, view_key: str = "ma
         # preview may omit another member of an alter group; do not re-filter it.
         if getattr(project, "_compile_macro_selection", None) is not None:
             snapshot._compile_macro_selection = project._compile_macro_selection
-        return part, replace(flatten_project(snapshot, registry), flow_mode=project.flow_mode)
+        return part, replace(_flatten_project(snapshot, registry, None, scope="preview"), flow_mode=project.flow_mode)
 
     def expand(group: set[str]) -> None:
         try:

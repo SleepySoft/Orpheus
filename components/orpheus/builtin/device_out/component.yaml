@@ -1,5 +1,6 @@
 id: orpheus.builtin.device_out
 name: 声卡音频输出
+graph_role: environment
 category: 输入与输出
 order: 40
 palette_level: common

@@ -1,3 +1,7 @@
+.mp-nav { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+.mp-nav select { flex: 1 1 100%; width: 100%; }
+.mp-stale { color: #94520c; padding: 6px 0; }
+.mp-stale button { flex-shrink: 0; }
 .mp-panel { flex: none; padding: 8px 10px; border-bottom: 1px solid #d5dce3; background: #f6f9fb; }
 .mp-toggle, .mp-row, .mp-dialog header, .mp-dialog label, .mp-dialog footer {
   display: flex; align-items: center; justify-content: space-between; gap: 8px;

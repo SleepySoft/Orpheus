@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position } from 'reactflow';
+import { isSubRef } from './graphUtils';
 import { checkModelPorts, downloadModel } from './api';
 import { endpointOptions, environmentName, kindLabel, modelKinds, portBindings, portSpec, savedPort, switchEnvironment } from './modelPorts';
 import './ModelPortPanel.css';
@@ -90,13 +91,14 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
   </Modal>;
 }
 
-export default function ModelPortPanel({ project, doc, sub, subs, view, editable, edit, setEdit, save, remove,
+export default function ModelPortPanel({ project, doc, policy, createModel, stale, sub, subs, view, editable, edit, setEdit, save, remove,
   changeEnvironment, open, connect, disconnect }) {
   const [show, setShow] = useState(false);
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
-  const list = sub ? [] : portBindings(subs, view);
+  const list = sub ? [] : portBindings(subs, { ...view, edges: view.edges.filter(e => !stale.includes(e)) });
+  const models = subs.filter(s => policy.ids.has(s.id));
   const missing = list.filter(b => !b.links.length).length;
   const close = () => { setShow(false); setMessage(''); };
   const request = async id => {
@@ -121,9 +123,20 @@ export default function ModelPortPanel({ project, doc, sub, subs, view, editable
     setMessage('');
   };
   return <section className="mp-panel">
+    {!sub && <div className="mp-nav">
+      {policy.environment && <select aria-label="切换环境" value={environmentName(doc)} disabled={!editable}
+        onChange={e => change(e.target.value)}>
+        {[environmentName(doc), ...(doc.environments || []).map(e => e.name)].map(n => <option key={n}>{n}</option>)}
+      </select>}
+      {models.length > 0 && <select aria-label="打开模型" value="" onChange={e => open(e.target.value)}>
+        <option value="" disabled>打开模型…</option>
+        {models.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select>}
+      {editable && <button onClick={createModel}>＋ 新建模型</button>}
+    </div>}
     <button className="mp-toggle" onClick={() => setShow(true)}>
       <strong>{sub ? '模型端口' : '环境 · ' + environmentName(doc)}</strong>
-      <span>{sub ? sub.ports.filter(p => p.model_port).length + ' 个' : missing ? missing + ' 待接' : '配置'} ›</span>
+      <span>{sub ? sub.ports.filter(p => p.model_port).length + ' 个' : stale.length ? stale.length + ' 待重接' : missing ? missing + ' 待接' : '配置'} ›</span>
     </button>
     {sub && editable && <div className="mp-kinds">{modelKinds.map(([type, direction, label]) =>
       <button key={label} draggable onDragStart={e => e.dataTransfer.setData('application/model-port', JSON.stringify({ type, direction }))}
@@ -154,11 +167,16 @@ export default function ModelPortPanel({ project, doc, sub, subs, view, editable
               setMessage('');
             }
           }}>删除环境</button></div>)}
-        <p>在主图编辑当前环境。先接好音频输入，再接驱动。保存工程会保留各环境。</p>
-        {!list.length && <p>进入复合组件添加模型端口，再把模型实例拖到主图。</p>}
+        <p>环境图只连接环境组件和模型实例。先接音频输入，再接驱动。模型变化后，原接线保留到你主动修改。</p>
+        {stale.map(edge => <div className="mp-row mp-stale" key={edge.id}>
+          <span>待重接 · {edge.source}:{edge.sourceHandle} → {edge.target}:{edge.targetHandle}</span>
+          {editable && <button onClick={() => { disconnect(edge); setMessage(''); }}>断开旧线</button>}
+        </div>)}
+        {!list.length && <p>新建模型并添加模型端口，再从「模型实例」拖到环境图。</p>}
         {list.map(({ sub: model, instance, p, links, peers }, i) => {
           const input = p.direction === 'input';
-          const options = endpointOptions(view.nodes, input ? 'output' : 'input', p.type, instance);
+          const options = endpointOptions(view.nodes, input ? 'output' : 'input', p.type, instance)
+            .filter(o => !isSubRef(o.node.data.component) || o.port.model_port);
           const audioTicks = input && p.type === 'trigger' ? list.filter(b => b.instance === instance
             && p.model_port.requires?.includes(b.p.id)).flatMap(b => b.peers) : [];
           return <div key={instance + ':' + p.id} className="mp-binding">

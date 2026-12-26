@@ -1,4 +1,43 @@
-import { subViewKey } from './graphUtils';
+import { isSubRef, subIdOf, subViewKey } from './graphUtils';
+
+export function modelDefinitions(doc, subs) {
+  const ids = new Set(doc?.models || []);
+  for (const sub of subs) if (sub.ports.some(p => p.model_port)) ids.add(sub.id);
+  return ids;
+}
+
+// 未启用模型的旧工程仍可编辑普通顶层算法图。模型实例是环境图上的引用。
+export function placementPolicy(doc, subs, activeView, catalog) {
+  const ids = modelDefinitions(doc, subs);
+  const separated = !!doc?.models || ids.size > 0;
+  const environment = separated && activeView === 'main';
+  const allows = component => {
+    if (!separated) return true;
+    if (isSubRef(component)) return environment ? ids.has(subIdOf(component)) : component !== activeView;
+    return !!catalog[component] && (catalog[component].graph_role === 'environment') === environment;
+  };
+  return { ids, separated, environment, allows };
+}
+
+export function staleBindings(subs, view, ids) {
+  const instances = new Map();
+  for (const node of view.nodes) {
+    const key = node.data.component;
+    if (!isSubRef(key) || !ids.has(subIdOf(key))) continue;
+    const sub = subs.find(s => subViewKey(s.id) === key);
+    instances.set(node.id, (sub?.ports || []).filter(p => p.model_port));
+  }
+  const stale = (id, handle, direction) => instances.has(id)
+    && !instances.get(id).some(p => p.id === handle && p.direction === direction);
+  return view.edges.filter(e => stale(e.source, e.sourceHandle, 'output') || stale(e.target, e.targetHandle, 'input'));
+}
+
+export function withoutPort(ports, id) {
+  return ports.filter(p => p.id !== id).map(p => {
+    const deps = p.model_port?.requires;
+    return deps?.includes(id) ? { ...p, model_port: { ...p.model_port, requires: deps.filter(k => k !== id) } } : p;
+  });
+}
 
 const keys = ['graph', 'sample_rate', 'block_size', 'buffer_size', 'tasks', 'flow_mode', 'target',
   'debug_mode', 'control_connections', 'drive_connections', 'bridges', 'graph_parameter_slots',
