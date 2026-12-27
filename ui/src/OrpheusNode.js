@@ -21,6 +21,7 @@ export default function OrpheusNode({ id, data, selected }) {
   useLocale();
   const [enlarged, setEnlarged] = React.useState(false);
   const canvasStyle = React.useContext(CanvasStyleContext);
+  const minimal = canvasStyle.id === 'minimal';
   const identity = nodeIdentity({ id, data });
   const originClass = `component-${data.componentOrigin || 'unknown'}`;
   identity.tooltip += $t("\n归属：{0}", [componentOriginLabel(data.componentOrigin)]);
@@ -52,6 +53,13 @@ export default function OrpheusNode({ id, data, selected }) {
     return 'other';
   })();
   const shortName = identity.componentName;
+  const title = identity.purpose;
+  const cadence = data.triggerCadence;
+  const valueOf = key => data.params?.[key] ?? data.parameters?.find(p => p.id === key)?.default;
+  const beat = cadence?.pattern ? valueOf(cadence.pattern)
+    : cadence?.factor && valueOf(cadence.factor) > 1
+      ? '÷' + valueOf(cadence.factor) + (valueOf(cadence.phase) ? ' φ' + valueOf(cadence.phase) : '') : '';
+
 
   // Each handle is anchored to its own port row (position: relative in CSS),
   // so pins never overlap and each wire lands on a labeled, distinct pin.
@@ -215,6 +223,8 @@ const BodyWidget = NODE_WIDGETS[data.component];
       <div
         key={p.id}
         data-port={p.id}
+        data-signal={p.type}
+        data-conflict={p.resolution?.status === 'conflict' || undefined}
         onMouseEnter={e => hoverPortTrace?.(id,p,e.currentTarget.getBoundingClientRect())}
         onMouseLeave={leavePortTrace}
         className={`port-row audio-port-row ${exported ? `export-pin ${exported.direction === 'input' ? 'export-input' : 'export-output'}` : ''} ${highlighted ? 'export-endpoint-highlight' : ''}`}
@@ -248,7 +258,8 @@ const BodyWidget = NODE_WIDGETS[data.component];
           {$t("驱动")} {p.drive_port_no}{p.drive_divide !== undefined ? $t(" · 设计 1/{0}", [p.drive_divide]) : ''}
         </small>
       )}
-      {channelBadge(p)}
+      {minimal ? p.type === 'audio' && Number.isInteger(p.channels) && p.channels > 1
+        && <span className="minimal-ch">{p.channels}ch</span> : channelBadge(p)}
       {p.host_binding && <small>{bindingStatus(p, data)}</small>}
       {!isInput && (
         <Handle
@@ -287,7 +298,8 @@ const BodyWidget = NODE_WIDGETS[data.component];
       {driveRouting}
         <span className="drive-source-symbol">↗</span>
         <div className="drive-source-identity">
-          <IdentityLines node={{ id, data }} />
+          {minimal ? <strong className="minimal-clock-name" title={identity.tooltip}>{title}</strong>
+            : <IdentityLines node={{ id, data }} />}
           {data.compileCondition && <small style={{color:data.macroInactive?'#888':'#265b95'}}>{data.compileCondition}{data.macroInactive?' ('+$t('未启用')+')':''}</small>}
           {driveDots}
           <SourceTiming node={data.graphTiming} />
@@ -325,13 +337,16 @@ const BodyWidget = NODE_WIDGETS[data.component];
       {data.compileCondition && <div style={{fontSize:10,padding:'2px 5px',color:data.macroInactive?'#777':'#265b95'}} title={data.macroInactive?$t('编译宏未启用'):$t('编译宏已启用')}>{data.compileCondition}{data.macroInactive?' ('+$t('未启用')+')':''}</div>}
       <div className="node-header">
         <div className="node-title" title={identity.tooltip}>
-          <span className="identity-key">{$t("工程用途")}</span><span className="identity-value">{identity.purpose}</span>
+          {!minimal && <span className="identity-key">{$t("工程用途")}</span>}
+          <span className="identity-value">{title}</span>
+          {minimal && beat && <span className="minimal-beat" title={String(beat)}>{beat}</span>}
+          {minimal && driveDots}
         </div>
         <div className="node-subtitle" title={identity.tooltip}>
           <span className="identity-key">{$t("组件名称")}</span><span className="identity-value">{shortName}</span>
         </div>
         <div className="node-indicators"><div className="node-status-items">
-          {driveDots}
+          {!minimal && driveDots}
           {data.missing && (
             <span className="missing-badge" title={$t("该组件已被删除：请删除此节点或重新创建组件")}>
               {$t("组件缺失")}
@@ -342,8 +357,8 @@ const BodyWidget = NODE_WIDGETS[data.component];
               {$t("待蒸馏")}
             </span>
           )}
-          {rateBadge}
-          <SourceTiming node={data.graphTiming} />
+          {!minimal && rateBadge}
+          {!minimal && <SourceTiming node={data.graphTiming} />}
           {(data.portResolution?.status === 'error' || data.portResolution?.diagnostics?.length > 0) && (
             <span className="missing-badge" title={data.portResolution.message
               || data.portResolution.diagnostics.map((item) => item.message).join('\n')}>{$t("接口异常")}</span>
@@ -374,7 +389,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
         </div>}
         </div>
         {noiseStatusClass(data) && (
-          <span className="node-alert-dot" title="??????" />
+          <span className="node-alert-dot" title={$t("检测到异常")} />
         )}
         {data.missing && data.params && data.params.note ? (
           <div className="node-note" title={data.params.note}>
@@ -397,7 +412,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           )}
         </div>
       </div>
-      {(audioSource || (hostBuffer && ports.length > 0)) && (
+      {!minimal && (audioSource || (hostBuffer && ports.length > 0)) && (
         <div className="source-buffer-summary" title={hostBuffer
           ? $t('纯宿主音频缓冲，不产生驱动；宿主在实际Task调用边界交付或读取完整交错f32块')
           : $t('PCM输出绑定与驱动入口相互独立；输入供数由具体源决定')}>
@@ -437,7 +452,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           </div>
         ))}
       </div>}
-      {BodyWidget && <BodyWidget data={data} />}
+      {!minimal && BodyWidget && <BodyWidget data={data} />}
         {enlarged &&
           createPortal(
             <div className="monitor-overlay" onClick={() => setEnlarged(false)}>

@@ -49,7 +49,7 @@ test('小屏切换只改变画布密度，端口连线对齐，经典风格可�
   await expect(node.locator('[data-port="in"]')).toHaveAttribute('title', /audio.*128帧/);
   expect(await sidebar.boundingBox()).toEqual(sidebarBefore);
   // 通过 SVG 的实际屏幕坐标验证缩小后连线仍连接到端口，而非旧锚点。
-  await expect.poll(() => page.evaluate(() => {
+  const checkAnchor = () => expect.poll(() => page.evaluate(() => {
     const path = document.querySelector('.audio-edge-path .react-flow__edge-path');
     const target = document.querySelector('[data-id="gain"] [data-port="in"] .react-flow__handle');
     if (!path || !target) return 999;
@@ -58,9 +58,27 @@ test('小屏切换只改变画布密度，端口连线对齐，经典风格可�
     // React Flow 的 Left 端口终点位于圆点外缘中点。
     return Math.hypot(point.x - box.x, point.y - box.y - box.height / 2);
   })).toBeLessThan(2);
+  await checkAnchor();
   await page.screenshot({ path: testInfo.outputPath('compact-1280.png') });
+  const compact = await measure();
+  const canvas = page.locator('.canvas');
+  const before = await canvas.boundingBox();
+  await picker.selectOption('minimal');
+  await expect(page.locator('.side-toggle-right')).toHaveText('属性');
+  await expect.poll(async () => (await canvas.boundingBox()).width).toBeGreaterThan(before.width + 300);
+  expect((await canvas.boundingBox()).height).toBeGreaterThan(before.height);
+  expect((await measure()).width).toBeLessThan(compact.width);
+  await expect(node.locator('.node-title')).toContainText('输出音量');
+  await expect(node.locator('.minimal-ch').first()).toHaveText('2ch');
+  await expect(page.locator('.react-flow__minimap')).toBeHidden();
+  await checkAnchor();
+  await page.locator('.side-toggle-right').click();
+  await expect(sidebar).toBeVisible();
+  await page.locator('.side-toggle-right').click();
   expect(await (await request.get(`/api/projects/${name}`)).json()).toEqual(documentBefore);
   await picker.selectOption('classic');
+  await expect(sidebar).toBeVisible();
+  await expect.poll(() => canvas.boundingBox()).toEqual(before);
   await expect.poll(async () => (await measure()).width).toBeCloseTo(classic.width, 1);
   expect((await measure()).height).toBeCloseTo(classic.height, 1);
   await picker.selectOption('compact');

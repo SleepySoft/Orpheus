@@ -409,21 +409,26 @@ body.parameter-window {
   font-size: 13px;
 }
 
+/* 窄检查器把操作留在首行，映射使用下一整行，整块仍可点击定位。 */
 .subport-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) auto 20px;
+  column-gap: 5px;
+  align-items: start;
   font-size: 12px;
-  padding: 3px 0;
+  padding: 3px 0 3px 4px;
+  border-bottom: 1px solid #e6ecf1;
 }
 
 .subport-locate {
-  display: flex;
+  grid-column: 1 / -1;
+  grid-row: 1;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: minmax(24px, auto) auto;
   align-items: center;
-  gap: 6px;
-  flex: 1;
   min-width: 0;
-  padding: 4px;
+  padding: 0 0 2px;
   border: none;
   border-radius: 3px;
   background: transparent;
@@ -432,10 +437,28 @@ body.parameter-window {
   text-align: left;
   cursor: pointer;
 }
+.subport-row > select, .subport-row > .subport-del {
+  grid-row: 1;
+  z-index: 1;
+  align-self: start;
+  height: 22px;
+  margin-top: 1px;
+  font-size: 11px;
+}
+.subport-row > select { grid-column: 3; min-width: 0; max-width: 82px; }
+.subport-row > .subport-del { grid-column: 4; padding: 0; font-size: 15px; }
+.subport-locate .subport-id { grid-column: 2; overflow-wrap: anywhere; line-height: 1.4; }
+.control-export-row .subport-id { grid-column: 2 / 4; }
+.subport-locate .subport-maps {
+  grid-column: 1 / -1;
+  font: 11px/1.5 Consolas, monospace;
+  color: #586e81;
+  overflow-wrap: anywhere;
+}
+.subport-locate .subport-kind { grid-column: 1 / -1; justify-self: start; }
 .subport-locate:hover { background: #e7f5ff; }
 .subport-locate:focus-visible { outline: 2px solid #1971c2; outline-offset: 1px; }
 .subport-locate[aria-pressed="true"] { background: #fff3bf; }
-.subport-locate .subport-maps { overflow-wrap: anywhere; }
 
 .subport-dir {
   padding: 1px 6px;

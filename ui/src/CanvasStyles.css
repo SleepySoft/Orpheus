@@ -85,3 +85,86 @@
 .canvas-style-compact .drive-source-caption { margin-top: 2px; font-size: 10px; }
 .canvas-style-compact .drive-source-caption:last-child { display: none; }
 .canvas-style-compact .signal-tag { font-size: 11px; padding: 1px 5px 1px 2px; gap: 3px; }
+
+/* 极简只收起说明与工具，信号、公开端点、控制锚点和错误保持可读。 */
+@media (min-width: 861px) {
+  .minimal-editor .editor-menubar.toolbar, .minimal-editor .editor-commandbar { height: 39px; padding-inline: 12px; }
+}
+.minimal-editor .ws-tabs { min-height: 33px; }
+.minimal-editor .side-toggle { width: 22px; color: #455e75; background: #f3f6f9; }
+.minimal-editor .side-toggle:hover { background: #dceaf6; }
+.minimal-editor .side-toggle span { writing-mode: vertical-rl; font-size: 12px; letter-spacing: 3px; }
+.canvas-style-minimal .canvas-style-picker { width: 112px; height: 27px; }
+.canvas-style-minimal .react-flow__controls { display: flex; box-shadow: none; border: 1px solid #d7e0e8; }
+.canvas-style-minimal .react-flow__controls-button { border: 0; }
+.canvas-style-minimal .react-flow__node-orpheus:has(> .orpheus-node),
+.canvas-style-minimal .orpheus-node { min-width: 168px; min-height: 48px; }
+.canvas-style-minimal .orpheus-node {
+  border-radius: 6px;
+  box-shadow: none;
+  justify-content: center;
+}
+.canvas-style-minimal .orpheus-node:not(.missing,.sub,.bridge-config-node,.runtime-node-fault,.node-alert-danger,.node-alert-warn) {
+  border-color: #aabbca;
+}
+.canvas-style-minimal .orpheus-node.sub:not(.missing,.node-alert-danger,.node-alert-warn,.runtime-node-fault) { border-color: #9287c8; }
+.canvas-style-minimal .orpheus-node.selected, .canvas-style-minimal .drive-source-marker.selected,
+.canvas-style-minimal .react-flow__node.selected .mp-node {
+  outline: 2px solid #187bc2;
+  outline-offset: 2px;
+}
+.canvas-style-minimal .orpheus-node .node-header {
+  min-width: calc(168px - var(--node-left-border-width) - 1px);
+  padding: 4px 7px;
+  border-radius: 5px 5px 0 0;
+}
+.canvas-style-minimal .orpheus-node:not(.node-alert-danger,.node-alert-warn,.runtime-node-fault,.missing) > .node-header {
+  background: #f1f5f8;
+}
+.canvas-style-minimal .orpheus-node.sub:not(.missing,.node-alert-danger,.node-alert-warn,.runtime-node-fault) > .node-header { background: #f2f0fc; }
+.canvas-style-minimal .node-header .node-title {
+  font-size: 13px;
+  height: 20px;
+  color: #20354a;
+  gap: 4px;
+}
+.canvas-style-minimal .node-title::before { content: ''; background: #6e879f; width: 3px; height: 12px; border-radius: 2px; }
+.canvas-style-minimal .component-project .node-title::before { background: #088576; }
+.canvas-style-minimal .sub .node-title::before { width: 8px; height: 8px; border: 1px solid #7056b7; box-shadow: 2px 2px #a899d9; background: white; margin-right: 3px; }
+.canvas-style-minimal .minimal-beat { color: #6144a0; font: 600 11px/1.35 Consolas, monospace; overflow: hidden; text-overflow: ellipsis; max-width: 50%; }
+.canvas-style-minimal .node-header .node-subtitle,
+.canvas-style-minimal .node-header .node-indicators:not(:has(.missing-badge,.placeholder-badge,.alter-badge,.platform-badge,.node-reading-shortcuts)),
+.canvas-style-minimal .drive-source-caption:last-child,
+.canvas-style-minimal .audio-port-row small { display: none; }
+.canvas-style-minimal .node-header .node-indicators { height: auto; flex-wrap: wrap; }
+.canvas-style-minimal .node-status-items { flex: auto; flex-wrap: wrap; }
+.canvas-style-minimal .node-actions { top: 3px; right: 3px; opacity: 0; background: #fff; border-radius: 4px; }
+.canvas-style-minimal .node-actions button { padding: 3px; }
+.canvas-style-minimal .orpheus-node:is(:hover,:focus-within,.selected) .node-actions { opacity: 1; }
+.canvas-style-minimal .node-body { padding: 3px 0; }
+.canvas-style-minimal .node-body:not(:has(.port-row)) { display: none; }
+.canvas-style-minimal .node-ports { flex: 1 1 auto; min-width: 0; gap: 1px; }
+.canvas-style-minimal .audio-port-row { min-height: 20px; width: 100%; flex-wrap: nowrap; gap: 3px; padding: 0 6px; font-size: 12px; }
+.canvas-style-minimal .audio-port-row .port-name { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; color: #40556b; }
+.canvas-style-minimal .outputs .audio-port-row { justify-content: flex-end; }
+.canvas-style-minimal .outputs .minimal-ch { order: -1; }
+.canvas-style-minimal .minimal-ch { font: 11px/1.3 Consolas, monospace; color: #16756e; }
+.canvas-style-minimal .audio-port-row[data-signal=trigger] .port-name { color: #6947ac; }
+.canvas-style-minimal .audio-port-row[data-signal=trigger] .react-flow__handle:not(.export-handle) { border-radius: 2px; background: #8b64ce; border-color: #6842a9; }
+.canvas-style-minimal .audio-port-row[data-conflict] { background: #ffe2de; outline: 1px solid #e04545; }
+.canvas-style-minimal .audio-port-row .port-trace-badge { position: absolute; z-index: 1; opacity: 0; background: white; right: 2px; }
+.canvas-style-minimal .outputs .port-trace-badge { left: 2px; right: auto; }
+.canvas-style-minimal .audio-port-row:hover .port-trace-badge, .canvas-style-minimal .port-trace-badge:focus-visible { opacity: 1; }
+.canvas-style-minimal .node-controls, .canvas-style-minimal .node-initial-config, .canvas-style-minimal .node-bulk-interfaces { margin: 2px 4px; padding: 2px 0; gap: 1px; }
+.canvas-style-minimal .drive-source-marker { gap: 5px; min-width: 156px; padding: 5px 6px; border: 1px solid #9874cc; border-radius: 7px; background: #f6f2ff; color: #573992; }
+.canvas-style-minimal .drive-source-identity { width: 110px; font-size: 13px; }
+.canvas-style-minimal .minimal-clock-name { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.canvas-style-minimal .drive-source-caption { color: #644d8d; margin-top: 1px; }
+.canvas-style-minimal .drive-source-marker .port-row { width: auto; padding: 0 3px; }
+.canvas-style-minimal .drive-source-marker .drive-source-symbol { font-size: 16px; }
+.canvas-style-minimal .drive-sequence { width: 216px; padding: 4px; margin: 2px 5px 5px; }
+.canvas-style-minimal .drive-sequence > small,
+.canvas-style-minimal .drive-sequence:not(:has(ol)) .drive-sequence-heading { display: none; }
+.canvas-style-minimal .mp-node { padding: 5px 10px; gap: 2px; border-radius: 5px; min-width: 116px; font-size: 13px; }
+.canvas-style-minimal .mp-node span { font-size: 11px; }
+.canvas-style-minimal .signal-tag { font-size: 11px; padding: 1px 5px; }

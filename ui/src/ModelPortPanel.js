@@ -4,17 +4,24 @@ import { Handle, Position } from 'reactflow';
 import { isSubRef } from './graphUtils';
 import { checkModelPorts, downloadModel } from './api';
 import { endpointOptions, environmentName, kindLabel, modelKinds, portBindings, portSpec, savedPort, switchEnvironment } from './modelPorts';
+import { CanvasStyleContext } from './canvasStyles';
 import './ModelPortPanel.css';
 
 export function ModelPortNode({ data }) {
   const input = data.direction === 'input';
-  return <div className={'mp-node mp-' + data.type}>
+  const minimal = React.useContext(CanvasStyleContext).id === 'minimal';
+  const { drive, release } = data.model_port;
+  const spec = minimal && drive ? (drive.mode === 'triggered' ? '需触发' : '主动') + ' · '
+      + (drive.kind === 'event' ? '事件' : drive.period_frames + ' 帧')
+    : minimal && data.type === 'audio' ? data.channels + 'ch × ' + data.block_size + ' 帧'
+    : portSpec(data);
+  return <div className={'mp-node mp-' + data.type} title={kindLabel(data) + ' · ' + data.id + '\n' + portSpec(data)}>
     <Handle type={input ? 'source' : 'target'} position={input ? Position.Right : Position.Left} id={data.id} />
     {input && <Handle type="target" style={{ opacity: 0 }} position={Position.Left} id="relation" isConnectable={false}/>}
     {data.model_port.release && <Handle type="source" position={Position.Right} id="request" isConnectable={false}/>}
-    <small>{kindLabel(data)} · {data.id}</small>
+    {!minimal && <small>{kindLabel(data)} · {data.id}</small>}
     <strong>{data.model_port.name || data.id}</strong>
-    <span>{data.maps_to === '@unbound:port' ? '待连接内部接点' : portSpec(data)}</span>
+    <span>{data.maps_to === '@unbound:port' ? '待连接内部接点' : (minimal && release ? '释放 ' : '') + spec}</span>
   </div>;
 }
 

@@ -291,7 +291,10 @@ function Editor() {
   const [nodeNotesDirty, setNodeNotesDirty] = useState(false);
   const [documentVersion, setDocumentVersion] = useState(0);
   const [leftTab, setLeftTab] = useState('palette'); // 'palette' | 'tree' | 'notes'
-  const [leftOpen, setLeftOpen] = useState(true);   // 组件库
+  const [canvasStyleId, setCanvasStyleId] = useState(readCanvasStyle);
+  const minimal = canvasStyleId === 'minimal';
+  const savedPanels = useRef({ left: minimal, right: minimal, collapsed: !minimal });
+  const [leftOpen, setLeftOpen] = useState(!minimal);   // 组件库
   const [leftWidth, setLeftWidth] = useState(() => {
     try {
       const v = parseInt(localStorage.getItem('orpheus.leftWidth') || '', 10);
@@ -301,13 +304,21 @@ function Editor() {
     }
     return 200;
   });
-  const [rightOpen, setRightOpen] = useState(true); // 参数面板/子组件面板
+  const [rightOpen, setRightOpen] = useState(!minimal); // 参数面板/子组件面板
   const [compiledTiming, setCompiledTiming] = useState(null);
   const [driveDisplay, setDriveDisplay] = useState('labels');
-  const [canvasStyleId, setCanvasStyleId] = useState(readCanvasStyle);
-  const canvasStyle = resolveCanvasStyle(canvasStyleId);
+  // 调试页保留实时控件与时序信息。
+  const canvasStyle = resolveCanvasStyle(debugging && minimal ? 'compact' : canvasStyleId);
   const changeCanvasStyle = (id) => {
     const style = resolveCanvasStyle(id);
+    // 极简与常规画布分别记住本次会话的面板状态，切换不动工程布局。
+    if ((style.id === 'minimal') !== minimal) {
+      const previous = savedPanels.current;
+      savedPanels.current = { left: leftOpen, right: rightOpen, collapsed: logCollapsed };
+      setLeftOpen(previous.left);
+      setRightOpen(previous.right);
+      setLogCollapsed(previous.collapsed);
+    }
     setCanvasStyleId(style.id);
     try { localStorage.setItem(CANVAS_STYLE_KEY, style.id); } catch (_) { /* 本地存储不可用时仍可切换。 */ }
   };
@@ -338,9 +349,9 @@ function Editor() {
   const [idMap, setIdMap] = useState([]); // 编译响应携带的数据点 ID 表（0x ID / 用途/形式/类型）
   const { inventory: deviceOptions, refresh: refreshDevices } = useDeviceInventory(api.listDevices);
   const [rt, setRt] = useState({ running: false, logs: [], probes: {} });
-  const [logCollapsed, setLogCollapsed] = useState(false);
+  const [logCollapsed, setLogCollapsed] = useState(minimal);
   const [logHeight, setLogHeight] = useState(180);
-const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReactFlow();
+  const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds, fitView } = useReactFlow();
 
   // drag the log panel header vertically to resize it
   const onLogDragStart = useCallback(
@@ -389,6 +400,16 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
   );
   const flowMode = doc?.flow_mode || 'dataflow';
   const nodesInitialized = useNodesInitialized();
+  const previousMinimal = useRef(minimal);
+  useEffect(() => {
+    if (previousMinimal.current === minimal) return;
+    previousMinimal.current = minimal;
+    // 等待侧栏收放与节点重新测量，再调整视口，不改变节点坐标。
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => fitView({ padding: 0.09, maxZoom: 1.25 }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [minimal, fitView]);
   const initializedViewRef = useRef('');
   const [portSizes, setPortSizes] = useState({});
   const [portEdit, setPortEdit] = useState(null);
@@ -2670,6 +2691,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           editorReadOnly: !canEdit,
           runtimeFaults: nodeFaults(activeRuntimeFaults, node.id, activeView, viewPath,
             catalogById[node.data.component]?.package_type === 'composite' || node.data.packageType === 'composite' || node.data.component?.startsWith('sub:')),
+          triggerCadence: catalogById[node.data.component]?.trigger_cadence,
           componentName: catalogById[node.data.component]?.name,
           componentOrigin: componentTone(catalogById[node.data.component], catalogById),
           componentDescription: catalogById[node.data.component]?.description,
@@ -2956,7 +2978,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
 
   return (
     <>
-    <div className={debugging ? 'app debugging' : 'app'} aria-busy={!!loading} inert={loading ? '' : undefined}>
+    <div className={`app${debugging ? ' debugging' : ''}${minimal && !debug ? ' minimal-editor' : ''}`} aria-busy={!!loading} inert={loading ? '' : undefined}>
       {!debug && <EditorHeader activity={policy.separated ? {
           name: activeEnv, names: environmentNames(doc), select: selectRunEnvironment, editable: managePages,
         } : null} project={current} projects={projects} examples={examples}
@@ -3038,7 +3060,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           onClick={() => setLeftOpen((v) => !v)}
           title={leftOpen ? $t('收起组件库') : $t('展开组件库')}
         >
-          {leftOpen ? '«' : '»'}
+          {minimal && !leftOpen ? <span>{$t('工程与组件')}</span> : leftOpen ? '«' : '»'}
         </button>}
         {!debug && leftOpen && (
           <>
@@ -3217,11 +3239,12 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
             multiSelectionKeyCode="Control"
             minZoom={0.02}
             fitView
-            fitViewOptions={activeSub && policy.separated ? { padding: 0.24 } : undefined}
+            fitViewOptions={minimal && !debug ? { padding: 0.09, maxZoom: 1.25 }
+              : activeSub && policy.separated ? { padding: 0.24 } : undefined}
           >
             <Background />
             <Controls showInteractive={!debugging} />
-            <MiniMap />
+            {(!minimal || debug) && <MiniMap />}
             {debugNodes?.map(({ node, marker }) => marker && <DebugMarker key={node.id} id={node.id} marker={marker} />)}
             {/* 分组框按 React Flow 视口换算，必须以同一个视口为绝对定位原点。 */}
             <AlterGroupOverlay nodes={debug ? previewNodes : displayNodes} />
@@ -3317,7 +3340,7 @@ const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds } = useReac
           onClick={() => setRightOpen((v) => !v)}
           title={rightOpen ? $t('收起参数面板') : $t('展开参数面板')}
         >
-          {rightOpen ? '»' : '«'}
+          {minimal && !rightOpen ? <span>{$t('属性')}</span> : rightOpen ? '»' : '«'}
         </button>
         </>}
       </div>

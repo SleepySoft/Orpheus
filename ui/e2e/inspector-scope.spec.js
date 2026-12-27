@@ -8,9 +8,11 @@ test.beforeAll(async ({ request }) => {
     version: '0.1.0', metadata: { name }, sample_rate: 48000, block_size: 128,
     graph: { nodes: [{ id: 'module_instance', component: 'sub:mix', params: {}, position: { x: 100, y: 100 } }], connections: [] },
     subcomponents: [{ id: 'mix', name: '节目混音模块',
-      ports: [{ id: 'input', direction: 'input', maps_to: 'gain_a:in' }, { id: 'output', direction: 'output', maps_to: 'gain_a:out' }],
+      ports: [{ id: 'ehc_packed_data', direction: 'input', maps_to: 'harmonic_processing:in' },
+        { id: 'input', direction: 'input', maps_to: 'gain_a:in' }, { id: 'output', direction: 'output', maps_to: 'gain_a:out' }],
       public_parameters: [{ id: 'level', direction: 'input', maps_to: 'gain_a:gain_db', type: 'float', default: 0 }],
       graph: { nodes: [
+        { id: 'harmonic_processing', component: 'orpheus.builtin.gain', params: {}, position: { x: 100, y: 400 } },
         { id: 'gain_a', component: 'orpheus.builtin.gain', label: '节目增益', params: { channels: 2, gain_db: -3 }, position: { x: 100, y: 100 } },
         { id: 'gain_b', component: 'orpheus.builtin.gain', label: '参考增益', params: { channels: 2, gain_db: -6 }, position: { x: 500, y: 100 } },
       ], connections: [] } }],
@@ -33,6 +35,16 @@ test('模块与实例范围分开，选中切换、公开定位和独立窗口�
   const componentTab = page.getByRole('tab', { name: /组件属性/ });
   await expect(moduleTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.getByRole('heading', { name: '模块对外端口' })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const row = page.locator('.audio-export-row').filter({ hasText: 'ehc_packed_data' });
+  const mapping = await row.locator('.subport-maps').boundingBox();
+  const role = await row.locator('select').boundingBox();
+  expect(mapping.y).toBeGreaterThanOrEqual(role.y + role.height);
+  expect(mapping.width).toBeGreaterThan(180);
+  expect(mapping.height).toBeLessThan(24);
+  await row.locator('select').click({ trial: true });
+  await row.locator('.subport-del').click({ trial: true });
+  await page.setViewportSize({ width: 1600, height: 1000 });
   const gainA = page.locator('.react-flow__node[data-id="gain_a"]');
   const gainB = page.locator('.react-flow__node[data-id="gain_b"]');
   await gainA.locator('.node-title').click();
@@ -57,7 +69,7 @@ test('模块与实例范围分开，选中切换、公开定位和独立窗口�
   await expect(componentTab).toHaveAttribute('aria-selected', 'true');
   await page.locator('.selection-context .identity-details summary').click();
   await expect(page.getByRole('textbox', { name: '实例 ID', exact: true })).toHaveValue('gain_b');
-  await gainA.getByTitle('导出输出 output：点击定位接口定义', { exact: true }).click();
+  await gainA.getByTitle(/导出输出 output：点击定位接口定义/).click();
   await expect(moduleTab).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('.subport-row.export-highlight')).toContainText('output');
   await expect(gainA.locator('[data-port="out"]')).toHaveClass(/export-endpoint-highlight/);
@@ -85,7 +97,7 @@ test('模块与实例范围分开，选中切换、公开定位和独立窗口�
   await expect(page.getByText(new RegExp(`已保存 ${name}`))).toBeVisible();
   const saved = await (await request.get(`/api/projects/${name}`)).json();
   expect(saved.subcomponents[0].graph.nodes.find((node) => node.id === 'gain_a').params.gain_db).toBe(-9);
-  expect(saved.subcomponents[0].ports).toHaveLength(2);
+  expect(saved.subcomponents[0].ports).toHaveLength(3);
   expect(saved.subcomponents[0].public_parameters[0].default).toBe(0);
   expect(saved.layout?.node_ui?.['sub:mix']?.gain_a?.exposedParameters || []).not.toContain('gain_db');
   expect(saved.graph.nodes[0].params).toEqual({});
@@ -132,8 +144,8 @@ test('导出端口与公开参数删除必须确认，取消保留映射，确�
   await page.getByRole('button', { name: '保存', exact: true }).click();
   await expect(page.getByText(new RegExp(`已保存 ${name}`))).toBeVisible();
   const saved = await (await request.get(`/api/projects/${name}`)).json();
-  expect(saved.subcomponents[0].ports.map((port) => port.id)).toEqual(['input']);
+  expect(saved.subcomponents[0].ports.map((port) => port.id)).toEqual(['ehc_packed_data', 'input']);
   expect(saved.subcomponents[0].public_parameters || []).toEqual([]);
-  expect(saved.subcomponents[0].graph.nodes.map((node) => node.id)).toEqual(['gain_a', 'gain_b']);
+  expect(saved.subcomponents[0].graph.nodes.map((node) => node.id)).toEqual(['harmonic_processing', 'gain_a', 'gain_b']);
   expect(saved.subcomponents[0].graph.nodes.find((node) => node.id === 'gain_a').params).toHaveProperty('gain_db');
 });
