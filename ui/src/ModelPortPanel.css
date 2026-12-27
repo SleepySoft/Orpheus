@@ -16,6 +16,28 @@
 .mp-panel .mp-toggle { width: 100%; background: #e6f5f1; color: #14695f; border-color: #add9d3; }
 .mp-toggle span { white-space: nowrap; }
 .mp-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.mp-kinds small { grid-column: 1 / -1; color: #516778; font-size: 11px; }
+.react-flow__node-modelPort.selected .mp-node { outline: 2px solid #187bc2; outline-offset: 2px; }
+.react-flow__node-modelPort.draggable .mp-node { cursor: grab; user-select: none; }
+.react-flow__node-modelPort.dragging .mp-node { cursor: grabbing; }
+.mp-inspector { color: #213d50; padding: 10px; font-size: 12px; }
+.mp-inspector h4 { margin: 2px 0 12px; }
+.mp-inspector fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.mp-inspector label {
+  display: grid; grid-template-columns: 38% minmax(0, 1fr); align-items: center;
+  gap: 5px; margin-bottom: 8px; overflow-wrap: anywhere;
+}
+.mp-inspector input:not([type=checkbox]), .mp-inspector select, .mp-inspector button {
+  font: inherit; color: inherit; min-width: 0; border: 1px solid #cbd9e4; border-radius: 4px;
+  padding: 5px; background: white;
+}
+.mp-inspector input[readonly] { background: #edf3f7; }
+.mp-inspector input[type=checkbox] { justify-self: start; }
+.mp-inspector footer { display: flex; justify-content: space-between; margin-top: 12px; gap: 5px; }
+.mp-inspector button { cursor: pointer; }
+.mp-inspector .mp-primary { background: #127a71; color: white; }
+.mp-inspector :disabled { opacity: .65; cursor: default; }
+.mp-inspector [role=alert] { color: #ae2926; }
 .mp-kinds button { font-size: 12px; cursor: grab; padding-inline: 2px; }
 .mp-overlay { position: fixed; inset: 0; z-index: 11000; display: grid; place-items: center; background: #12243b75; }
 .mp-dialog { color: #1f364b; background: white; border-radius: 12px; padding: 20px 24px;

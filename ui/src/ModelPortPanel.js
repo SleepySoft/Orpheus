@@ -37,7 +37,7 @@ function Modal({ title, close, children }) {
   </div>, document.body);
 }
 
-function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
+export function PortEditor({ edit, sub, view, doc, close, save, remove, editable, inline = false }) {
   const { port, type, direction } = edit;
   const audio = type === 'audio';
   const tick = !audio && direction === 'input';
@@ -45,7 +45,7 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
   const meta = port?.model_port;
   const inputs = sub.ports.filter(p => p.model_port && p.type === 'audio' && p.direction === 'input');
   const [d, set] = useState(() => ({
-    type, direction, id: port?.id || '', name: meta?.name || '', position: edit.position || meta?.position,
+    type, direction, id: port?.id || '', name: meta?.name || '',
     mode: meta?.drive?.mode || 'active', release: !!(edit.release || meta?.release),
     snapshots: { request: meta?.release?.request, response: meta?.release?.response },
     source: meta?.release?.source || '', target: meta?.release?.target || '',
@@ -62,12 +62,11 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
   const duplicate = !port && [...sub.ports, ...(sub.public_parameters || [])].some(p => p.id === d.id);
   const oversized = audio && d.channels * d.block_size > 8192;
   const bound = !d.maps_to.startsWith('@') && sub.ports.some(p => p.id !== d.id && p.maps_to === d.maps_to);
-  return <Modal title={kindLabel(d) + ' · ' + sub.name} close={close}>
-    <form onSubmit={event => {
+  const form = <form onSubmit={event => {
       event.preventDefault();
       if (!editable || duplicate || bound || oversized) return;
-      save(savedPort(port, { ...d, name: d.name.trim() || d.id }));
-      close();
+      save(savedPort(port, { ...d, name: d.name.trim() || d.id, position: edit.position || meta?.position }));
+      close?.();
     }}>
       <fieldset disabled={!editable}>
         <label>端口 ID<input required pattern="[a-zA-Z_][a-zA-Z0-9_]*" readOnly={!!port} value={d.id}
@@ -120,14 +119,18 @@ function PortEditor({ edit, sub, view, doc, close, save, remove, editable }) {
         </div>}
         {oversized && <p role="alert">每块样本数（通道数 × 帧数）不能超过 8192</p>}
         {(duplicate || bound) && <p role="alert">{duplicate ? 'ID 已使用' : '内部接点已公开，请编辑已有端口'}</p>}
-        <footer>{port && <button type="button" onClick={() => { remove(port.id); close(); }}>删除端口</button>}
+        <footer>{port && <button type="button" onClick={e => { remove(port.id, e.currentTarget.ownerDocument.defaultView); close?.(); }}>删除端口</button>}
           <button className="mp-primary" disabled={duplicate || bound || oversized}>保存端口</button></footer>
       </fieldset>
-    </form>
-  </Modal>;
+    </form>;
+  if (inline) return <section className="mp-inspector" aria-label="模型端口属性">
+    <h4>模型端口 · {kindLabel(d)}</h4>
+    {form}
+  </section>;
+  return <Modal title={kindLabel(d) + ' · ' + sub.name} close={close}>{form}</Modal>;
 }
 
-export default function ModelPortPanel({ project, doc, policy, createModel, stale, sub, subs, view, editable, edit, setEdit, save, remove,
+export default function ModelPortPanel({ project, doc, policy, createModel, stale, sub, subs, view, editable, setEdit,
   changeEnvironment, open, connect, disconnect, setDeliveries }) {
   const [show, setShow] = useState(false);
   const [name, setName] = useState('');
@@ -181,10 +184,12 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
       <strong>{sub ? '模型端口' : '环境 · ' + environmentName(doc)}</strong>
       <span>{sub ? sub.ports.filter(p => p.model_port).length + ' 个' : stale.length ? stale.length + ' 待重接' : missing ? missing + ' 待接' : '配置'} ›</span>
     </button>
-    {sub && editable && <div className="mp-kinds">{modelKinds.map(([type, direction, label, release]) =>
-      <button key={label} draggable onDragStart={e => e.dataTransfer.setData('application/model-port', JSON.stringify({ type, direction, release }))}
+    {sub && editable && <div className="mp-kinds" role="group" aria-label="添加模型端口">
+      <small>点击添加，或拖到画布指定位置</small>
+      {modelKinds.map(([type, direction, label, release]) =>
+      <button key={label} draggable title={'添加' + label + '，可拖到画布'} onDragStart={e => e.dataTransfer.setData('application/model-port', JSON.stringify({ type, direction, release }))}
         onClick={() => setEdit({ type, direction, release })}>＋ {label}</button>)}</div>}
-    {sub && edit && <PortEditor {...{ sub, doc, view, edit, save, remove, editable }} close={() => setEdit(null)}/>}
+
     {show && <Modal title={sub ? '模型端口 · ' + sub.name : '环境与模型端口'} close={close}>
       {sub ? <>
         <p>从组件库添加模型端口，或选择已有接口配置。模型端口在所有环境共享。</p>

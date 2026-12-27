@@ -21,6 +21,23 @@ test('空白模型工程分开提供环境与算法组件库', async ({ page, re
     await page.getByRole('button', { name: '新建', exact: true }).click();
     await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
     await expect(page.locator('.mp-kinds button')).toHaveCount(5);
+    await page.getByRole('button', { name: '＋ 音频输入' }).dragTo(page.locator('.canvas'), {
+      targetPosition: { x: 160, y: 150 },
+    });
+    const create = page.getByRole('dialog');
+    await create.getByLabel('端口 ID').fill('mic');
+    await create.getByRole('button', { name: '保存端口' }).click();
+    const mic = page.locator('[data-id="@port/mic"]');
+    await expect(mic).toBeVisible();
+    await page.locator('.side-toggle-left').click();
+    await page.locator('.side-toggle-right').click();
+    await mic.dblclick();
+    await expect(page.locator('.mp-inspector')).toBeVisible();
+    await expect(page.locator('.mp-panel')).toHaveCount(0);
+    page.once('dialog', dialog => dialog.accept());
+    await page.keyboard.press('Delete');
+    await expect(mic).toHaveCount(0);
+    await page.locator('.side-toggle-left').click();
     await expect(library.getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(1);
     await search.fill('orpheus.builtin.device_in');
     await expect(library.getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(0);
@@ -88,8 +105,21 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await search.fill('orpheus.builtin.device_in');
     await expect(page.locator('.palette-item-id').getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(0);
     await search.fill('');
-    await page.locator('.mp-node').filter({ hasText: '音频输入' }).click();
-    await page.getByLabel('显示名称', { exact: true }).fill('麦克风');
+    const mic = page.locator('.mp-node').filter({ hasText: '音频输入' });
+    const start = await mic.boundingBox();
+    const x = start.x + start.width / 2;
+    const y = start.y + start.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + 60, y - 40, { steps: 10 });
+    await page.mouse.up();
+    await expect.poll(async () => (await mic.boundingBox()).x).toBeCloseTo(start.x + 60, 0);
+    await expect(page.locator('.mp-dialog')).toHaveCount(0);
+    await page.locator('.react-flow__pane').click({ position: { x: 65, y: 96 } });
+    await mic.click();
+    await expect(page.locator('.mp-dialog')).toHaveCount(0);
+    await expect(page.locator('.react-flow__node.selected .mp-node')).toHaveCount(1);
+    await page.locator('.mp-inspector').getByLabel('显示名称', { exact: true }).fill('麦克风');
     await button('保存端口').click();
     await expect(page.locator('.mp-node').filter({ hasText: '麦克风' })).toHaveCount(1);
     await button('＋ 驱动输出').click();
@@ -115,8 +145,15 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
       expect.objectContaining({ from: 'tone:out', to: 'amp:tick' }));
     expect(saved.environments.find(e => e.name === '默认环境').settings.graph.connections).toHaveLength(4);
     expect(saved.subcomponents[0].ports[0].model_port.name).toBe('麦克风');
+    const position = saved.subcomponents[0].ports[0].model_port.position;
+    expect(position).toEqual({ x: expect.any(Number), y: expect.any(Number) });
     await page.reload();
     await expect(model).toHaveAttribute('aria-selected', 'true');
+    const restored = page.locator('.react-flow__node-modelPort').filter({ hasText: '麦克风' });
+    await expect.poll(() => restored.evaluate((el, point) => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(el).transform);
+      return Math.hypot(m.e - point.x, m.f - point.y);
+    }, position)).toBeLessThan(1);
     await expect(active).toHaveValue('音频回调');
     await button('打开环境 音频回调').click();
     await open();

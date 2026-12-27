@@ -86,8 +86,8 @@ import { environmentKey, isEnvironment, environmentOf, pageList, environmentName
   executionDocument, rememberPages, restorePages } from './workspacePages';
 import CompileMacroControls, { activeDefinitions, macroActive, exclusiveCandidates, visibleForMacro } from './CompileMacroControls';
 import ModelDriveTree from './ModelDriveTree';
-import ModelPortPanel, { ModelPortNode } from './ModelPortPanel';
-import { endpointOptions, environmentName, placementPolicy, portProjection, staleBindings, switchEnvironment, withoutPort } from './modelPorts';
+import ModelPortPanel, { ModelPortNode, PortEditor } from './ModelPortPanel';
+import { endpointOptions, environmentName, modelNodeId, placementPolicy, portProjection, staleBindings, switchEnvironment, withoutPort } from './modelPorts';
 import SubPortsPanel from './SubPortsPanel';
 import ProjectSettings from './ProjectSettings';
 import LessonPanel from './LessonPanel';
@@ -411,9 +411,14 @@ function Editor() {
     return () => cancelAnimationFrame(frame);
   }, [minimal, fitView]);
   const initializedViewRef = useRef('');
-  const [portSizes, setPortSizes] = useState({});
+  const [portCanvas, setPortCanvas] = useState({});
+  const portDrag = useRef(new Map());
   const [portEdit, setPortEdit] = useState(null);
-  useEffect(() => { setPortEdit(null); }, [activeView, current]);
+  useEffect(() => {
+    setPortEdit(null);
+    setPortCanvas({});
+    portDrag.current.clear();
+  }, [activeView, current]);
   const activeSubId = activeView === 'main' ? null : subIdOf(activeView);
   const activeSub = activeSubId ? subsMeta.find((s) => s.id === activeSubId) : null;
   const policy = useMemo(() => placementPolicy(doc, subsMeta, activeView, catalogById),
@@ -1475,6 +1480,12 @@ function Editor() {
   const traceTimer = useRef(null);
   const clearPortTraceTimer = () => clearTimeout(traceTimer.current);
   const closePortTrace = useCallback(() => { clearTimeout(traceTimer.current); setPortTrace(null); setPortTraceFocus(null); }, []);
+  const dismissPortPreview = useCallback(() => {
+    clearTimeout(traceTimer.current);
+    setPortTrace(prev => prev?.pinned ? prev : null);
+  }, []);
+  // 切页时原端口会卸载，浏览器不一定派发离开事件。固定追踪仍可跨页定位。
+  useEffect(dismissPortPreview, [editorPage, dismissPortPreview]);
   const leavePortTrace = () => {
     clearPortTraceTimer();
     traceTimer.current = setTimeout(() => setPortTrace(prev => prev?.pinned ? prev : null), 250);
@@ -1975,6 +1986,17 @@ function Editor() {
           s.id === activeSub.id ? { ...s, ports: withoutPort(s.ports, portId) } : s
         )
       );
+      if (port.model_port) {
+        const id = modelNodeId(port.id);
+        portDrag.current.delete(id);
+        setPortCanvas(prev => {
+          const next = { ...prev };
+          delete next[id];
+          return next;
+        });
+        setSelectedId(prev => prev === id ? null : prev);
+        setSelectedIds(prev => prev.filter(key => key !== id));
+      }
       setHighlightedExport((previous) => previous?.subId === activeSub.id
         && previous.kind === 'audio' && previous.id === portId ? null : previous);
       setDirty(true);
@@ -2786,14 +2808,47 @@ function Editor() {
     }
     setDirty(true);
   };
-  for (const n of projected.nodes) Object.assign(n, portSizes[n.id]);
+  // 端口和普通节点共用 React Flow 的选择、尺寸与位置事件。
+  // 拖动中只更新画布，松手后再一次性写回定义，避免每帧重新解析全部模型接口。
+  for (const n of projected.nodes) Object.assign(n, portCanvas[n.id]);
   const projectedChanges = changes => {
-    const measured = changes.filter(c => c.type === 'dimensions' && c.id.startsWith('@port/') && c.dimensions);
-    if (measured.length) setPortSizes(prev => ({ ...prev, ...Object.fromEntries(measured.map(c => [c.id, c.dimensions])) }));
-    for (const c of changes) {
-      if (c.type !== 'position' || !c.position) continue;
-      const port = projected.nodes.find(n => n.id === c.id)?.data;
-      if (port) saveModelPort({ ...port, model_port: { ...port.model_port, position: c.position } });
+    const ports = changes.filter(c => c.id?.startsWith('@port/'));
+    if (ports.length) {
+      const positions = new Map();
+      const patches = {};
+      for (const c of ports) {
+        const patch = patches[c.id] ||= {};
+        if (c.type === 'dimensions' && c.dimensions) Object.assign(patch, c.dimensions);
+        if (c.type === 'select') patch.selected = c.selected;
+        if (!portEditable) continue;
+        const port = projected.nodes.find(n => n.id === c.id)?.data;
+        if (!port) continue;
+        if (c.type === 'remove') removeSubPort(port.id);
+        if (c.type !== 'position') continue;
+        if (c.position) portDrag.current.set(c.id, c.position);
+        const position = portDrag.current.get(c.id);
+        if (position && !c.dragging) {
+          positions.set(port.id, position);
+          portDrag.current.delete(c.id);
+        }
+        patch.dragging = !!c.dragging;
+        patch.position = c.dragging ? position : null;
+      }
+      setPortCanvas(prev => {
+        const next = { ...prev };
+        for (const [id, patch] of Object.entries(patches)) {
+          next[id] = { ...prev[id], ...patch };
+          if (!next[id].position) delete next[id].position;
+        }
+        return next;
+      });
+      if (positions.size) {
+        setSubsMeta(prev => prev.map(sub => sub.id !== activeSub.id ? sub : { ...sub,
+          ports: sub.ports.map(p => positions.has(p.id)
+            ? { ...p, model_port: { ...p.model_port, position: positions.get(p.id) } } : p),
+        }));
+        setDirty(true);
+      }
     }
     onNodesChange(changes.filter(c => !c.id?.startsWith('@port/')));
   };
@@ -2888,6 +2943,7 @@ function Editor() {
       dirtyRef.current = true;
     } catch (error) { return error.message; }
   };
+  const selectedPort = projected.nodes.find(node => node.id === selectedId)?.data;
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
   const localSlots = selectedNode && activeView === 'main'
     ? Object.entries(doc?.graph_parameter_slots || {}).filter(([endpoint]) => endpoint.startsWith(`${selectedNode.id}:`)) : [];
@@ -3110,7 +3166,7 @@ function Editor() {
               project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
               setDeliveries={rows => { setDoc(d => ({ ...d, model_deliveries: rows })); setDirty(true); }}
               stale={stale} policy={policy} createModel={() => createSub(true)}
-              edit={portEdit} setEdit={setPortEdit} editable={portEditable} save={saveModelPort} remove={removeSubPort}
+              setEdit={setPortEdit} editable={portEditable}
               open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
               connect={onConnect} disconnect={edge => onEdgesChange([{ type: 'remove', id: edge.id }])}/>}
             {leftTab === 'palette' && (
@@ -3169,6 +3225,8 @@ function Editor() {
             setStatus($t("已注册源码组件 {0}", [report.component.name]));
           }}
         />}
+        {!debug && activeSub && portEdit && <PortEditor edit={portEdit} sub={activeSub} doc={interfaceDocument}
+          view={view} editable={portEditable} save={saveModelPort} remove={removeSubPort} close={() => setPortEdit(null)} />}
         <div className={`canvas canvas-style-${canvasStyle.id} ${showControlLinks ? 'control-links-visible' : ''}`} onDrop={debug ? undefined : event => {
           const payload = event.dataTransfer.getData('application/model-port');
           if (!payload || !activeSub || !portEditable) return onDrop(event);
@@ -3199,12 +3257,9 @@ function Editor() {
             onConnectStart={debug ? undefined : onConnectStart}
             onConnectEnd={debug ? undefined : onConnectEnd}
             onEdgeUpdate={debug ? undefined : (edge, params) => onConnect(params, edge)}
+            onNodeDragStart={dismissPortPreview}
             onNodeClick={(_, node) => {
-              if (node.type === 'modelPort') {
-                setLeftOpen(true);
-                setPortEdit({ port: node.data, type: node.data.type, direction: node.data.direction });
-                return;
-              }
+              dismissPortPreview();
               if (debug?.component) { debugCanvas.pick(node); return; }
               setHighlightedExport(null); setEdgeInspection(null); setSelectedId(node.id);
               if (debug) debugCanvas.pick(node);
@@ -3219,7 +3274,12 @@ function Editor() {
                 setEdgeInspection(null);
               }
             }}
-            onNodeDoubleClick={(e, n) => { if (n.type !== 'modelPort') onNodeDoubleClick(e, n); }}
+            onNodeDoubleClick={(e, n) => {
+              if (n.type !== 'modelPort') return onNodeDoubleClick(e, n);
+              e.stopPropagation();
+              setSelectedId(n.id);
+              setRightOpen(true);
+            }}
             onPaneClick={() => {
               if (debug?.component) return;
               setHighlightedExport(null); setEdgeInspection(null); setSelectedId(null);
@@ -3263,7 +3323,7 @@ function Editor() {
           graph={debugCanvas.graph} recordingDock={recordingDock} pipelineDock={pipelineDock} onShowResources={handleShowResources}
           onClose={() => setDebug(null)} /> : <>
         <InspectorWorkspace open={rightOpen} onOpenChange={setRightOpen} readOnly={!canEdit}
-          contextKey={`${current}/${editorPage}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedNode?.id}
+          contextKey={`${current}/${editorPage}`} selectionKey={inspectedEdge ? `edge:${inspectedEdge.id}` : selectedPort ? selectedId : selectedNode?.id}
           module={activeSub} node={selectedNode} edge={inspectedEdge}
           project={current} viewKey={activeView} viewPath={viewPath} moduleInstance={viewEntry(views, viewPath)}
           onRenameNode={onRenameNode}
@@ -3283,7 +3343,11 @@ function Editor() {
                 highlightedExport={highlightedExport?.subId === activeSub.id ? highlightedExport : null}
               />
           ))}
-          selectionPanel={<>
+          selectionPanel={selectedPort && !inspectedEdge ? !portEdit && <PortEditor inline
+            key={JSON.stringify([current, activeView, selectedPort.id, selectedPort.maps_to])}
+            sub={activeSub} doc={interfaceDocument} view={view} editable={portEditable}
+            edit={{ port: selectedPort, type: selectedPort.type, direction: selectedPort.direction }}
+            save={saveModelPort} remove={removeSubPort} /> : <>
             {!inspectedEdge && graphTiming && <GraphTiming timing={graphTiming}
               node={selectedNode?.data.graphTiming} onOpenClockTree={() => setShowClockTree(true)} /> }
             {inspectedEdge?.type === 'audio' && (

@@ -91,8 +91,8 @@ export function portProjection(sub, nodes, editable) {
     const id = modelNodeId(p.id);
     const input = p.direction === 'input';
     const [node, handle] = p.maps_to.split(':');
-    result.nodes.push({ id, data: p, type: 'modelPort', draggable: editable, selectable: false,
-      deletable: false, position: p.model_port.position || { x: input ? left : right, y } });
+    result.nodes.push({ id, data: p, type: 'modelPort', draggable: editable, selectable: true, connectable: editable,
+      deletable: editable, position: p.model_port.position || { x: input ? left : right, y } });
     const release = p.model_port.release;
     const deps = release ? [release.target] : p.model_port.requires || [];
     deps.forEach((key, index) => {

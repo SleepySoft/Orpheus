@@ -98,7 +98,8 @@ test('同层端口双向悬停预览，固定后不被其他端口覆盖，Esc �
   await output.hover();
   await expect(trace).toContainText('下游真实接点 · 1');
   await expect(trace.locator('.port-trace-target')).toHaveText('gain.in');
-  await page.mouse.move(1, 1);
+  // 端口仍在指针下，点选节点也应清除临时预览，避免切页后浮窗残留。
+  await output.click();
   await expect(trace).toBeHidden();
   await input.hover();
   await expect(trace).toContainText('上游真实接点 · 1');
