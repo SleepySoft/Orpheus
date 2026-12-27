@@ -105,9 +105,17 @@ export default function OrpheusNode({ id, data, selected }) {
         : p.resolution?.status === 'conflict' ? $t('约束冲突')
           : p.type === 'trigger' ? $t('触发 · 无 PCM')
             : resolved ? $t("{0}ch · {1}帧 · {2}", [p.channels, p.frames, p.sample_format]) : $t('接口校验中');
+    const status = data.portResolution?.status;
+    const classicAudio = canvasStyle.id === 'classic' && p.type === 'audio';
+    const checked = resolved && !['pending', 'blocked', 'error'].includes(status);
     return <span className={`ch-badge${p.type === 'trigger' ? ' trigger-signature' : ''}`}
       title={detail ? `${signature}\n${detail}` : signature}>
-      {canvasStyle.id === 'compact' ? compactSignature
+      {classicAudio && checked ? <>
+        <strong>{p.channels}ch × {$t('{0}帧', [p.frames])}</strong>{' '}
+        <span>{p.resolution.status === 'conflict' ? $t('约束冲突') : p.sample_format + ' · ' + p.sample_rate + 'Hz'}</span>
+      </> : classicAudio && !['blocked', 'error'].includes(status)
+        ? <><span>{portSignature(p, data, true)}</span><span>{$t('连线校验中')}</span></>
+        : canvasStyle.id === 'compact' ? compactSignature
         : data.portResolution?.status === 'error' && p.type !== 'trigger' ? $t('解析失败') : signature}
     </span>;
   };
@@ -225,7 +233,8 @@ const BodyWidget = NODE_WIDGETS[data.component];
         data-port={p.id}
         data-signal={p.type}
         data-conflict={p.resolution?.status === 'conflict' || undefined}
-        onMouseEnter={e => hoverPortTrace?.(id,p,e.currentTarget.getBoundingClientRect())}
+        onMouseEnter={e => !e.buttons && hoverPortTrace?.(id, p, e.currentTarget.getBoundingClientRect())}
+        onMouseDown={leavePortTrace}
         onMouseLeave={leavePortTrace}
         className={`port-row audio-port-row ${exported ? `export-pin ${exported.direction === 'input' ? 'export-input' : 'export-output'}` : ''} ${highlighted ? 'export-endpoint-highlight' : ''}`}
         onClick={exported ? (event) => revealExport(event, 'audio', exported.id) : undefined}
@@ -248,13 +257,14 @@ const BodyWidget = NODE_WIDGETS[data.component];
       )}
       <span className="port-name">{p.id}</span>
       {hoverPortTrace && <button type="button" className={'port-trace-badge nodrag nopan'+(exported || data.component?.startsWith('sub:')?' exposed':'')}
-        aria-label={$t('追踪端口 ')+p.id} title={$t("查看实际连接点")} onClick={e=>{e.stopPropagation();hoverPortTrace(id,p,e.currentTarget.parentElement.getBoundingClientRect(),true);}}
+        aria-label={$t('追踪端口 ')+p.id} title={$t('悬停预览，点击固定追踪')} onClick={e=>{e.stopPropagation();hoverPortTrace(id,p,e.currentTarget.parentElement.getBoundingClientRect(),true);}}
+        onBlur={leavePortTrace}
         onFocus={e=>hoverPortTrace(id,p,e.currentTarget.parentElement.getBoundingClientRect())}>↗</button>}
 
       {!isInput && <EmitOrder node={data.graphTiming} port={p.id} />}
-      {p.process === true && <small title={$t("上游交付到此输入时触发处理")}>{$t("驱动入")}</small>}
+      {p.process === true && <small className="port-drive" title={$t("上游交付到此输入时触发处理")}>{$t("驱动入")}</small>}
       {p.drive_port_no !== undefined && (
-        <small title={$t("驱动出口编号，不代表调用顺序")}>
+        <small className="port-drive" title={$t("驱动出口编号，不代表调用顺序")}>
           {$t("驱动")} {p.drive_port_no}{p.drive_divide !== undefined ? $t(" · 设计 1/{0}", [p.drive_divide]) : ''}
         </small>
       )}

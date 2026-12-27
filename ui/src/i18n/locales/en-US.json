@@ -1778,6 +1778,8 @@
     "连线解析失败：{0}": "Connection resolve failed: {0}",
     "连线配置不匹配，请手动修改；配置和连线均保留。\n{0}": "Connection configuration mismatch; edit manually. Both configuration and connection are kept.\n{0}",
     "连线错误": "Connection error",
+    "悬停预览，点击固定追踪": "Hover to preview, click to pin the trace",
+    "配置：{0} · {1} · {2}": "Configured: {0} · {1} · {2}",
     "追踪端口 ": "Trace port ",
     "退出调试": "Exit debug",
     "适用平台：{0}": "Platforms: {0}",

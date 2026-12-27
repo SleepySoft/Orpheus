@@ -31,7 +31,9 @@ test('小屏切换只改变画布密度，端口连线对齐，经典风格可�
     return { width: box.width / scale, height: box.height / scale };
   });
   await expect(picker).toHaveValue('classic');
-  await expect(node.locator('.ch-badge').first()).toContainText('audio');
+  const audio = node.locator('[data-port="in"] .ch-badge');
+  await expect(audio.locator('strong')).toHaveText('2ch × 128帧');
+  await expect(audio.locator('span')).toHaveText('f32 · 48000Hz');
   await node.locator('.node-title').click();
   const sidebar = page.locator('.selection-context');
   await expect(sidebar).toBeVisible();
@@ -85,4 +87,27 @@ test('小屏切换只改变画布密度，端口连线对齐，经典风格可�
   await page.reload();
   await expect(picker).toHaveValue('compact');
   await expect(node.locator('.node-title')).toContainText('输出音量');
+});
+
+test('同层端口双向悬停预览，固定后不被其他端口覆盖，Esc 关闭', async ({ page }) => {
+  await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
+  await page.goto('/');
+  const input = page.locator('[data-id="gain"] [data-port="in"]');
+  const output = page.locator('[data-id="source"] [data-port="out"]');
+  const trace = page.locator('.port-trace-ghost');
+  await output.hover();
+  await expect(trace).toContainText('下游真实接点 · 1');
+  await expect(trace.locator('.port-trace-target')).toHaveText('gain.in');
+  await page.mouse.move(1, 1);
+  await expect(trace).toBeHidden();
+  await input.hover();
+  await expect(trace).toContainText('上游真实接点 · 1');
+  await expect(trace.locator('.port-trace-target')).toHaveText('source.out');
+  await input.locator('.port-trace-badge').click();
+  await expect(trace).toHaveClass(/pinned/);
+  await output.hover();
+  await expect(trace).toContainText('真实连线');
+  await expect(trace.locator('.port-trace-target')).toHaveText('source.out');
+  await page.keyboard.press('Escape');
+  await expect(trace).toBeHidden();
 });

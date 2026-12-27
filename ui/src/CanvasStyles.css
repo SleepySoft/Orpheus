@@ -1,4 +1,41 @@
 /* 所有风格规则限定在画布中，侧栏、组件库和弹窗不继承。 */
+.canvas-style-classic .audio-port-row {
+  gap: 2px 4px;
+  padding: 3px 8px;
+  border-radius: 4px;
+}
+.canvas-style-classic .audio-port-row:is(:hover, :focus-within) { background: #edf5fc; }
+.canvas-style-classic .audio-port-row .port-name {
+  font: 600 12px/17px Consolas, monospace;
+  color: #233f57;
+  max-width: calc(100% - 22px);
+}
+.canvas-style-classic .audio-port-row .port-drive {
+  flex: 0 1 auto;
+  color: #634294;
+  background: #f2edfc;
+  padding: 0 4px;
+  line-height: 16px;
+  border-radius: 3px;
+}
+.canvas-style-classic .audio-port-row .ch-badge {
+  min-width: 0;
+  height: 30px;
+  line-height: 15px;
+  color: #526a80;
+  font-size: 11px;
+}
+.canvas-style-classic .audio-port-row .ch-badge > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.canvas-style-classic .audio-port-row .ch-badge strong { color: #08685f; }
+.canvas-style-classic .audio-port-row .trigger-signature { height: 15px; color: #64469a; }
+.canvas-style-classic .audio-port-row[data-conflict] .ch-badge { color: #b32c27; }
+.canvas-style-classic .audio-port-row .port-trace-badge { opacity: 1; font-size: 12px; }
+.canvas-style-classic .audio-port-row .port-trace-badge:hover { background: #cde4fa; border-radius: 3px; }
 .canvas-style-picker {
   position: absolute;
   top: 10px;

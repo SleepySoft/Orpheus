@@ -58,4 +58,3 @@ export function tracePort(views, subs, trail, node, port, direction) {
   return results;
 }
 export const traceName = (a) => [...a.trail.slice(1).map(p=>p.nodeId),a.node].join(' / ') + '.' + a.port;
-export const crossesLayer = route => route.steps.some(s=>s.kind==='mapping');

@@ -97,7 +97,7 @@ function configuredPortValue(port, field, data) {
   return typeof value === 'string' && !value.includes(':') ? value : undefined;
 }
 
-export function portSignature(port, data) {
+export function portSignature(port, data, brief = false) {
   if (data.portResolution?.status === 'blocked') return $t('未校验：依赖的接口未能解析');
   if (port.type === 'trigger') {
     const error = data.portResolution?.status === 'error' ? $t(' · 解析失败')
@@ -112,6 +112,8 @@ export function portSignature(port, data) {
     const channels = configuredPortValue(port, 'channels', data);
     const frames = configuredPortValue(port, 'block_size', data);
     const rate = configuredPortValue(port, 'sample_rate', data);
+    if (brief) return $t('配置：{0} · {1} · {2}', [
+      type || $t('类型解析中'), format || $t('格式解析中'), channels === undefined ? $t('通道解析中') : channels + 'ch']);
     return $t("配置：{0} · {1} · {2} · {3} · {4} · {5}", [
       type || $t('类型解析中'), format || $t('格式解析中'),
       channels === undefined ? $t('通道解析中') : `${channels}ch`,

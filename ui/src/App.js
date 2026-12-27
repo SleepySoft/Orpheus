@@ -62,7 +62,7 @@ import {
 } from './graphUtils';
 import { historyReturnLanes, layoutCanvas, sameLayoutInput } from './canvasLayout';
 import OrpheusNode from './OrpheusNode';
-import { tracePort, crossesLayer } from './portTrace';
+import { tracePort } from './portTrace';
 import PortTraceOverlay from './PortTraceOverlay';
 import AudioEdge, { audioEdgeError } from './AudioEdge';
 import ControlEdge from './ControlEdge';
@@ -1483,11 +1483,17 @@ function Editor() {
   const hoverPortTrace = (id, port, rect, pin = false) => {
     clearPortTraceTimer();
     if (debug?.component || (activeView !== 'main' && viewPaths[activeView] !== viewPath)) { leavePortTrace(); return; }
-    const routes = tracePort(views, subsMeta, viewPath, id, port.id, port.direction);
-    if (!pin && !routes.some(crossesLayer)) { leavePortTrace(); return; }
-    setPortTrace(prev => prev?.pinned && !pin ? prev :
-      { project:current, origin:{trail:viewPath,node:id,port:port.id}, rect, routes,
-        direction:port.direction,type:port.type,pinned:pin });
+    if (portTrace?.pinned && !pin) return;
+    const show = () => {
+      const routes = tracePort(views, subsMeta, viewPath, id, port.id, port.direction);
+      setPortTrace(prev => prev?.pinned && !pin ? prev : {
+        project: current, origin: { trail: viewPath, node: id, port: port.id }, rect, routes,
+        direction: port.direction, type: port.type, pinned: pin,
+      });
+    };
+    // 同层与跨层统一预览。略过指针扫过端口的瞬间，点击固定则立即响应。
+    if (pin) show();
+    else traceTimer.current = setTimeout(show, 220);
   };
   const jumpPortTrace = (a) => {
     if (portTrace?.project !== current) return;
