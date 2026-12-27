@@ -111,17 +111,20 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
     (prev) => ({ ...prev, [path]: !prev[path] })
   );
 
-  const renderItem = (c, deletable = false) => (
-    <div
+  const renderItem = (c, deletable = false) => {
+    const modes = familyOf(c) && Array.isArray(c.source_capabilities?.debug_inputs) ? debugInputs(c) : null;
+    const emptyHint = graphKind === 'model' && modes?.length === 0;
+    return <div
       key={c.id}
       className={`palette-item component-${componentTone(c, catalogById)} ${c.sub ? 'sub' : ''}`}
       draggable={!readOnly}
       onDragStart={(e) => onDragStart(e, c.id)}
       title={$t("组件名称（name）：{0}\n组件 ID：{1}\n归属：{2}{3}", [c.name || c.id, c.id,
-        componentOriginLabel(componentTone(c, catalogById)), c.description ? `\n${$t("功能说明：{0}", [c.description])}` : ''])}
+        componentOriginLabel(componentTone(c, catalogById)), c.description ? `\n${$t("功能说明：{0}", [c.description])}` : ''])
+        + (emptyHint ? '\n' + $t('当前无已声明调试输入') : '')}
     >
       <div className="palette-item-name">
-        <span><small className="identity-library-key">{$t("组件")}</small>{c.name || c.id.split('.').pop()}</span>
+        <span>{c.name || c.id.split('.').pop()}</span>
         {c.palette_level === 'advanced' && !c.project_local && !c.user_owned && (
           <small className="palette-level">{$t("高级")}</small>
         )}
@@ -156,9 +159,9 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
         </span>
       </div>
       <div className="palette-item-id">{c.id}</div>
-      {familyOf(c) && Array.isArray(c.source_capabilities?.debug_inputs) &&
+      {modes && !emptyHint &&
         <small className="palette-source-debug" title={$t("组件可参与这些输入模式；能否调试当前工程以调试工作台检查为准。")}>
-          {debugInputs(c).length ? $t('调试输入：') + debugInputs(c).join($t('、')) : $t('当前无已声明调试输入')}
+          {modes.length ? $t('调试输入：') + modes.join($t('、')) : $t('当前无已声明调试输入')}
         </small>}
       {c.source_capabilities?.generated_capture_replay === true &&
         <small className="palette-source-debug" title={$t("需接入生成宿主的平台适配；不等于编辑器支持硬件录制或单步。")}>
@@ -189,8 +192,8 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
           </button>
         </div>
       )}
-    </div>
-  );
+    </div>;
+  };
 
   const renderProjectSection = (name, path, entries) => entries.length > 0 && (
     <div className="palette-category" key={path}>
@@ -248,27 +251,31 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
 
   return (
     <div className="palette">
-      {graphKind && <h3>{graphKind === 'environment' ? '环境组件' : '算法与功能组件'}</h3>}
-      {onCreateSource && <button disabled={readOnly} onClick={onCreateSource}>{$t("＋ 新建源码组件")}</button>}
+      <div className="palette-heading">
+        {graphKind && <h3>{graphKind === 'environment' ? '环境组件' : '算法与功能组件'}</h3>}
+        {onCreateSource && <button disabled={readOnly} onClick={onCreateSource}>{$t("＋ 新建源码组件")}</button>}
+      </div>
       <input
         className="palette-search"
         placeholder={$t("搜索组件（中/英文模糊）")}
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
-      {advancedCount > 0 && (
-        <label className="palette-advanced">
-          <input type="checkbox" checked={showAdvanced} onChange={(e) => setShowAdvanced(e.target.checked)} />
-          {$t("显示高级组件（")}{advancedCount}{$t("）")}
-          <small>{$t("搜索包含全部组件")}</small>
-        </label>
-      )}
-      {searching && <div className="palette-category-header static">{$t("搜索结果（")}{resultCount}{$t("）")}</div>}
-      {renderProjectSection(graphKind === 'environment' ? '模型实例' : $t('工程子组件'), '@project-subs', subs)}
-      {renderProjectSection($t('工程定制组件'), '@project-custom', custom)}
-      {tree.children.size > 0 && renderNode(tree, '', 0)}
-      {searching && resultCount === 0 && <p className="muted">{$t("无匹配组件")}</p>}
-      {!searching && visibleComponents.length === 0 && projectSubs.length === 0 && <p className="muted">{$t("后端未连接或无组件")}</p>}
+      <div className="palette-list" key={query}>
+        {advancedCount > 0 && (
+          <label className="palette-advanced">
+            <input type="checkbox" checked={showAdvanced} onChange={(e) => setShowAdvanced(e.target.checked)} />
+            {$t("显示高级组件（")}{advancedCount}{$t("）")}
+            <small>{$t("搜索包含全部组件")}</small>
+          </label>
+        )}
+        {searching && <div className="palette-category-header static">{$t("搜索结果（")}{resultCount}{$t("）")}</div>}
+        {renderProjectSection(graphKind === 'environment' ? '模型实例' : $t('工程子组件'), '@project-subs', subs)}
+        {renderProjectSection($t('工程定制组件'), '@project-custom', custom)}
+        {tree.children.size > 0 && renderNode(tree, '', 0)}
+        {searching && resultCount === 0 && <p className="muted">{$t("无匹配组件")}</p>}
+        {!searching && visibleComponents.length === 0 && projectSubs.length === 0 && <p className="muted">{$t("后端未连接或无组件")}</p>}
+      </div>
     </div>
   );
 }

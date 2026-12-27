@@ -133,6 +133,7 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
 export default function ModelPortPanel({ project, doc, policy, createModel, stale, sub, subs, view, editable, setEdit,
   changeEnvironment, open, connect, disconnect, setDeliveries }) {
   const [show, setShow] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -180,15 +181,20 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
       </select>}
       {editable && <button onClick={createModel}>＋ 新建模型</button>}
     </div>}
-    <button className="mp-toggle" onClick={() => setShow(true)}>
-      <strong>{sub ? '模型端口' : '环境 · ' + environmentName(doc)}</strong>
-      <span>{sub ? sub.ports.filter(p => p.model_port).length + ' 个' : stale.length ? stale.length + ' 待重接' : missing ? missing + ' 待接' : '配置'} ›</span>
-    </button>
-    {sub && editable && <div className="mp-kinds" role="group" aria-label="添加模型端口">
+    <div className="mp-bar">
+      <button className="mp-toggle" onClick={() => { setAdding(false); setShow(true); }}>
+        <strong>{sub ? '模型端口' : '环境 · ' + environmentName(doc)}</strong>
+        <span>{sub ? sub.ports.filter(p => p.model_port).length + ' 个' : stale.length ? stale.length + ' 待重接' : missing ? missing + ' 待接' : '配置'} ›</span>
+      </button>
+      {sub && editable && <button className="mp-add" aria-label="添加模型端口" aria-expanded={adding}
+        onClick={() => setAdding(prev => !prev)}>{adding ? '收起' : '＋ 添加'}</button>}
+    </div>
+    {sub && editable && adding && <div className="mp-kinds" role="group" aria-label="添加模型端口">
       <small>点击添加，或拖到画布指定位置</small>
       {modelKinds.map(([type, direction, label, release]) =>
       <button key={label} draggable title={'添加' + label + '，可拖到画布'} onDragStart={e => e.dataTransfer.setData('application/model-port', JSON.stringify({ type, direction, release }))}
-        onClick={() => setEdit({ type, direction, release })}>＋ {label}</button>)}</div>}
+        onDragEnd={() => setAdding(false)}
+        onClick={() => { setAdding(false); setEdit({ type, direction, release }); }}>＋ {label}</button>)}</div>}
 
     {show && <Modal title={sub ? '模型端口 · ' + sub.name : '环境与模型端口'} close={close}>
       {sub ? <>

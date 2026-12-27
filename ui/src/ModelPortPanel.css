@@ -14,7 +14,12 @@
 .mp-panel button:hover, .mp-dialog button:hover { border-color: #12857e; color: #08766d; }
 .mp-dialog :disabled { cursor: default; opacity: .6; }
 .mp-panel .mp-toggle { width: 100%; background: #e6f5f1; color: #14695f; border-color: #add9d3; }
+.mp-bar { display: flex; gap: 5px; }
+.mp-bar .mp-toggle { flex: 1; gap: 5px; padding: 4px 7px; }
+.mp-toggle strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mp-toggle span { white-space: nowrap; }
+.mp-bar .mp-add { flex: none; font-size: 12px; padding: 4px 8px; color: #126960; }
+.mp-bar .mp-add[aria-expanded=true] { background: #e0f3ef; }
 .mp-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
 .mp-kinds small { grid-column: 1 / -1; color: #516778; font-size: 11px; }
 .react-flow__node-modelPort.selected .mp-node { outline: 2px solid #187bc2; outline-offset: 2px; }

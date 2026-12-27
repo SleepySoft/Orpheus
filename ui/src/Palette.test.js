@@ -35,19 +35,19 @@ const render = (props = {}) => act(() => root.render(
 test('组件库提供源码组件创建入口，只读时禁用', () => {
   const onCreateSource = jest.fn();
   render({ onCreateSource });
-  const create = container.querySelector('.palette > button');
+  const create = container.querySelector('.palette-heading > button');
   expect(create.textContent).toContain('新建源码组件');
   act(() => create.click());
   expect(onCreateSource).toHaveBeenCalledTimes(1);
   render({ onCreateSource, readOnly: true });
-  expect(container.querySelector('.palette > button').disabled).toBe(true);
+  expect(container.querySelector('.palette-heading > button').disabled).toBe(true);
 });
 
 test('工程分组置顶且默认收起，展开去重并保留只读和全局管理规则', () => {
   const onDeleteSub = jest.fn();
   const onPromoteComponent = jest.fn();
   render({ onDeleteSub, onPromoteComponent });
-  const headers = container.querySelectorAll('.palette > .palette-category > .palette-category-header');
+  const headers = container.querySelectorAll('.palette-list > .palette-category > .palette-category-header');
   expect(headers[0]).toBe(section('工程子组件'));
   expect(headers[1]).toBe(section('工程定制组件'));
   expect(section('工程子组件').getAttribute('aria-expanded')).toBe('false');
@@ -107,7 +107,7 @@ test('通用组件按功能顺序排列，未知分类仍可显示在末尾', ()
   }));
   render({ components: [{ id: 'test.unknown', name: '外部', category: '外部扩展' }, ...items], subsMeta: [] });
   const headers = Array.from(
-    container.querySelectorAll('.palette > .palette-category > .palette-category-header'),
+    container.querySelectorAll('.palette-list > .palette-category > .palette-category-header'),
     (node) => Array.from(node.childNodes).filter((child) => child.nodeType === Node.TEXT_NODE)
       .map((child) => child.textContent).join('').trim()
   );
@@ -152,6 +152,16 @@ test('工程私有高级组件不受公共库筛选影响', () => {
   expect(ids()).toEqual(['local']);
 });
 
+
+test('模型组件库把空的调试能力放在提示里，已声明的输入仍直接可见', () => {
+  render({ graphKind: 'model', subsMeta: [], components: [
+    { id: 'orpheus.builtin.timer', name: '定时器', source_capabilities: { debug_inputs: [] } },
+    { id: 'orpheus.builtin.signal_gen', name: '信号源', source_capabilities: { debug_inputs: ['graph'] } },
+  ] });
+  expect(container.querySelector('.palette-item').title).toContain('当前无已声明调试输入');
+  expect(container.textContent).not.toContain('当前无已声明调试输入');
+  expect(container.textContent).toContain('调试输入：原图输入');
+});
 
 test('按源家族分类，但不凭组件类别推断调试能力', () => {
   render({ subsMeta: [], components: [

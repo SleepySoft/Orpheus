@@ -1,7 +1,7 @@
 .ws-project, .ws-tabs { color: #334960; font-size: 13px; }
 .ws-project button, .ws-tabs button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; padding: 0; }
 .ws-project button:focus-visible, .ws-tabs button:focus-visible { outline: 2px solid #2981bb; outline-offset: -2px; }
-.ws-project { flex: none; padding: 6px 7px 8px; max-height: min(34vh, 355px); overflow: auto; background: #fff; border-bottom: 1px solid #cfd9e4; }
+.ws-project { flex: 1; min-height: 0; padding: 6px 7px 8px; overflow: auto; background: #fff; border-bottom: 1px solid #cfd9e4; }
 .ws-heading, .ws-entry, .ws-open, .ws-options, .ws-heading button, .ws-resource, .ws-tabs, .ws-strip, .ws-tab,
 .ws-tab [role=tab], .ws-target { display: flex; align-items: center; }
 .ws-heading, .ws-entry { min-height: 28px; border-radius: 5px; }
@@ -49,9 +49,9 @@
 }
 .editor-menubar .ws-target .ws-dot { background: #71dbb2; box-shadow: none; }
 .side-panel.ws-sidebar { min-width: 236px; }
-.ws-sidebar .palette { min-height: 65px; }
-.ws-sidebar .side-tabs { flex: none; }
-.ws-sidebar .mp-panel { padding: 6px 9px; }
+.ws-sidebar .side-tabs { padding-inline: 4px; }
+.ws-sidebar .side-tabs button { flex: 1 0 auto; padding: 6px 2px; }
+.ws-sidebar .side-tabs button.active { background: white; color: #175b96; box-shadow: inset 0 2px #2476b8; }
+.ws-sidebar .mp-panel { padding: 4px 8px; }
 .ws-sidebar .mp-panel .mp-toggle { font-size: 12px; }
 .ws-dialog input { font-size: 14px; }
-@media(max-height: 780px) { .ws-project { max-height: 26vh; } }

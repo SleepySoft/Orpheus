@@ -290,7 +290,7 @@ function Editor() {
   const [nodeReading, setNodeReading] = useState(null);
   const [nodeNotesDirty, setNodeNotesDirty] = useState(false);
   const [documentVersion, setDocumentVersion] = useState(0);
-  const [leftTab, setLeftTab] = useState('palette'); // 'palette' | 'tree' | 'notes'
+  const [leftTab, setLeftTab] = useState('palette');
   const [canvasStyleId, setCanvasStyleId] = useState(readCanvasStyle);
   const minimal = canvasStyleId === 'minimal';
   const savedPanels = useRef({ left: minimal, right: minimal, collapsed: !minimal });
@@ -430,6 +430,10 @@ function Editor() {
   const editorEnv = policy.separated ? environmentName(doc) : null;
   const activeEnv = policy.separated ? runEnvironment || editorEnv : null;
   const editorPage = policy.environment ? environmentKey(editorEnv) : activeView;
+  // 切换工程或编辑页后让出导航区，保留组件库中的搜索和分组状态。
+  useEffect(() => {
+    setLeftTab(tab => tab === 'project' ? 'palette' : tab);
+  }, [current, editorPage, policy.separated]);
   const pages = policy.separated ? pageList(doc, subsMeta, policy.ids) : [];
   const runtimeDocument = useMemo(() => activeEnv ? executionDocument(interfaceDocument, activeEnv) : interfaceDocument,
     [activeEnv, interfaceDocument]);
@@ -3127,50 +3131,29 @@ function Editor() {
         {!debug && leftOpen && (
           <>
           <div className={'side-panel side-panel-left' + (policy.separated ? ' ws-sidebar' : '')} style={{ width: leftWidth }}>
-            <div className="side-panel-header">
-              <span>{$t("工程导航")}</span>
-              <button className="side-collapse" onClick={() => setLeftOpen(false)} title={$t("收起组件库")}>
-                {$t("« 收起")}
-              </button>
-            </div>
-            {policy.separated && <WorkspaceNavigator key={current} pages={pages} selected={editorPage}
-              active={activeEnv} editable={managePages} open={openPage} apply={managePage} resources={doc.resources}
-              views={views} locate={onLocateNode} setActive={selectRunEnvironment}/>}
             <div className="side-tabs">
-              <button className={leftTab === 'todos' ? 'active' : ''} onClick={() => setLeftTab('todos')}>
-                TODO
-              </button>
-              <button
-                className={leftTab === 'palette' ? 'active' : ''}
-                onClick={() => setLeftTab('palette')}
-                title={$t("全局组件库与工程子组件")}
-              >
-                {$t("组件库")}
-              </button>
-              <button
-                className={leftTab === 'tree' ? 'active' : ''}
-                onClick={() => setLeftTab('tree')}
-                title={$t("工程结构树：按层级浏览/定位节点")}
-              >
-                {policy.separated ? '节点' : $t("工程树")}
-              </button>
-              <button
-                className={leftTab === 'notes' ? 'active' : ''}
-                onClick={() => setLeftTab('notes')}
-                title={$t("工程笔记（workspace/<工程>/notes.md）")}
-              >
-                {$t("笔记")}
-              </button>
+              <button className={leftTab === 'palette' ? 'active' : ''} onClick={() => setLeftTab('palette')}
+                title={$t("全局组件库与工程子组件")}>{$t("组件库")}</button>
+              {policy.separated && <button className={leftTab === 'project' ? 'active' : ''}
+                onClick={() => setLeftTab('project')}>{$t("工程导航")}</button>}
+              <button className={leftTab === 'tree' ? 'active' : ''} onClick={() => setLeftTab('tree')}
+                title={$t("工程结构树：按层级浏览/定位节点")}>{policy.separated ? '节点' : $t("工程树")}</button>
+              <button className={leftTab === 'todos' ? 'active' : ''} onClick={() => setLeftTab('todos')}>TODO</button>
+              <button className={leftTab === 'notes' ? 'active' : ''} onClick={() => setLeftTab('notes')}
+                title={$t("工程笔记（workspace/<工程>/notes.md）")}>{$t("笔记")}</button>
             </div>
-            {current && interfaceDocument && <ModelPortPanel key={current + ':' + editorPage}
-              project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
-              setDeliveries={rows => { setDoc(d => ({ ...d, model_deliveries: rows })); setDirty(true); }}
-              stale={stale} policy={policy} createModel={() => createSub(true)}
-              setEdit={setPortEdit} editable={portEditable}
-              open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
-              connect={onConnect} disconnect={edge => onEdgesChange([{ type: 'remove', id: edge.id }])}/>}
-            {leftTab === 'palette' && (
-              <Palette readOnly={!canEdit || activeSub?.read_only}
+            {policy.separated && leftTab === 'project' && <WorkspaceNavigator key={current} pages={pages} selected={editorPage}
+              active={activeEnv} editable={managePages} open={key => { openPage(key); setLeftTab('palette'); }}
+              apply={managePage} resources={doc.resources} views={views} locate={onLocateNode} setActive={selectRunEnvironment}/>}
+            <div className="library-panel" hidden={leftTab !== 'palette'}>
+              {current && interfaceDocument && <ModelPortPanel key={current + ':' + editorPage}
+                project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
+                setDeliveries={rows => { setDoc(d => ({ ...d, model_deliveries: rows })); setDirty(true); }}
+                stale={stale} policy={policy} createModel={() => createSub(true)}
+                setEdit={setPortEdit} editable={portEditable}
+                open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
+                connect={onConnect} disconnect={edge => onEdgesChange([{ type: 'remove', id: edge.id }])}/>}
+              <Palette key={current} readOnly={!canEdit || activeSub?.read_only}
                 graphKind={policy.separated ? (policy.environment ? 'environment' : 'model') : null}
                 onCreateSource={current && !policy.environment ? async () => {
                   if (await doSave()) setSourceComponentProject(current);
@@ -3182,7 +3165,7 @@ function Editor() {
                 onPromoteComponent={onPromoteComponent}
                 onShowResources={handleShowResources}
               />
-            )}
+            </div>
             {leftTab === 'tree' && (
               <ProjectTree
                 page={policy.separated ? pages.find(p => p.key === editorPage) : null}

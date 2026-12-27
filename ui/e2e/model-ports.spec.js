@@ -16,14 +16,36 @@ test('空白模型工程分开提供环境与算法组件库', async ({ page, re
     await expect(library.getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(1);
     await search.fill('orpheus.builtin.gain');
     await expect(library.getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await page.getByRole('button', { name: '新建模型' }).click();
     await page.getByLabel('模型 ID').fill('demo.new_model');
     await page.getByRole('button', { name: '新建', exact: true }).click();
     await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const panel = page.locator('.side-panel-left');
+    const palette = panel.locator('.palette');
+    await expect(panel.locator('.ws-project')).toBeHidden();
+    await expect(panel.locator('.mp-kinds')).toBeHidden();
+    expect((await palette.boundingBox()).height).toBeGreaterThan((await panel.boundingBox()).height * 0.85);
+    await panel.getByRole('button', { name: '工程导航' }).click();
+    await expect(panel.locator('.ws-project')).toBeVisible();
+    await expect(palette).toBeHidden();
+    await panel.getByRole('button', { name: '组件库' }).click();
+    await expect(search).toHaveValue('orpheus.builtin.gain');
+    await search.clear();
+    const list = palette.locator('.palette-list');
+    const searchBox = await search.boundingBox();
+    await list.evaluate(element => { element.scrollTop = element.scrollHeight; });
+    expect(await list.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
+    expect(await search.boundingBox()).toEqual(searchBox);
+    await search.fill('orpheus.builtin.gain');
+    await expect(list.locator('.palette-item-id').getByText('orpheus.builtin.gain', { exact: true })).toBeInViewport();
+    await panel.getByRole('button', { name: '添加模型端口' }).click();
     await expect(page.locator('.mp-kinds button')).toHaveCount(5);
     await page.getByRole('button', { name: '＋ 音频输入' }).dragTo(page.locator('.canvas'), {
       targetPosition: { x: 160, y: 150 },
     });
+    await expect(panel.locator('.mp-kinds')).toBeHidden();
     const create = page.getByRole('dialog');
     await create.getByLabel('端口 ID').fill('mic');
     await create.getByRole('button', { name: '保存端口' }).click();
@@ -81,6 +103,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     const active = page.getByLabel('活动环境', { exact: true });
     const tab = name => page.getByRole('tab', { name, exact: true });
     const model = tab('模型 · 双声道增益');
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('管理环境 默认环境').click();
     await button('复制').click();
     await page.getByLabel('环境名称').fill('部署');
@@ -122,6 +145,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await page.locator('.mp-inspector').getByLabel('显示名称', { exact: true }).fill('麦克风');
     await button('保存端口').click();
     await expect(page.locator('.mp-node').filter({ hasText: '麦克风' })).toHaveCount(1);
+    await button('添加模型端口').click();
     await button('＋ 驱动输出').click();
     await page.getByLabel('端口 ID').fill('done');
     await button('保存端口').click();
@@ -155,6 +179,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
       return Math.hypot(m.e - point.x, m.f - point.y);
     }, position)).toBeLessThan(1);
     await expect(active).toHaveValue('音频回调');
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('打开环境 音频回调').click();
     await open();
     await button('检查当前环境').click();
@@ -171,6 +196,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await page.locator('.mp-node').filter({ hasText: '音频输出' }).click();
     page.once('dialog', dialog => dialog.accept());
     await button('删除端口').click();
+    await button('添加模型端口').click();
     await button('＋ 音频输出').click();
     await page.getByLabel('端口 ID').fill('monitor');
     await page.getByLabel('内部接点').selectOption('gain:out');
@@ -194,6 +220,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await button('检查当前环境').click();
     await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过');
     await page.locator('.mp-dialog [aria-label="关闭"]').click();
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('打开环境 音频回调').click();
     await open();
     await expect(page.locator('.mp-stale')).toContainText('amp:out');
@@ -216,9 +243,11 @@ test('新建、重命名、移除环境与带修改切换工程', async ({ page,
     await page.route('**/api/projects', route => route.fulfill({ json: projects.map(name => ({ name })) }));
     await page.goto('/');
     await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('新建环境').click();
     await page.getByLabel('环境名称').fill('回归');
     await submit('新建');
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('管理环境 回归').click();
     await button('重命名').click();
     await page.getByLabel('环境名称').fill('离线');
@@ -232,6 +261,7 @@ test('新建、重命名、移除环境与带修改切换工程', async ({ page,
     await project.selectOption(name);
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('默认环境');
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('管理环境 离线').click();
     await button('移除').click();
     await submit('移除');
