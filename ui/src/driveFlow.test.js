@@ -30,6 +30,29 @@ const connection = (source, target) => ({
 });
 
 describe('声明式接口驱动', () => {
+  test.each([['ready', 'tick'], ['out', 'tick'], ['ready', 'in']])(
+    '复合组件具名执行连接 %s → %s 在时钟预览和保存时保持原端口', (source, target) => {
+      const internal = {
+        nodes: [{ id: 'analysis', component: 'fft' }, { id: 'spectral', component: 'filter' }],
+        connections: [{ from: 'analysis:spectrum', to: 'spectral:data' }],
+        drive_connections: [{ from: `analysis:${source}`, to: `spectral:${target}`, every: 4, phase: 2 }],
+      };
+      const empty = { nodes: [], connections: [] };
+      const doc = { flow_mode: 'task_sequence', graph: empty, subcomponents: [
+        { id: 'spatial', ports: [], graph: internal },
+        { id: 'fft', ports: [{ id: source, direction: 'output', type: 'trigger' }], graph: empty },
+        { id: 'filter', ports: [{ id: target, direction: 'input', type: 'trigger' }], graph: empty },
+      ] };
+      const { views, subsMeta } = docToViews(doc, []);
+      expect(views['sub:spatial'].edges.find(e => e.type === 'drive')).toMatchObject({
+        sourceHandle: source, targetHandle: target,
+      });
+      const graph = viewsToDoc(views, subsMeta, doc).subcomponents[0].graph;
+      expect(graph.drive_connections).toEqual(internal.drive_connections);
+      expect(graph.connections).toEqual(internal.connections);
+    }
+  );
+
   const nodes = [
     { id: 'source', data: { declaredInterfaces: true, ports: [
       { id: 'a', direction: 'output', type: 'audio', drive_port_no: 1, drive_divide: 999 },

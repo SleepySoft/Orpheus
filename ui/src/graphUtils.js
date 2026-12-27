@@ -671,12 +671,15 @@ export function graphToFlow(graph, catalogById, controlConnections = [], bridges
   const driveEdges = (driveConnections || []).map((connection) => {
     const [source, sourcePort] = connection.from.split(':');
     const [target, targetPort] = connection.to.split(':');
-    const declared = nodes.find((node) => node.id === source)?.data.declaredInterfaces;
+    // 与子图展开规则一致，只有旧式 out → in 才可能使用节点级执行引脚。
+    // 复合组件没有 declaredInterfaces 标记，具名连接必须保留两端的原始 ID。
+    const legacy = sourcePort === 'out' && targetPort === 'in'
+      && !nodes.find((node) => node.id === source)?.data.declaredInterfaces;
     return {
       id: `ed-${connection.from}-${connection.to}`,
       source, target,
-      sourceHandle: declared ? sourcePort : DRIVE_OUT,
-      targetHandle: declared ? targetPort : DRIVE_IN,
+      sourceHandle: legacy ? DRIVE_OUT : sourcePort,
+      targetHandle: legacy ? DRIVE_IN : targetPort,
       type: 'drive',
       data: driveTimingFields(connection),
     };
