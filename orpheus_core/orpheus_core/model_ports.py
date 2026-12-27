@@ -109,11 +109,11 @@ def bind_environment(project, *, host_replay=False):
             raise CompileError("任务释放交付缺少来源或重复配置")
         pending[item["from"]] = item
     if not groups and not pending:
-        return project, [], []
+        return project, [], [], {}
     if project.flow_mode != "task_sequence":
         raise CompileError("模型端口需要显式任务顺序（task_sequence）")
     graph = deepcopy(project.graph)
-    entries, deliveries = [], []
+    entries, deliveries, adapter_sources = [], [], {}
     tasks = dict(project.tasks)
     for index, (instance, bindings) in enumerate(groups.items()):
         ports = contract(instance, bindings)
@@ -169,6 +169,9 @@ def bind_environment(project, *, host_replay=False):
                 gate, reader = f"mp{index}_check_{audio}", f"mp{index}_read_{audio}"
                 if gate in graph.nodes or reader in graph.nodes:
                     raise CompileError(f"模型端口 {instance}:{audio} 的适配节点与已有节点重名")
+                # 记录实际插入的节点，避免标定系统从编号或组件类型反推所属端口。
+                adapter_sources[gate] = [instance, "@port/" + audio, "check"]
+                adapter_sources[reader] = [instance, "@port/" + audio, "read"]
                 graph.nodes[gate] = Node(gate, "orpheus.builtin.audio_checkpoint",
                                          params={"channels": port["channels"], "self_tick": audio in automatic})
                 graph.nodes[reader] = Node(reader, "orpheus.builtin.host_audio",
@@ -188,7 +191,7 @@ def bind_environment(project, *, host_replay=False):
                 graph.connections.append(Connection(source, trigger.to_ref))
     if pending:
         raise CompileError(f"任务释放交付已失效：{list(pending)}")
-    return replace(project, graph=graph, tasks=tasks), entries, deliveries
+    return replace(project, graph=graph, tasks=tasks), entries, deliveries, adapter_sources
 
 
 def isolated_model(project, model_id, target="auto"):

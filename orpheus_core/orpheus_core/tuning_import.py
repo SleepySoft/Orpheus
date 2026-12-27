@@ -55,8 +55,11 @@ def _inspect(flat, sources, registry, target, backend, compiled_plan=None):
     flat.debug_mode = False
     compiler = GraphCompiler(registry)
     plan = compiled_plan if compiled_plan is not None else compiler.compile(flat, target=target, backend=backend)
-    if plan.model_releases:
+    if plan.model_releases or plan.model_port_sources:
         sources = dict(sources)
+        for node, path in plan.model_port_sources.items():
+            if node not in plan.node_configs or sources.setdefault(node, tuple(path)) != tuple(path):
+                raise TuningImportError('invalid or ambiguous instance mapping')
         for release in plan.model_releases:
             sources[release["root"]] = (release["instance"], "@port/" + release["target"])
             sources[release["sink"]] = (release["instance"], "@port/" + release["release"])
@@ -68,6 +71,12 @@ def _inspect(flat, sources, registry, target, backend, compiled_plan=None):
     bound = {(r['dst_node'], r['dst_param']) for r in plan.control_links}
     bound.update((r['dst_node'], r['dst_slot']) for r in plan.control_links if r.get('dst_slot'))
     bound.update((n, p['slot']) for n, c in plan.node_configs.items() for p in c.get('host_ports', []))
+    # 快照目标由任务边界独占，不能作为独立标定值或就绪信号写入。
+    for cfg in plan.node_configs.values():
+        for key in ('snapshot_request', 'snapshot_response'):
+            spec = cfg.get(key)
+            if spec:
+                bound.update((spec['dst'], spec[field]) for field in ('write', 'ready'))
     uncertain = {r['node'] for r in plan.graph_parameter_slots}
     for edge in flat.graph.connections:
         n, p = edge.to_ref.node_id, edge.to_ref.port_id
@@ -103,7 +112,7 @@ def _inspect(flat, sources, registry, target, backend, compiled_plan=None):
 
             elif point.get('options') or init.get('options') or (policy == 'restart_required' and dtype in ('i32','bool') and not shape):
                 reason = 'configuration selector or restart-required integer/boolean'
-            elif (n,k) in bound or (n,init.get('id')) in bound or n in uncertain:
+            elif n in plan.model_port_sources or (n,k) in bound or (n,init.get('id')) in bound or n in uncertain:
                 reason = 'graph or host bound; independent ownership not proven'
             elif not dtype or policy not in ('immediate','block_boundary','smoothed','transactional','restart_required'):
                 reason = 'unsupported dtype or policy'
@@ -137,6 +146,8 @@ def _inspect(flat, sources, registry, target, backend, compiled_plan=None):
     # Bridge graph/plan hashes intentionally include configured values, unlike tuning compatibility.
     # Recompute from the structural plan; do not reuse those value-sensitive hashes.
     structure={k:v for k,v in plan.__dict__.items() if k not in ('backend','implementations','warnings','id_map','node_configs','bridge_identity')}
+    # 路径已纳入 graph_sha256，不重复写入计划指纹，保持旧工程兼容。
+    structure.pop('model_port_sources', None)
     # 没有模型释放的已有工程保持原有调音包指纹。
     if not plan.model_releases:
         structure.pop('model_releases', None)

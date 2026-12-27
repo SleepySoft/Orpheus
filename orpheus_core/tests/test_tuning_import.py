@@ -28,6 +28,17 @@ def pkg(binding,*entries):
     return parse_package(dict(version=1,compatibility=binding.compatibility,groups=[dict(id='one',name='One',metadata={},entries=list(entries))]))
 
 
+def test_model_port_tuning_startup_preserves_adapter_identity():
+    project, registry = load(ROOT / 'examples/model_ports/project.yaml')
+    binding = inspect_model(project, registry)
+    update = entry(binding, ['amp', 'gain'], 'gain_db', -6.0)
+    report = preflight(binding, encode_json(pkg(binding, update)))
+    updated = startup_plan(binding, report)
+    assert updated.node_configs['amp__gain']['params']['gain_db'] == -6.0
+    assert updated.model_port_sources == binding.plan.model_port_sources
+    assert binding.plan.node_configs['amp__gain']['params']['gain_db'] == 0.0
+
+
 def test_real_crossover_equal_forms_and_isolated_startup():
     original=SAMPLE.read_bytes(); p,r=load(); b=inspect_model(p,r)
     package=pkg(b,entry(b,['peq'],'processing_enabled',0),entry(b,['lr4'],'processing_enabled',0))

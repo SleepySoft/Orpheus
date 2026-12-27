@@ -15,6 +15,21 @@ test('首个真实任务执行定位到原根拍，空拍、无效值和重复�
   expect(tracks[1].samples.get(78).map(e => e.values[0])).toEqual([0, 5]);
 });
 
+test.each([
+  [160, 9, [{ record: 'sample', graph_tick: 2, track: 0, valid: true, values: [1] }]],
+  [160, 9, []],
+  [161, 10, [{ record: 'sample', graph_tick: 10, track: 0, valid: false, values: [] }]],
+  [0, 0, []],
+])('按实际处理的 %i 帧保留尾部空拍，不补样本', (processed_frames, last, samples) => {
+  const text = [{ record: 'header', tracks: [{ kind: 'output' }], requested_frames: 1000 },
+    ...samples, { record: 'footer', processed_frames },
+  ].map(e => JSON.stringify(e)).join('\n');
+  const { tracks, end } = parseRecording(text, 16);
+  expect(end).toBe(last);
+  expect(tracks[0].samples.size).toBe(samples.filter(e => e.valid).length);
+  expect(tracks[0].samples.has(last)).toBe(false);
+});
+
 test('修改任务释放保留快照声明，也可单独取消回传', () => {
   const request = { from: 'fft:payload', sequence: 'sequence', to: 'task/in:payload', ready: 'ready' };
   const port = { model_port: { release: { request, response: request } } };

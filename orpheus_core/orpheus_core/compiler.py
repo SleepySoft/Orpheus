@@ -118,6 +118,7 @@ class ExecutionPlan:
     task_release_targets: list[dict[str, Any]] = field(default_factory=list)
     task_release_routes: list[dict[str, Any]] = field(default_factory=list)
     model_releases: list[dict[str, Any]] = field(default_factory=list)
+    model_port_sources: dict[str, list[str]] = field(default_factory=dict)
     node_configs: dict[str, dict[str, Any]] = field(default_factory=dict)
     backend: Backend | None = None
     implementations: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -1071,7 +1072,7 @@ class GraphCompiler:
         from orpheus_core.resolve import resolve_project
         from .model_ports import bind_environment
 
-        project, model_entries, deliveries = bind_environment(project, host_replay=host_replay)
+        project, model_entries, deliveries, adapter_sources = bind_environment(project, host_replay=host_replay)
         project, ignored_nodes = self.prepare_debug_project(project)
         resolved, _resolution = resolve_project(project, self.registry, target, backend=backend)
         project = resolved
@@ -1834,6 +1835,7 @@ class GraphCompiler:
         plan.modules = self._build_module_layout(execution_order)
         # 数据点 ID 表：同一份工程内稳定，动态 Runtime 与代码生成共用同一寻址
         plan.id_map = self._build_id_map(plan, getattr(project, "double_bank", "auto"))
+        plan.model_port_sources = {node: path for node, path in adapter_sources.items() if node in plan.node_configs}
         if deliveries:
             from .model_drives import finish_deliveries
             finish_deliveries(plan, deliveries, {key: (node, drive) for node, key, drive in model_entries}, self.registry)

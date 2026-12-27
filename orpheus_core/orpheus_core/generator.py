@@ -911,7 +911,6 @@ class CodeGenerator:
                 lines.extend([
                     f'static int32_t last_{tag};',
                     f'static int transfer_{tag}(int* sent) {{',
-                    f'    static float payload[{count}];',
                     '    OrpheusValue v;',
                     f'    if (orpheus_control_get_value("{src}", "{seq}", &v) || v.type != ORPHEUS_VALUE_INT)',
                     '        return ORPHEUS_ERR_INVALID_ARG;',
@@ -919,12 +918,8 @@ class CodeGenerator:
                     f'    *sent = next != last_{tag};',
                     '    if (!*sent) return ORPHEUS_OK;',
                     f'    if (next <= 0 || next - 1 != last_{tag}) return ORPHEUS_ERR_PROCESSING;',
-                    f'    if (orpheus_control_get_value("{dst}", "{ready}", &v) || v.type != ORPHEUS_VALUE_BOOL || v.value.b)',
-                    '        return ORPHEUS_ERR_PROCESSING;',
-                    f'    if (orpheus_control_get_bulk("{src}", "{read}", payload, {count}) ||',
-                    f'        orpheus_control_write_bulk("{dst}", "{write}", payload, {count})) return ORPHEUS_ERR_PROCESSING;',
-                    '    v.value.b = true;',
-                    f'    if (orpheus_control_set_value("{dst}", "{ready}", v)) return ORPHEUS_ERR_PROCESSING;',
+                    f'    int rc = orpheus_control_stage_snapshot("{src}", "{read}", "{dst}", "{write}", "{ready}", {count});',
+                    '    if (rc) return rc;',
                     f'    last_{tag} = next;',
                     '    return ORPHEUS_OK;',
                     '}',
@@ -3694,6 +3689,11 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             'int orpheus_control_probe_get(size_t index, const char** node, const char** key, OrpheusValue* out);',
             '#endif /* ORPHEUS_CONTROL_H */',
         ]
+        has_snapshots = any(cfg.get("snapshot_request") or cfg.get("snapshot_response")
+                            for cfg in plan.node_configs.values())
+        if has_snapshots:
+            h.insert(-1, 'int orpheus_control_stage_snapshot(const char* src, const char* read_key, '
+                         'const char* dst, const char* write_key, const char* ready_key, size_t count);')
         (include_dir / "orpheus_control.h").write_text("\n".join(h) + "\n", encoding="utf-8")
 
         def shadow_var(e: dict) -> str:
@@ -3942,6 +3942,30 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('    return 0;')
         c.append('}')
         c.append('')
+        if has_snapshots:
+            c.extend([
+                '/* 串行任务边界只接收完整快照。禁止覆盖尚未提交或消费的数据。 */',
+                'int orpheus_control_stage_snapshot(const char* src, const char* read_key,',
+                '    const char* dst, const char* write_key, const char* ready_key, size_t count) {',
+                '    OrpheusGenSlot* target = orpheus_control_find(dst, write_key);',
+                '    OrpheusGenSlot* source = orpheus_control_find(src, read_key);',
+                '    if (!target || !target->shadow || target->kind != ORPHEUS_SLOT_BULK ||',
+                '        target->type != ORPHEUS_VALUE_FLOAT || target->size != sizeof(float) ||',
+                '        target->count != count || !orpheus_control_host_writable(dst, write_key) ||',
+                '        !source || source->type != ORPHEUS_VALUE_FLOAT ||',
+                '        source->size != sizeof(float) || source->count != count) return ORPHEUS_ERR_INVALID_ARG;',
+                '    OrpheusValue ready;',
+                '    if (target->pending || orpheus_control_get_value(dst, ready_key, &ready) ||',
+                '        ready.type != ORPHEUS_VALUE_BOOL || ready.value.b) return ORPHEUS_ERR_PROCESSING;',
+                '    int rc = orpheus_control_get_bulk(src, read_key, target->shadow, count);',
+                '    if (rc) return rc;',
+                '    ready.value.b = true;',
+                '    rc = orpheus_control_set_value(dst, ready_key, ready);',
+                '    if (!rc) target->pending = 1;',
+                '    return rc;',
+                '}',
+                '',
+            ])
         c.append('/* 块边界提交：把 pending 影子一次性 memcpy 到 active（单控制写者假设） */')
         c.append('void orpheus_control_commit_bulk(void) {')
         c.append('    for (size_t i = 0; i < g_gen_slot_count; ++i) {')

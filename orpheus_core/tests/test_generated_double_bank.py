@@ -15,7 +15,9 @@ from orpheus_core.server.app import create_app
 
 ROOT = Path(__file__).resolve().parents[2]
 _CREATED: list[str] = []
-NEW_VALS = ["1", "2", "3", "4", "5"]
+# --run 会实际执行双二阶滤波链。采用稳定、可被 f32 精确表示的系数，避免反馈溢出。
+EXPECTED_COEFS = [0.75, 0.25, 0.125, -0.5, 0.0625]
+NEW_VALS = [str(v) for v in EXPECTED_COEFS]
 
 
 def _new_name() -> str:
@@ -66,10 +68,12 @@ def _build(gen_dir: Path, cwd: Path) -> Path:
 
 
 def _run(exe: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
+    result = subprocess.run(
         [str(exe), *args], capture_output=True, text=True,
         encoding="utf-8", errors="replace", cwd=cwd,
     )
+    assert result.returncode == 0, result.stdout + result.stderr
+    return result
 
 
 def test_generated_double_bank_auto() -> None:
@@ -81,7 +85,7 @@ def test_generated_double_bank_auto() -> None:
     assert "g_db_front__eq_bank__bq_bq0_coefs" in control  # auto=按组件声明 → 产出影子
     exe = _build(gen, cwd)
 
-    # 写影子未提交 → 读回旧值（biquad_bank prepare 计算的 peaking 系数，非 1..5）
+    # 写影子未提交 → 读回旧值（biquad_bank prepare 计算的 peaking 系数）
     r = _run(
         exe, cwd, "0",
         "--write-bulk", "front__eq_bank__bq", "bq0.coefs", "5", *NEW_VALS,
@@ -89,7 +93,7 @@ def test_generated_double_bank_auto() -> None:
     )
     assert "OK WRITEBULK" in r.stdout, r.stderr
     rv = [l for l in r.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and float(rv[0].split()[3]) != 1.0, "影子未提交前应读到旧值"
+    assert rv and [float(v) for v in rv[0].split()[3:]] != EXPECTED_COEFS, "影子未提交前应读到旧值"
 
     # 跑 1 块（块边界提交）→ 新值
     r = _run(
@@ -98,7 +102,7 @@ def test_generated_double_bank_auto() -> None:
         "--run", "1", "--read-bulk", "front__eq_bank__bq", "bq0.coefs",
     )
     rv = [l for l in r.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and [float(v) for v in rv[0].split()[3:]] == [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert rv and [float(v) for v in rv[0].split()[3:]] == EXPECTED_COEFS
 
     # 按 32 位 ID 写/读（部署控制通道）
     plan = json.loads((cwd / "project.plan.json").read_text(encoding="utf-8"))
@@ -112,7 +116,7 @@ def test_generated_double_bank_auto() -> None:
         "--run", "1", "--read-bulk-id", str(e["id"]),
     )
     rv = [l for l in r.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and [float(v) for v in rv[0].split()[2:]] == [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert rv and [float(v) for v in rv[0].split()[2:]] == EXPECTED_COEFS
 
 
 def test_generated_double_bank_off() -> None:
@@ -131,4 +135,4 @@ def test_generated_double_bank_off() -> None:
         "--read-bulk", "front__eq_bank__bq", "bq0.coefs",
     )
     rv = [l for l in r.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and [float(v) for v in rv[0].split()[3:]] == [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert rv and [float(v) for v in rv[0].split()[3:]] == EXPECTED_COEFS

@@ -5,13 +5,19 @@ import './BenchReplay.css';
 const format = n => Number.isFinite(n) ? Number(n.toPrecision(5)).toString() : '—';
 
 // 保留原始根拍编号，未发布时不把历史值或静音补成新数据。
-export function parseRecording(text) {
+export function parseRecording(text, tickFrames) {
   const lines = text.trim().split('\n');
   const header = JSON.parse(lines[0]);
   const tracks = header.tracks.map(t => ({ ...t, samples: new Map(), jumps: [] }));
   let end = 0;
   for (let i = 1; i < lines.length; i++) {
     const e = JSON.parse(lines[i]);
+    // 文件可能提前结束，末尾也可能没有发布。按实际处理帧数包含最后一个非整拍。
+    if (e.record === 'footer' && Number.isSafeInteger(e.processed_frames) && e.processed_frames >= 0
+        && Number.isSafeInteger(tickFrames) && tickFrames > 0) {
+      end = Math.max(0, Math.ceil(e.processed_frames / tickFrames) - 1);
+      break;
+    }
     if (e.record !== 'sample' || !e.valid) continue;
     const t = tracks[e.track];
     if (!t || !Number.isSafeInteger(e.graph_tick)) continue;
@@ -114,12 +120,12 @@ export default function BenchReplay({ result, project, tickFrames, rate }) {
     fetch(projectFileUrl(project, result.artifact), { signal: controller.signal })
       .then(r => { if (!r.ok) throw new Error('读取记录失败'); return r.text(); })
       .then(text => {
-        const parsed = parseRecording(text);
+        const parsed = parseRecording(text, tickFrames);
         setData(parsed);
         seek(parsed.tracks.find(t => t.jumps.length)?.jumps[0] ?? parsed.end);
       }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
-  }, [project, result]);
+  }, [project, result, tickFrames]);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p>正在读取波形…</p>;
   const { tracks, end } = data;

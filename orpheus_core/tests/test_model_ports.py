@@ -27,6 +27,25 @@ def loader():
     return ProjectLoader(registry)
 
 
+@pytest.mark.parametrize("backend", ["dynamic", "generated"])
+def test_tuning_model_port_sources(loader, backend):
+    from orpheus_core.tuning_import import inspect_model, TuningImportError
+
+    project = loader.load(EXAMPLE)
+    binding = inspect_model(project, project.registry, backend=backend)
+    assert binding.sources["mp0_check_in"] == ("amp", "@port/in", "check")
+    assert binding.sources["mp0_read_in"] == ("amp", "@port/in", "read")
+    assert binding.sources["amp__gain"] == ("amp", "gain")
+    assert set(binding.plan.node_configs) <= binding.sources.keys()
+    assert all(not s["host_candidate"] for s in binding.slots if s["node"].startswith("mp0_"))
+    again = inspect_model(project, project.registry, backend=backend, compiled_plan=binding.plan)
+    assert again.compatibility == binding.compatibility
+    # 外形相同但未由编译器声明的节点仍须拒绝。
+    binding.plan.node_configs["mp0_check_unknown"] = {}
+    with pytest.raises(TuningImportError, match="ambiguous instance mapping"):
+        inspect_model(project, project.registry, backend=backend, compiled_plan=binding.plan)
+
+
 def compile_env(project):
     return GraphCompiler(project.registry).compile(flatten_project(project))
 
