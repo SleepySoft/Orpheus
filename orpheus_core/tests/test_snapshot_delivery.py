@@ -2,6 +2,7 @@
 import subprocess
 from pathlib import Path
 
+from orpheus_core.model_export import export_model
 from orpheus_core.project import ProjectLoader
 from orpheus_core.registry import Registry
 from orpheus_core.subgraph import flatten_project
@@ -114,6 +115,11 @@ def test_snapshot_delivery(tmp_path):
         node.component = "orpheus.test.mailbox"
     manifests = [manifest] + [registry.get("orpheus.builtin." + name).manifest_path
                               for name in ("task_source", "trigger_divider")]
+    dest = tmp_path / "standalone"
+    export_model(project, sub.id, dest, ROOT)
+    header = (dest / "include/orpheus_model.h").read_text(encoding="utf8")
+    assert "请求快照就绪" in header and "含回传快照" in header
+    assert "on_release_B -> orpheus_model_run_B(request)" in header
     slots = inspect_model(project, project.registry).slots
     owned = [s for s in slots if s["slot"] in ("received", "ready")]
     assert len(owned) == 4 and all(not s["host_candidate"] for s in owned)

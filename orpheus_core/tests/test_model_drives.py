@@ -108,16 +108,17 @@ def test_dynamic_entries(loader, tmp_path):
         assert (result.returncode == 0) == ok, result.stderr
 
 
-@pytest.mark.parametrize("mode", ["model", "direct", "external"])
+@pytest.mark.parametrize("mode", ["model", "legacy", "direct", "external"])
 def test_generated_entries(loader, tmp_path, mode):
     doc = yaml.safe_load(EXAMPLE.read_text(encoding="utf8"))
     if mode == "external":
         doc["active_environment"] = "软中断适配"
     p = loader.load_document(doc, EXAMPLE)
     dest = tmp_path / "output"
-    if mode == "model":
+    if mode in ("model", "legacy"):
         export_model(p, p.extra["models"][0], dest, ROOT)
-        shutil.copyfile(EXAMPLE.with_name("host.c"), dest / "src/main.c")
+        host = EXAMPLE.with_name("host.c") if mode == "model" else Path(__file__).parent / "fixtures/model_legacy_host.c"
+        shutil.copyfile(host, dest / "src/main.c")
     else:
         CodeGenerator(p.registry, ROOT).generate(compile_env(p), dest)
         with (dest / "src/orpheus_graph.c").open("a", encoding="utf8", newline="\n") as f:
@@ -172,6 +173,21 @@ int main(void) {
     assert not result.returncode, f"{mode} 调用示例第 {result.returncode} 行断言失败"
 
 
+def test_event_header(loader, tmp_path):
+    p = loader.load(EXAMPLE)
+    sub = p.subcomponents[0]
+    selector = sub.graph.nodes["slow"]
+    selector.component = "orpheus.builtin.trigger_selector"
+    selector.params = {"pattern": "0111"}
+    target = next(port for port in sub.ports if port.id == "C")
+    target.model_port["drive"].update(kind="event", period_frames=96)
+    dest = tmp_path / "event"
+    export_model(p, sub.id, dest, ROOT)
+    header = (dest / "include/orpheus_model.h").read_text(encoding="utf8")
+    assert "需触发型，来自 release_C | 事件，每次推进 96 帧 @ 48000 Hz" in header
+    assert "B -> 选拍 0111 -> release_C -> C" in header
+
+
 def test_model_header_and_typed_delivery(loader, tmp_path):
     p = loader.load(EXAMPLE)
     dest = tmp_path / "model"
@@ -179,6 +195,7 @@ def test_model_header_and_typed_delivery(loader, tmp_path):
     header = (dest / "include/orpheus_model.h").read_text(encoding="utf8")
     assert "A -> ÷2 相位 1 -> release_B -> B" in header
     assert "on_release_B -> orpheus_model_run_B(request)" in header
+    assert "发布任务 A" in header and "发布任务 B" in header
     assert "B -> ÷4 相位 3 -> release_C -> C" in header
     assert "需触发型，来自 release_B | 周期 48 帧 @ 48000 Hz" in header
     assert "(*on_release_B)(void* user, OrpheusRequest_B request)" in header
@@ -189,9 +206,15 @@ def test_model_header_and_typed_delivery(loader, tmp_path):
 #define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
 static OrpheusRequest_B b;
 static OrpheusRequest_C c;
+static int reject_b(void* user, OrpheusRequest_B request) {
+    b = request;
+    return -1;
+}
 static int release_b(void* user, OrpheusRequest_B request) {
     CHECK(user == &b);
     CHECK(orpheus_model_run_B(request));
+    CHECK(orpheus_model_trigger_A(99));
+    CHECK(orpheus_model_init());
     b = request;
     return 0;
 }
@@ -203,12 +226,16 @@ int main(void) {
     OrpheusModelCallbacks callbacks = {0};
     callbacks.user = &b;
     callbacks.on_release_B = release_b;
+    CHECK(orpheus_model_set_callbacks(&callbacks));
     CHECK(!orpheus_model_init());
+    CHECK(orpheus_model_trigger_A(1));
     CHECK(orpheus_model_set_callbacks(&callbacks));
     callbacks.on_release_C = release_c;
     CHECK(!orpheus_model_set_callbacks(&callbacks));
     CHECK(!orpheus_model_trigger_A(1));
     CHECK(!orpheus_model_trigger_A(2));
+    CHECK(orpheus_model_set_callbacks(&callbacks));
+    CHECK(orpheus_model_trigger_B(b.sequence));
     OrpheusRequest_B stale = b;
     CHECK(stale.sequence == 1);
     CHECK(!orpheus_model_run_B(b));
@@ -228,8 +255,18 @@ int main(void) {
         }
         CHECK(c.sequence == (i == 8));
     }
+    CHECK(orpheus_model_trigger_C(c.sequence));
     CHECK(!orpheus_model_run_C(c));
     CHECK(orpheus_model_run_C(c));
+    orpheus_model_teardown();
+
+    CHECK(!orpheus_model_init());
+    callbacks.on_release_B = reject_b;
+    CHECK(!orpheus_model_set_callbacks(&callbacks));
+    CHECK(!orpheus_model_trigger_A(1));
+    CHECK(orpheus_model_trigger_A(2));
+    CHECK(orpheus_model_run_B(b));
+    CHECK(orpheus_model_trigger_A(3));
     orpheus_model_teardown();
     return 0;
 }

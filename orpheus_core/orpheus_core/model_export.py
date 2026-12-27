@@ -10,13 +10,14 @@ def _label(value):
     return " ".join(str(value).split()).replace("*/", "* /").replace("??/", "? ?/")
 
 
-def _model_header(model_id, ports, releases, declarations):
+def _model_header(model_id, ports, releases, declarations, output_tasks):
     lines = ['#pragma once', '#include <stdint.h>']
     if releases:
         lines.append('#include "orpheus_graph.h"')
     lines += ['', '#ifdef __cplusplus', 'extern "C" {', '#endif', '',
               f'/* 模型 {_label(model_id)} | 单实例，串行调用，返回码 0 表示成功。',
               ' * 每个任务独立使用严格递增的 seq。同拍各输入与任务入口使用相同的 seq。',
+              ' * 提交或入口预检失败可纠正后重试。执行失败须 teardown 后重新 init。',
               *([' * 音频为交错 f32，count 是整块样本数（通道数 × 每通道帧数）。']
                 if any(p['type'] == 'audio' for p in ports.values()) else []),
               ' */', declarations['init'], declarations['teardown']]
@@ -33,7 +34,8 @@ def _model_header(model_id, ports, releases, declarations):
     if releases:
         lines += ['', '/* 任务释放 | 初始化后、首次驱动前注册全部回调。回调在来源任务内同步调用。',
                   ' * 按值保存请求，接收成功返回 0。来源任务成功返回后再交付，不得重入。',
-                  ' * 每个目标最多挂起一个请求。分频和快照由模型处理，环境无需再次计数。',
+                  ' * 每个目标最多挂起一个请求。分频和快照由模型处理，以实际回调为准。',
+                  ' * 不得混用图级处理器和具名回调。回调返回非零表示交付失败。',
                   ' */']
         for r in releases:
             target = r['target']
@@ -45,8 +47,13 @@ def _model_header(model_id, ports, releases, declarations):
                 f"÷{s['every']} 相位 {s['phase']}" if 'every' in s else '选拍 ' + _label(s['pattern'])
                 for s in r['steps'] if s.get('every') != 1)
             path = ' -> '.join(filter(None, [r['source'], steps, key, target]))
-            lines += [f"    /* {path} | {_label(ports[key]['name'])}",
-                      f"     * on_{key} -> orpheus_model_run_{target}(request) */",
+            snapshots = r.get('snapshots', {})
+            lines.append(f"    /* {path} | {_label(ports[key]['name'])}")
+            if 'request' in snapshots:
+                lines.append("     * 请求快照就绪且序号更新才通知，预热期间可能跳过候选拍。")
+            if 'response' in snapshots:
+                lines.append("     * 含回传快照，接收方在序号更新时接收新结果。")
+            lines += [f"     * on_{key} -> orpheus_model_run_{target}(request) */",
                       f"    int (*on_{key})(void* user, OrpheusRequest_{target} request);"]
         lines += ['} OrpheusModelCallbacks;', declarations['set_callbacks']]
 
@@ -68,13 +75,14 @@ def _model_header(model_id, ports, releases, declarations):
             lines.append(declarations['submit_' + name])
         if key in incoming:
             lines += [f"/* 交付 on_{incoming[key]['release']} 的原始请求，输入使用 request.sequence。 */",
-                      declarations['run_' + key], '/* 兼容序号入口，不校验请求代次。 */']
+                      declarations['run_' + key], '/* 仅供旧图级处理器使用，具名回调模式下拒绝此入口。 */']
         lines.append(declarations['trigger_' + key])
     outputs = [p for p in ports.values() if p['direction'] == 'output']
     if outputs:
         lines += ['', '/* 输出 | published 返回所属任务最近一次执行的发布次数，非零时可读取音频。 */']
     for p in outputs:
         key = p['id']
+        lines.append(f"/* 发布任务 {output_tasks[key]} */")
         if p['type'] == 'audio':
             audio(p)
         else:
@@ -90,22 +98,24 @@ def _emit_callbacks(releases, code, function, demo):
     """用现有图回调交付具名请求，旧宿主仍可直接注册图级处理器。"""
     code += ['static uint64_t mp_epoch;', 'static int mp_notifying;',
              'static OrpheusModelCallbacks mp_callbacks;',
+             'static int mp_bound;',
              'static int mp_notify(void* user, const char* port, const char* task, uint64_t seq) {',
-             '    (void)user; (void)task;', '    int rc = ORPHEUS_ERR_INVALID_ARG;',
+             '    (void)user;', '    int rc = ORPHEUS_ERR_INVALID_ARG;',
              '    mp_notifying = 1;']
     checks = []
     for r in releases:
         key, target = r['release'], r['target']
         checks.append(f'!callbacks->on_{key}')
-        code += [f'    if (!strcmp(port, "{key}")) {{',
+        task_id = r['target_task']
+        code += [f'    if (!strcmp(port, "{key}") && !strcmp(task, "{task_id}")) {{',
                  f'        OrpheusRequest_{target} request = {{mp_epoch, seq}};',
                  f'        rc = mp_callbacks.on_{key}(mp_callbacks.user, request);',
                  '    }']
     code += ['    mp_notifying = 0;', '    return rc;', '}']
     function('int orpheus_model_set_callbacks(const OrpheusModelCallbacks* callbacks)', [
-        'if (!mp_active || mp_notifying) return ORPHEUS_ERR_PROCESSING;',
+        'if (!mp_active || mp_notifying || mp_bound || g_release_handler) return ORPHEUS_ERR_PROCESSING;',
         'if (!callbacks || ' + ' || '.join(checks) + ') return ORPHEUS_ERR_INVALID_ARG;',
-        'mp_callbacks = *callbacks;', 'orpheus_graph_set_release_handler(mp_notify, NULL);',
+        'mp_callbacks = *callbacks;', 'mp_bound = 1;', 'orpheus_graph_set_release_handler(mp_notify, NULL);',
         'return ORPHEUS_OK;'])
     for r in releases:
         key, target = r['release'], r['target']
@@ -123,6 +133,7 @@ def export_model(project, model_id, output, root, target="auto"):
         {"version": 1, "model": model_id, "ports": public}, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
     releases = getattr(plan, 'model_releases', [])
     declarations = {}
+    output_tasks = {}
     code = ['\n#include "orpheus_model.h"', 'static int mp_active;']
     reset = []
     demo = ['#include "orpheus_model.h"']
@@ -135,7 +146,7 @@ def export_model(project, model_id, output, root, target="auto"):
 
     if releases:
         _emit_callbacks(releases, code, function, demo)
-        reset += ['if (!rc) ++mp_epoch;', 'orpheus_graph_set_release_handler(NULL, NULL);']
+        reset += ['if (!rc) ++mp_epoch;', 'mp_bound = 0;', 'orpheus_graph_set_release_handler(NULL, NULL);']
     demo += ['int main(void) {', '    if (orpheus_model_init()) return 1;']
     if releases:
         demo.append('    OrpheusModelCallbacks callbacks = {0};')
@@ -150,6 +161,7 @@ def export_model(project, model_id, output, root, target="auto"):
             function(f"uint64_t orpheus_model_published_{key}(void)", [f"return mp_active ? mp_published_{key} : 0;"])
             if port["type"] == "audio":
                 function(f"int orpheus_model_read_{key}(float* samples, uint32_t count)", [
+                    *(["if (mp_notifying) return ORPHEUS_ERR_PROCESSING;"] if releases else []),
                     f"if (!mp_active || !mp_published_{key}) return ORPHEUS_ERR_PROCESSING;",
                     f'return orpheus_audio_read("capture_{key}", "out", samples, count);'])
 
@@ -167,9 +179,12 @@ def export_model(project, model_id, output, root, target="auto"):
             accept.insert(0, 'if (mp_notifying) return ORPHEUS_ERR_PROCESSING;')
         triggered = tick["drive"]["mode"] == "triggered"
         if triggered:
-            accept.append(f"if (g_release_handler == mp_notify && (!pending_{sym} || seq != sequence_{sym}))"
+            accept.append(f"if (mp_bound && (!pending_{sym} || seq != sequence_{sym}))"
                           " return ORPHEUS_ERR_PROCESSING;")
         trigger = accept.copy()
+        if releases:
+            trigger += ['if (!g_release_handler) return ORPHEUS_ERR_UNSUPPORTED;',
+                        'if (mp_bound && g_release_handler != mp_notify) return ORPHEUS_ERR_PROCESSING;']
         submits = []
         demo_seq = f'pending_{key}.sequence' if triggered else '0'
         if triggered:
@@ -192,6 +207,7 @@ def export_model(project, model_id, output, root, target="auto"):
         published = []
         for out, port in ports.items():
             if port["direction"] == "output" and f"capture_{out}" in task["nodes"]:
+                output_tasks[out] = key
                 calls = f"g_chain_task_{sym}_capture_{out}.calls"
                 if "release" in port:
                     target = plan.node_configs["capture_" + out]["release_task"]
@@ -200,14 +216,20 @@ def export_model(project, model_id, output, root, target="auto"):
                 published.append(f"mp_published_{out} = {calls} - before_{out};")
         trigger += [f'int rc = orpheus_graph_process_task_{sym}({task["block_size"]}u);',
                     "if (rc) { mp_active = 0; return rc; }", *published, "return ORPHEUS_OK;"]
-        function(f"int orpheus_model_trigger_{key}(uint64_t seq)", trigger)
+        entry = f"int orpheus_model_trigger_{key}(uint64_t seq)"
         if triggered:
+            # 具名和旧入口共用执行逻辑，禁止在具名模式下走仅凭序号的入口。
+            code.extend([f"static int mp_trigger_{key}(uint64_t seq) {{",
+                         *["    " + line for line in trigger], "}"])
+            function(entry, ["if (mp_bound) return ORPHEUS_ERR_PROCESSING;",
+                             f"return mp_trigger_{key}(seq);"])
             function(f"int orpheus_model_run_{key}(OrpheusRequest_{key} request)", [
-                f"if (request.epoch != mp_epoch || request.sequence != sequence_{sym})",
+                f"if (!mp_bound || request.epoch != mp_epoch || request.sequence != sequence_{sym})",
                 "    return ORPHEUS_ERR_PROCESSING;",
-                f"return orpheus_model_trigger_{key}(request.sequence);"])
+                f"return mp_trigger_{key}(request.sequence);"])
             deferred[key] = submits
         else:
+            function(entry, trigger)
             demo.extend(submits)
             demo.append(f"    if (orpheus_model_trigger_{key}(0)) return 3;")
 
@@ -226,7 +248,7 @@ def export_model(project, model_id, output, root, target="auto"):
                      f'            pending_{key}.sequence = 0;', '            continue;', '        }']
         demo += ['        break;', '    }']
     demo.extend(["    orpheus_model_teardown();", "    return 0;", "}"])
-    header = _model_header(model_id, ports, releases, declarations)
+    header = _model_header(model_id, ports, releases, declarations, output_tasks)
     for path, lines, mode in (("include/orpheus_model.h", header, "w"), ("src/main.c", demo, "w"),
                               ("src/orpheus_graph.c", code, "a")):
         with (output / path).open(mode, encoding="utf8", newline="\n") as file:

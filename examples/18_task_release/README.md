@@ -16,4 +16,23 @@
 
 每个目标至多有一个待处理请求。提前执行、重复执行、请求积压均会返回错误。串行调用约束同样适用于高优先级中断。实际中断配置、抢占控制及队列由宿主负责。
 
-独立导出模型时，用释放端口 ID 区分通知。下面的 [host.c](host.c) 用本地标记模拟异步通知和消费。复制到独立模型工程的 `src/main.c` 后编译运行，退出码 0 表示八拍计数和入口校验通过。
+## 独立模型的具名回调
+
+在已加载 MSVC x64 环境的 PowerShell 中，进入仓库根目录执行以下命令。导出目录应选用新的目录，复制示例会替换生成的最小调用程序。
+
+```powershell
+python -m orpheus_core.cli generate examples/18_task_release/project.yaml build/control-demo --model example.s18.control
+Copy-Item examples/18_task_release/host.c build/control-demo/src/main.c
+cmake -S build/control-demo -B build/control-demo/build -G Ninja -DCMAKE_C_COMPILER=cl
+cmake --build build/control-demo/build --target orpheus_generated_app
+./build/control-demo/build/orpheus_generated_app.exe
+```
+
+Windows 下请使用已加载 MSVC 环境的开发者终端。查看生成的 `include/orpheus_model.h` 和 [host.c](host.c)。注册完整回调表后，宿主只主动驱动 A，按值保存回调请求，再串行执行下表中的配对入口。
+
+| 来源 | 回调 | 请求类型 | 来源成功返回后的交付入口 |
+|---|---|---|---|
+| A | `on_release_B` | `OrpheusRequest_B` | `orpheus_model_run_B` |
+| B | `on_release_C` | `OrpheusRequest_C` | `orpheus_model_run_C` |
+
+退出码 0 表示八拍内完成 B 四次、C 一次。示例中的拍号判断只用于验证次数，调用由请求驱动。注册具名回调后不能用旧的序号入口代替请求交付。参见[模型头文件与交付约束](../../docs/HOW/reference/model-ports.md#从模型头文件对接任务)。
