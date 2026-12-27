@@ -170,3 +170,70 @@ int main(void) {
     app = _build(dest, tmp_path).with_name("orpheus_generated_app.exe")
     result = subprocess.run([app], cwd=tmp_path, encoding="utf8", capture_output=True)
     assert not result.returncode, f"{mode} 调用示例第 {result.returncode} 行断言失败"
+
+
+def test_model_header_and_typed_delivery(loader, tmp_path):
+    p = loader.load(EXAMPLE)
+    dest = tmp_path / "model"
+    export_model(p, p.extra["models"][0], dest, ROOT)
+    header = (dest / "include/orpheus_model.h").read_text(encoding="utf8")
+    assert "A -> ÷2 相位 1 -> release_B -> B" in header
+    assert "on_release_B -> orpheus_model_run_B(request)" in header
+    assert "B -> ÷4 相位 3 -> release_C -> C" in header
+    assert "需触发型，来自 release_B | 周期 48 帧 @ 48000 Hz" in header
+    assert "(*on_release_B)(void* user, OrpheusRequest_B request)" in header
+    app = _build(dest, tmp_path).with_name("orpheus_generated_app.exe")
+    subprocess.run([app], cwd=tmp_path, check=True)
+    (dest / "src/main.c").write_text("""
+#include "orpheus_model.h"
+#define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
+static OrpheusRequest_B b;
+static OrpheusRequest_C c;
+static int release_b(void* user, OrpheusRequest_B request) {
+    CHECK(user == &b);
+    CHECK(orpheus_model_run_B(request));
+    b = request;
+    return 0;
+}
+static int release_c(void* user, OrpheusRequest_C request) {
+    c = request;
+    return 0;
+}
+int main(void) {
+    OrpheusModelCallbacks callbacks = {0};
+    callbacks.user = &b;
+    callbacks.on_release_B = release_b;
+    CHECK(!orpheus_model_init());
+    CHECK(orpheus_model_set_callbacks(&callbacks));
+    callbacks.on_release_C = release_c;
+    CHECK(!orpheus_model_set_callbacks(&callbacks));
+    CHECK(!orpheus_model_trigger_A(1));
+    CHECK(!orpheus_model_trigger_A(2));
+    OrpheusRequest_B stale = b;
+    CHECK(stale.sequence == 1);
+    CHECK(!orpheus_model_run_B(b));
+    orpheus_model_teardown();
+    CHECK(!orpheus_model_init());
+    CHECK(!orpheus_model_set_callbacks(&callbacks));
+    for (unsigned i = 1; i <= 8; ++i) {
+        CHECK(!orpheus_model_trigger_A(i));
+        if (i % 2 == 0) {
+            CHECK(b.sequence == i/2 && b.epoch != stale.epoch);
+            CHECK(orpheus_model_run_B(stale));
+            OrpheusRequest_B wrong = b;
+            ++wrong.sequence;
+            CHECK(orpheus_model_run_B(wrong));
+            CHECK(!orpheus_model_run_B(b));
+            CHECK(orpheus_model_run_B(b));
+        }
+        CHECK(c.sequence == (i == 8));
+    }
+    CHECK(!orpheus_model_run_C(c));
+    CHECK(orpheus_model_run_C(c));
+    orpheus_model_teardown();
+    return 0;
+}
+""", encoding="utf8", newline="\n")
+    _build(dest, tmp_path)
+    result = subprocess.run([app], cwd=tmp_path)
+    assert result.returncode == 0, f"具名请求交付在第 {result.returncode} 行失败"

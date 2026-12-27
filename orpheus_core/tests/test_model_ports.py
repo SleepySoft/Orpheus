@@ -195,11 +195,16 @@ def test_two_inputs_and_trigger_output(loader, tmp_path):
     p = loader.load_document(doc, EXAMPLE)
     dest = tmp_path / "model"
     export_model(p, "demo.amp", dest, ROOT)
+    header = (dest / "include/orpheus_model.h").read_text(encoding="utf8")
+    assert "音频输入 in -> ref" in header and "普通触发输出 done" in header
+    assert "2 通道 × 24 帧 @ 48000 Hz | f32 | count = 48" in header
+    assert "OrpheusModelCallbacks" not in header
     (dest / "src/main.c").write_text("""
 #include "orpheus_model.h"
 #define CHECK(expr) do { if (!(expr)) return __LINE__; } while(0)
 int main(void) {
-    float a[48] = {0.5f}, b[48] = {-0.25f}, y[48];
+    float a[ORPHEUS_AUDIO_in_SAMPLES] = {0.5f}, b[ORPHEUS_AUDIO_ref_SAMPLES] = {-0.25f}, y[ORPHEUS_AUDIO_out_SAMPLES];
+    CHECK(ORPHEUS_TASK_tick_FRAMES == 24 && ORPHEUS_TASK_tick_REFERENCE_HZ == 48000);
     CHECK(!orpheus_model_init());
     CHECK(orpheus_model_trigger_tick(0));
     CHECK(orpheus_model_submit_in(0,a,47));
