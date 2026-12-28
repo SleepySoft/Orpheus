@@ -410,6 +410,7 @@ target_compile_definitions(dynamic PRIVATE DYNAMIC)
 target_include_directories(dynamic PRIVATE "{ROOT.as_posix()}/orpheus_runtime/include" "{ROOT.as_posix()}/orpheus_abi/include")
 add_library(sequence_runtime STATIC
     "{ROOT.as_posix()}/orpheus_runtime/src/runtime.cpp"
+    "{ROOT.as_posix()}/orpheus_runtime/src/model_resources.cpp"
     "{ROOT.as_posix()}/orpheus_runtime/src/plan.cpp"
     "{ROOT.as_posix()}/orpheus_runtime/src/loader.cpp"
     "{ROOT.as_posix()}/orpheus_runtime/src/runtime_bridge.cpp")

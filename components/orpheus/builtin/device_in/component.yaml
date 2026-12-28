@@ -25,6 +25,6 @@ interfaces:
     widget: select
     options: [{value: microphone, label: 麦克风/线路输入}, {value: loopback, label: 系统声音（Loopback）}]
     update_policy: restart_required
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  sample_rate: {name: 采样率, type: int, default: 0, range: [0, 192000], description: "0继承图采样率，非0驱动图速率；设备能力由宿主校验。", update_policy: restart_required, affects_signature: true}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  sample_rate: {export: true, name: 采样率, type: int, default: 0, range: [0, 192000], description: "0继承图采样率，非0驱动图速率；设备能力由宿主校验。", update_policy: restart_required, affects_signature: true}
 execution: {sample_rate_independent: false, supports_inplace: false, realtime_safe: true}

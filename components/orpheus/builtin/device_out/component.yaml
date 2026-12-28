@@ -15,6 +15,6 @@ algorithm: {lifecycle: [prepare]}
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   device: {name: 播放设备, type: string, default: "", capacity: 1024, widget: select, options_source: devices, update_policy: restart_required}
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  sample_rate: {name: 采样率, type: int, default: 0, range: [0, 192000], description: "0继承图速率，非0须与实际图速率一致；设备能力由宿主校验。", update_policy: restart_required, affects_signature: true}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  sample_rate: {export: true, name: 采样率, type: int, default: 0, range: [0, 192000], description: "0继承图速率，非0须与实际图速率一致；设备能力由宿主校验。", update_policy: restart_required, affects_signature: true}
 execution: {sample_rate_independent: false, supports_inplace: false, realtime_safe: true}

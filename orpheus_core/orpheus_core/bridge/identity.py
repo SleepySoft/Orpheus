@@ -64,6 +64,8 @@ def build_identity(plan) -> dict[str, int]:
         graph_payload["task_release_routes"] = plan.task_release_routes
     if getattr(plan, "task_release_targets", None):
         graph_payload["task_release_targets"] = plan.task_release_targets
+    if getattr(plan, "resources", None):
+        graph_payload["resource_layout"] = plan.resources["fingerprint"]
     plan_payload = {
         **graph_payload,
         "tasks": plan.tasks,

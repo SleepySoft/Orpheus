@@ -18,12 +18,14 @@ interfaces:
     drive_port_no: 1
   value_slot: {name: 常量值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   value:
+    export: true
     name: 常量值
     type: float
     default: 1.0
     update_policy: block_boundary
     readback: true
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

@@ -23,6 +23,7 @@ interfaces:
     channels: param:rows
     drive_port_no: 1
   rows:
+    export: true
     name: 输出行数
     type: int
     default: 2
@@ -30,6 +31,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   cols:
+    export: true
     name: 输入列数
     type: int
     default: 2
@@ -37,6 +39,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   matrix:
+    tune: true
     name: 矩阵系数
     type: string
     default: "1, 0, 0, 1"

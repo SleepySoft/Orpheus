@@ -76,6 +76,7 @@ static void default_parameters(orpheus_builtin_gain_Parameters* p) {
 }
 static int resource_count_gains(const orpheus_builtin_gain_Parameters* p, uint32_t* count) {
     (void)p; uint32_t product=1;
+    if (!(p->gain_mode==2)) { *count=0; return ORPHEUS_OK; }
     int64_t dimension0=p->channels;
     if (dimension0<1 || (uint64_t)dimension0>32u/product) return ORPHEUS_ERR_INVALID_ARG;
     product*=(uint32_t)dimension0;
@@ -307,6 +308,7 @@ int orpheus_builtin_gain_register_gains(orpheus_builtin_gain_State* s, const Orp
     orpheus_builtin_gain_Parameters current; snapshot_parameters(s, &current);
     uint32_t count_gains;
     if (resource_count_gains(&current, &count_gains)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
+    if (!count_gains) return ORPHEUS_OK;
     if (ORPHEUS_REG_ARRAY(reg, s, algorithm.per_channel_gains, count_gains, ORPHEUS_SLOT_BULK, "gains", "逐通道线性增益", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;

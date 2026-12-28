@@ -44,6 +44,15 @@ RuntimeBridgeEndpoint::RuntimeBridgeEndpoint(
     backend.fault_get = [](void* c,size_t i,OrpheusFaultRecord* r)->int { return static_cast<Context*>(c)->runtime->fault_get(i,r); };
     backend.fault_clear = [](void* c,size_t i,uint32_t g,uint32_t m)->int { return static_cast<Context*>(c)->runtime->fault_clear(i,g,m); };
     backend.dispatch = runtime.ready() ? dispatch : nullptr;
+    if (runtime.ready() && !plan.resource_fingerprint.empty()) {
+        backend.resource_fingerprint = plan.resource_fingerprint.c_str();
+        backend.resource = [](void* c, uint32_t id, uint32_t offset, uint32_t size,
+                              int write, void* data) -> int {
+            auto* rt = static_cast<Context*>(c)->runtime;
+            return write ? rt->resource_write(id, offset, size, data)
+                         : rt->resource_read(id, offset, size, data);
+        };
+    }
     backend.map_count = map_count;
     backend.map_get = map_get;
     backend.request_stop = request_stop;

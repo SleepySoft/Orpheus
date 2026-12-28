@@ -8,6 +8,12 @@
 
 namespace orpheus {
 
+struct ResourceSpec {
+    std::string node, key, port;
+    uint32_t id, size, offset, count, blocks;
+    uint8_t source, type, access, bulk;
+};
+
 struct HostPortConfig {
     std::string port, slot, status, access;
     bool connected = false;
@@ -157,6 +163,9 @@ struct Plan {
     std::vector<GraphParameterConfig> graph_parameter_slots;
     std::vector<ModuleConfig> modules;
     std::vector<IdMapEntry> id_map;
+    std::vector<ResourceSpec> resources;
+    uint32_t tune_bytes = 0;
+    std::string resource_fingerprint;
     std::vector<ControlLinkConfig> control_links;
     uint64_t bridge_graph_hash = 0;
     uint64_t bridge_plan_hash = 0;

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import shutil
 import uuid
+import time
 import json
 from pathlib import Path
 
@@ -186,6 +187,12 @@ def test_builtin_probes_fit_bridge_core_profile(registry: Registry) -> None:
             if id_kind_of(parameter) != "PROBE":
                 continue
             count = int(parameter.get("count", 1) or 1)
+            if (component.id, parameter["id"]) == ("orpheus.builtin.probe_bulk", "values"):
+                # 该观测数组使用只读分片协议，下方容量审计同时检查其运行槽。
+                assert count == 1024 and parameter.get("access") == "read"
+                assert any(s["id"] == "values" and s["count"] == count
+                           for s in component.manifest.get("bulk_slots", []))
+                continue
             if parameter.get("type") == "string":
                 actual_string_probes.add((component.id, parameter["id"]))
             else:
@@ -206,6 +213,8 @@ def test_oversized_bulk_slots_require_bridge_fragmentation(registry: Registry) -
 
     assert oversized == {
         ("orpheus.builtin.host_audio", "samples", 8192),
+        ("orpheus.builtin.host_tone", "samples", 8192),
+        ("orpheus.builtin.probe_bulk", "values", 1024),
         ("orpheus.builtin.buffer_source", "samples", 8192),
         ("orpheus.builtin.embed_in", "samples", 65536),
         ("orpheus.builtin.embed_out", "samples", 65536),
@@ -374,3 +383,36 @@ def test_generated_nested_arena_runs() -> None:
         assert (gen / "include" / "orpheus_ids.h").exists()
         assert (gen / "src" / "orpheus_id_map.c").exists()
         assert (gen / "memory_map.md").exists()
+
+
+@pytest.mark.skipif(not (ROOT / "build/orpheus_runtime.exe").exists(), reason="需构建动态宿主")
+def test_fragmented_probe_bulk(tmp_path, registry):
+    graph = Graph(nodes={
+        "root": Node("root", "orpheus.builtin.task_source", params={"period_frames": 128}),
+        "array": Node("array", "orpheus.builtin.bulk_constant",
+                      params={"elements": 1024, "values": ",".join(map(str, range(1024)))}),
+        "probe": Node("probe", "orpheus.builtin.probe_bulk", params={"elements": 1024}),
+    }, connections=[
+        Connection(PortRef("root", "out"), PortRef("array", "tick")),
+        Connection(PortRef("array", "out"), PortRef("probe", "in")),
+    ])
+    plan = GraphCompiler(registry).compile(Project(graph=graph, flow_mode="task_sequence"))
+    path = tmp_path / "probe.json"
+    path.write_text(json.dumps(vars(plan)), encoding="utf8")
+    session = ProcessBridgeSession(
+        [str(ROOT / "build/orpheus_runtime.exe"), str(path), str(ROOT / "build/components"),
+         "--bridge-stdio", "--pace"], tmp_path, plan.id_map,
+        expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+        expected_graph_hash=plan.bridge_identity["graph_hash"],
+        log_path=tmp_path / "fragment.log", probe_interval=0.0)
+    try:
+        assert session.capabilities.bulk_fragment
+        deadline = time.monotonic() + 3
+        while True:
+            values = session.read_bulk("probe", "values")
+            if values[-1] or time.monotonic() >= deadline:
+                break
+            time.sleep(0.01)
+        assert values == list(range(1024))
+    finally:
+        session.stop()

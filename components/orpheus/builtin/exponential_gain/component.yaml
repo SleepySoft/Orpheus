@@ -26,6 +26,7 @@ interfaces:
     drive_divide: 1
     optional: true
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -34,6 +35,7 @@ interfaces:
     affects_signature: true
   target_gain_slot: {name: 目标增益槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   target_gain:
+    export: true
     name: 目标增益
     type: float
     default: 1.0
@@ -43,6 +45,7 @@ interfaces:
     persistent: true
   ramp_coefficient_slot: {name: 每样本指数乘数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   ramp_coefficient:
+    export: true
     name: 每样本指数乘数
     type: float
     default: 1.0
@@ -52,6 +55,7 @@ interfaces:
     persistent: true
   remaining_blocks_slot: {name: 剩余调用块数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   remaining_blocks:
+    export: true
     name: 剩余调用块数
     type: float
     default: 0.0
@@ -62,21 +66,25 @@ interfaces:
     readback: true
     persistent: true
   initial_gain:
+    export: true
     name: 初始增益
     type: float
     default: 1.0
     update_policy: restart_required
   min_gain:
+    export: true
     name: 指数起点下限
     type: float
     default: 4.7315126e-7
     update_policy: restart_required
   snap_threshold:
+    export: true
     name: 目标吸附阈值
     type: float
     default: 1.0e-9
     update_policy: restart_required
   remaining:
+    export: true
     name: 剩余块数
     type: float
     default: 0.0
@@ -88,6 +96,7 @@ interfaces:
     readonly: true
     persistent: false
   current_gain:
+    export: true
     name: 当前增益
     type: float
     default: 1.0

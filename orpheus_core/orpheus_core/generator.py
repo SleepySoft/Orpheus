@@ -450,6 +450,8 @@ class CodeGenerator:
 
         # 生成路径控制 API + BULK 双 bank（可选：仅工程 double_bank 生效的槽产出影子）
         self._generate_control(plan, include_dir, src_dir)
+        from .resource_codegen import generate_resources
+        generate_resources(self, plan, include_dir, src_dir)
 
         # Generate CMakeLists.txt
         self._generate_bridge_backend(plan, include_dir, src_dir, output_dir)
@@ -541,6 +543,7 @@ class CodeGenerator:
             '#include "orpheus_control.h"',
             '#include "orpheus_graph.h"',
             '#include "orpheus_id_map.h"',
+            '#include "orpheus_resources.h"',
             "",
             "static OrpheusBridgeEndpoint g_endpoint;",
             "static OrpheusFaultAtomic g_execution_state;",
@@ -560,6 +563,10 @@ class CodeGenerator:
             "    uint8_t* response, size_t response_cap, size_t* response_len) {",
             "    (void)context;",
             "    return orpheus_control_message(request, request_len, response, response_cap, response_len);",
+            "}",
+            "static int backend_resource(void* c, uint32_t id, uint32_t offset, uint32_t size, int write, void* data) {",
+            "    (void)c; return write ? orpheus_resource_write(id, offset, size, data)",
+            "                         : orpheus_resource_read(id, offset, size, data);",
             "}",
             "static size_t backend_map_count(void* context) {",
             f"    (void)context; return {len(wire_map)}u;",
@@ -601,6 +608,8 @@ class CodeGenerator:
             "    backend.fault_get = backend_fault_get;",
             "    backend.fault_clear = backend_fault_clear;",
             "    backend.dispatch = backend_dispatch;",
+            "    backend.resource = backend_resource;",
+            "    backend.resource_fingerprint = orpheus_resource_fingerprint();",
             "    backend.map_count = backend_map_count; backend.map_get = backend_map_get;",
             "    backend.request_stop = backend_request_stop;",
             "    backend.bulk_target = backend_bulk_target;",
@@ -673,6 +682,7 @@ class CodeGenerator:
                 ["stdio", "pipe", "tcp"] if plan.target != "dsp" else ["stdio"]
             ),
             "id_map": plan.id_map,
+            "resources": plan.resources,
             "clock_domains": getattr(plan, "clock_domains", []),
             "trigger_groups": getattr(plan, "trigger_groups", []),
             "sport_bindings": getattr(plan, "sport_bindings", []),
@@ -1042,6 +1052,7 @@ class CodeGenerator:
             lines.append('static OrpheusArena g_arena;')
             lines.append('')
 
+        lines.append('#include "orpheus_resources.inc"')
         for nid in sport_in_nodes + sport_out_nodes:
             s = self._sanitized_node_id(nid)
             cfg = plan.node_configs[nid]
@@ -1639,6 +1650,8 @@ class CodeGenerator:
                 if releases[sym].get("snapshot_" + direction):
                     lines.append(f'    last_{direction}_{sym} = 0;')
             lines.append(f'    pending_{sym} = 0; sequence_{sym} = 0;')
+        lines.append('    rc = resource_init();')
+        lines.append('    if (rc) return orpheus_graph_init_fail("resources", "", "", rc);')
         lines.append('    g_graph_initialized = 1;')
         lines.append('    return ORPHEUS_OK;')
         lines.append('}')
@@ -2219,6 +2232,10 @@ class CodeGenerator:
                 '        return ORPHEUS_ERR_INVALID_ARG;',
             ])
             for port, number in cfg.get("output_drive_ports", {}).items():
+                for i, e in enumerate(plan.resources.get("entries", [])):
+                    if e.get("port") == port and e["node"] == nid:
+                        definitions.append(f'    if (output_port == {number}u) orpheus_resource_capture('
+                                           f'&resource_bindings[{i}], &resource_items[{i}], delivery);')
                 slots = [(i, s) for i, s in enumerate(plan.graph_parameter_slots)
                          if s.get("source_node") == nid and s.get("source_port") == port]
                 if not slots:
@@ -2489,7 +2506,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         lines.append('static DWORD WINAPI orpheus_bridge_process_worker(LPVOID arg) {')
         lines.append('    (void)arg;')
         lines.append('    int failed=0; uint32_t processed=0;')
-        lines.append('    while (InterlockedCompareExchange(&g_bridge_stop, 0, 0) == 0 && processed++<g_bridge_blocks) {')
+        lines.append('    while (InterlockedCompareExchange(&g_bridge_stop, 0, 0) == 0 && !orpheus_generated_quiesced() && processed++<g_bridge_blocks) {')
         lines.append(f'        if (orpheus_generated_process({tick}) != ORPHEUS_OK) failed=1;')
         lines.append('    }')
         lines.append('    orpheus_generated_bridge_mark_complete();')
@@ -2508,7 +2525,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         lines.append('static void* orpheus_bridge_process_worker(void* arg) {')
         lines.append('    (void)arg;')
         lines.append('    int failed=0; uint32_t processed=0;')
-        lines.append('    while (!orpheus_cli_should_stop() && processed++<g_bridge_blocks) {')
+        lines.append('    while (!orpheus_cli_should_stop() && !orpheus_generated_quiesced() && processed++<g_bridge_blocks) {')
         lines.append(f'        if (orpheus_generated_process({tick}) != ORPHEUS_OK) failed=1;')
         lines.append('    }')
         lines.append('    orpheus_generated_bridge_mark_complete();')
@@ -3661,6 +3678,8 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             'void orpheus_control_commit_bulk(void);',
             'void orpheus_control_commit_bulk_task(const char* task);',
             'void orpheus_control_commit_bulk_slot(const char* node, const char* key);',
+            'int orpheus_control_read_slice(const char* node, const char* key, void* out, size_t offset, size_t size);',
+            'int orpheus_control_bulk_matches(const char* node, const char* key, uint32_t type, size_t count, size_t bytes);',
             'size_t orpheus_control_bulk_count(const char* node, const char* key);',
             'size_t orpheus_control_bulk_count_id(uint32_t id);',
             'int orpheus_control_write_bulk(const char* node, const char* key, const void* data, size_t count);',
@@ -3894,6 +3913,22 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             '    return ORPHEUS_OK;',
             '}',
             '',
+        ])
+        c.extend([
+            'int orpheus_control_read_slice(const char* node, const char* key, void* out, size_t offset, size_t size) {',
+            '    if (!orpheus_control_resource_readable(node, key)) return ORPHEUS_ERR_UNSUPPORTED;',
+            '    OrpheusGenSlot* s = orpheus_control_find(node, key);',
+            '    if (!s || !s->state || !out || !s->size || s->count > SIZE_MAX / s->size ||',
+            '        (s->kind != ORPHEUS_SLOT_BULK && s->kind != ORPHEUS_SLOT_PROBE) ||',
+            '        offset > s->count * s->size || size > s->count * s->size - offset) return ORPHEUS_ERR_INVALID_ARG;',
+            '    memcpy(out, (const char*)s->state + s->offset + offset, size);',
+            '    return ORPHEUS_OK;',
+            '}',
+            'int orpheus_control_bulk_matches(const char* node, const char* key, uint32_t type, size_t count, size_t bytes) {',
+            '    OrpheusGenSlot* s = orpheus_control_find(node, key);',
+            '    return s && count && s->count == count && s->type == type &&',
+            '           s->size == bytes / count && bytes % count == 0;',
+            '}',
         ])
         c.append('size_t orpheus_control_bulk_count(const char* node, const char* key) {')
         c.append('    OrpheusGenSlot* s = orpheus_control_find(node, key);')

@@ -23,6 +23,7 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -30,12 +31,14 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   order:
+    export: true
     name: 多项式阶数
     type: int
     default: 1
     range: [1, 16]
     update_policy: restart_required
   coefs_mode:
+    export: true
     name: 系数模式
     type: string
     default: shared
@@ -45,6 +48,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   coefs:
+    tune: true
     name: 系数（b0至bN，然后a1至aN，a0固定1）
     type: string
     default: "1,0,0"
@@ -60,6 +64,7 @@ interfaces:
       storage: algorithm.shared
       double_bank: true
   initial_coefs_per_channel:
+    tune: true
     name: 逐通道系数初值（空值使用coefs）
     type: string
     default: ""
@@ -78,6 +83,7 @@ interfaces:
       double_bank: true
   processing_enabled_slot: {name: 处理使能（0输出正零并冻结历史）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   processing_enabled:
+    export: true
     name: 处理使能（0输出正零并冻结历史）
     type: int
     default: 1

@@ -26,6 +26,7 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -33,12 +34,14 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   pool_size_samples:
+    export: true
     name: 共享池样本容量
     type: int
     default: 600
     range: [1, 192000]
     update_policy: restart_required
   delays_i32:
+    tune: true
     name: 各通道整数延迟
     type: int
     kind: bulk
@@ -57,6 +60,7 @@ interfaces:
     description: 初始全零；int32数组，逐项0到池容量。允许池地址重叠，不自动整理旧历史
   enabled_slot: {name: 启用延迟（停用冻结历史并走干声）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   enabled:
+    export: true
     name: 启用延迟（停用冻结历史并走干声）
     type: bool
     default: true

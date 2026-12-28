@@ -15,8 +15,8 @@ interfaces:
   in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", process: true}
   tick: {direction: input, type: trigger, process: true}
   out: {direction: output, type: bulk, sample_format: f32, channels: "param:channels*2", block_size: "param:elements", drive_port_no: 1}
-  channels: {name: 输入通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  elements: {name: 每通道元素数, type: int, default: 129, range: [1, 65536], update_policy: restart_required, affects_signature: true}
-  total: {name: 互补总量, type: float, default: 1.0, update_policy: restart_required}
+  channels: {export: true, name: 输入通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  elements: {export: true, name: 每通道元素数, type: int, default: 129, range: [1, 65536], update_policy: restart_required, affects_signature: true}
+  total: {export: true, name: 互补总量, type: float, default: 1.0, update_policy: restart_required}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

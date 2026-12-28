@@ -16,6 +16,7 @@ interfaces:
     channels: param:channels
     process: true
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

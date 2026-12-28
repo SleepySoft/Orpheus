@@ -40,12 +40,14 @@ interfaces:
     update_policy: restart_required
   x_slot: {name: 输入值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   x:
+    export: true
     name: 输入值
     type: float
     default: 0.0
     range: [-1000000000.0, 1000000000.0]
     update_policy: immediate
   y:
+    export: true
     name: 输出值
     type: float
     default: 0.0
@@ -55,6 +57,7 @@ interfaces:
     readback: true
     update_policy: immediate
   history:
+    export: true
     name: 输出历史
     type: string
     default: "[]"
@@ -65,6 +68,7 @@ interfaces:
     readback: true
     update_policy: immediate
   channels:
+    export: true
     name: 通道数
     type: int
     default: 1

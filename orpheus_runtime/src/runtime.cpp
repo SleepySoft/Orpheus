@@ -803,6 +803,8 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                              &task.periods, &task.phases);
         if (result != ORPHEUS_OK) return result;
     }
+    result = init_resources();
+    if (result != ORPHEUS_OK) return result;
     ready_ = true;
     return ORPHEUS_OK;
 }
@@ -2240,6 +2242,14 @@ int Runtime::publish_outlet(OrpheusChainNode* node, const OrpheusChainRun* run,
                 continue;
             runtime.task_bridge_push(*bridge, buffer);
         }
+    }
+    if (!runtime.port_probes_.empty()) {
+        auto probes = runtime.port_probes_.find(node_id);
+        if (probes != runtime.port_probes_.end())
+            for (auto& pair : probes->second)
+                if (pair.first == output_port)
+                    orpheus_resource_capture(&runtime.resource_bindings_[pair.second],
+                                             &runtime.resources_[pair.second], delivery);
     }
     // The offline observer sees the actual named delivery before downstream
     // processing can overwrite or reuse its borrowed buffer.

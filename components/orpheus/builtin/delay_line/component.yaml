@@ -32,6 +32,7 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -39,12 +40,14 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   max_delay_samples:
+    export: true
     name: 最大延迟样本数
     type: int
     default: 4800
     range: [1, 192000]
     update_policy: restart_required
   delays_samples:
+    tune: true
     name: 每通道延迟样本数
     type: string
     default: ''
@@ -63,6 +66,7 @@ interfaces:
       auto_register: false
   delay_samples_slot: {name: 公共延迟样本数（-1使用逐通道配置）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   delay_samples:
+    export: true
     name: 公共延迟样本数（-1使用逐通道配置）
     type: int
     default: -1
@@ -71,6 +75,7 @@ interfaces:
     bindable: true
     description: 非负整数统一控制所有通道，不能超过本实例max_delay_samples；-1恢复逐通道BULK配置，不清空历史
   delay_vector_mode:
+    export: true
     name: 逐通道配置类型（0浮点样本，1整数样本）
     type: int
     default: 0
@@ -85,6 +90,7 @@ interfaces:
     description: 空字符串保留delays_i32配置数组（默认全零）；否则必须按通道数提供完整整数CSV，仅用于初始化
     capacity: 2048
   delays_i32:
+    tune: true
     name: 每通道整数延迟样本数
     type: int
     kind: bulk

@@ -16,6 +16,6 @@ interfaces:
   tick: {direction: input, type: trigger, process: true}
   in: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest}
   out: {direction: output, type: trigger, drive_port_no: 1}
-  mode: {name: 边沿模式, type: int, default: 0, range: [0, 2], update_policy: restart_required}
+  mode: {export: true, name: 边沿模式, type: int, default: 0, range: [0, 2], update_policy: restart_required}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

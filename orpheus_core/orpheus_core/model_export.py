@@ -11,7 +11,7 @@ def _label(value):
 
 
 def _model_header(model_id, ports, releases, declarations, output_tasks):
-    lines = ['#pragma once', '#include <stdint.h>']
+    lines = ['#pragma once', '#include "orpheus_resources.h"', '#include <stdint.h>']
     if releases:
         lines.append('#include "orpheus_graph.h"')
     lines += ['', '#ifdef __cplusplus', 'extern "C" {', '#endif', '',

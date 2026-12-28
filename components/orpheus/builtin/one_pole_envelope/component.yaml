@@ -16,5 +16,5 @@ interfaces:
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
   gains: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: 1, drive_port_no: 2}
   audio: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 3}
-  channels: {name: 包络通道数, type: int, default: 20, range: [1, 128], update_policy: restart_required, affects_signature: true}
+  channels: {export: true, name: 包络通道数, type: int, default: 20, range: [1, 128], update_policy: restart_required, affects_signature: true}
 execution: {realtime_safe: true, supports_inplace: false}

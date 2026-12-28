@@ -31,6 +31,7 @@ interfaces:
     readback: false
     update_policy: restart_required
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -38,6 +39,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   taps:
+    export: true
     name: 抽头数
     type: int
     default: 0

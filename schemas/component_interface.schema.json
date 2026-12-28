@@ -266,6 +266,8 @@
             {"type": "string", "pattern": "^(?:param:[A-Za-z][A-Za-z0-9_]*|config:frames)$"}
           ]}
         },
+        "export": {"type": "boolean", "description": "主动导出资源，缺省仅供内部使用"},
+        "tune": {"type": "boolean", "description": "导出到连续标定区，隐含导出"},
         "bindable": {"type": "boolean"},
         "control_source": {"type": "boolean"},
         "kind": {"enum": ["setting", "command", "bulk", "probe", "state"]},

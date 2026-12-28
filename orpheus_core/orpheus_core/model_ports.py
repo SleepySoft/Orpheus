@@ -267,7 +267,12 @@ def isolated_model(project, model_id, target="auto"):
     anchors = {"model:" + p["id"]: (next((b["endpoint"].split(":")[0] for b in flat.interface_bindings
                 if b["origin"] == "model:" + p["id"]), "drive_" + p["id"]), p["drive"]) for p in drives}
     finish_deliveries(plan, rows, anchors, project.registry)
-    if rows:
-        from .bridge.identity import build_identity
-        plan.bridge_identity = build_identity(plan)
+    from .model_resources import build_resources
+    selections = project.extra.get("model_resources", {})
+    if not isinstance(selections, dict):
+        raise CompileError("model_resources 必须按模型 ID 配置")
+    options = selections.get(model_id, {})
+    plan.resources = build_resources(plan, project.registry, options, standalone=True)
+    from .bridge.identity import build_identity
+    plan.bridge_identity = build_identity(plan)
     return plan, ports

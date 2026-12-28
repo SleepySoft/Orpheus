@@ -24,6 +24,7 @@ interfaces:
     drive_port_no: 1
     drive_divide: 1
   delay_ms:
+    export: true
     name: 延迟时间
     type: float
     default: 100.0
@@ -32,12 +33,14 @@ interfaces:
     update_policy: restart_required
   mix_slot: {name: 混合比槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   mix:
+    export: true
     name: 混合比
     type: float
     default: 0.5
     range: [0.0, 1.0]
     update_policy: smoothed
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

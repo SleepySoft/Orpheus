@@ -182,6 +182,11 @@ void orpheus_bridge_endpoint_init(
     if(!(endpoint->hello.capabilities&ORPHEUS_BRIDGE_CAP_TUNING_HOT_APPLY))
         endpoint->hello.capabilities &= ~ORPHEUS_BRIDGE_CAP_TUNING_HOT_BULK;
 
+    endpoint->hello.capabilities &= ~ORPHEUS_BRIDGE_CAP_RESOURCES;
+    if (endpoint->backend.resource && endpoint->backend.execution_state &&
+        endpoint->backend.resource_fingerprint && strlen(endpoint->backend.resource_fingerprint) == 64u &&
+        endpoint->hello.max_message >= 92u)
+        endpoint->hello.capabilities |= ORPHEUS_BRIDGE_CAP_RESOURCES;
     endpoint->hello.capabilities &= ~ORPHEUS_BRIDGE_CAP_BULK_FRAGMENT;
     if (endpoint->hello.max_message >= 32u) {
         endpoint->bulk = orpheus_bridge_bulk_create(
@@ -264,6 +269,30 @@ int orpheus_bridge_endpoint_process(
             result = bridge_response(&request, 0u, &endpoint->stats,
                 sizeof(endpoint->stats), response, response_cap, response_len);
             break;
+        case ORPHEUS_BRIDGE_ROUTE_RESOURCES: {
+            /* 64 字符布局指纹 + 小端 id/offset/size/write。与旧槽路由完全隔离。 */
+            uint32_t args[4] = {0};
+            if (payload_len >= 80u) memcpy(args, payload + 64u, sizeof(args));
+            const uint32_t id = args[0], offset = args[1], size = args[2], write = args[3];
+            const uint32_t state = endpoint->backend.execution_state
+                ? endpoint->backend.execution_state(endpoint->backend.context) : 0u;
+            if (!(endpoint->hello.capabilities & ORPHEUS_BRIDGE_CAP_RESOURCES) ||
+                (state != 1 && state != 3) || (id >> 28) >= 3 || write > 1 ||
+                (write && !(endpoint->identity.flags & ORPHEUS_BRIDGE_IDENTITY_FLAG_WRITABLE)) ||
+                !size || size > ORPHEUS_BRIDGE_MAX_MESSAGE - 8u ||
+                payload_len != 80u + (write ? ((size + 3u) & ~3u) : 0u) ||
+                memcmp(payload, endpoint->backend.resource_fingerprint, 64u) ||
+                (!write && 8u + ((size + 3u) & ~3u) > response_cap)) {
+                result = bridge_response(&request, ORPHEUS_MSG_FLAG_ERROR, NULL, 0,
+                                         response, response_cap, response_len);
+                break;
+            }
+            int rc = endpoint->backend.resource(endpoint->backend.context, id, offset, size, (int)write,
+                write ? (void*)(payload + 80u) : (void*)(response + sizeof(request)));
+            result = bridge_response(&request, rc ? ORPHEUS_MSG_FLAG_ERROR : 0u, NULL,
+                                     (rc || write) ? 0u : size, response, response_cap, response_len);
+            break;
+        }
         case ORPHEUS_BRIDGE_ROUTE_HOST_AUDIO: {
             OrpheusBridgeHostAudioStatus status;
             memset(&status, 0, sizeof(status));

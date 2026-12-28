@@ -10,8 +10,8 @@ description: "Observe a contiguous f32 bulk array as a read-only runtime probe; 
 algorithm: {lifecycle: [validate, prepare, reset]}
 interfaces:
   in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", process: true}
-  channels: {name: Channels, type: int, default: 1, range: [1, 128], update_policy: restart_required, affects_signature: true}
-  elements: {name: Elements per channel, type: int, default: 1, range: [1, 1024], update_policy: restart_required, affects_signature: true}
-  values: {name: Observed values, type: float, count: 1024, kind: probe, access: read, persistent: false, update_policy: immediate, readback: true}
+  channels: {export: true, name: Channels, type: int, default: 1, range: [1, 128], update_policy: restart_required, affects_signature: true}
+  elements: {export: true, name: Elements per channel, type: int, default: 1, range: [1, 1024], update_policy: restart_required, affects_signature: true}
+  values: {export: true, name: Observed values, type: float, count: 1024, kind: probe, access: read, persistent: false, update_policy: immediate, readback: true}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

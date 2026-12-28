@@ -12,8 +12,8 @@ algorithm:
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  window_size: {name: FFT 窗口, type: int, default: 1024, range: [64, 4096], update_policy: restart_required}
-  spectrum: {name: 频谱, type: float, count: 1023, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  window_size: {export: true, name: FFT 窗口, type: int, default: 1024, range: [64, 4096], update_policy: restart_required}
+  spectrum: {export: true, name: 频谱, type: float, count: 1023, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
 memory: {state_size: 0, scratch_size: 0, alignment: 8}
 execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: true, realtime_safe: true}

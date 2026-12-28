@@ -30,6 +30,7 @@ interfaces:
     block_size: param:output_frames
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -37,6 +38,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   factor:
+    export: true
     name: 拆分份数
     type: int
     default: 4
@@ -44,15 +46,16 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   output_frames:
+    export: true
     name: 每次读取帧数
     type: int
     default: 32
     range: [1, 65536]
     update_policy: restart_required
     affects_signature: true
-  available_frames: {name: 待读帧数, type: int, default: 0, kind: probe, access: read, persistent: false}
-  underflows: {name: 欠载次数, type: int, default: 0, kind: probe, access: read, persistent: false}
-  overflows: {name: 未读覆盖次数, type: int, default: 0, kind: probe, access: read, persistent: false}
+  available_frames: {export: true, name: 待读帧数, type: int, default: 0, kind: probe, access: read, persistent: false}
+  underflows: {export: true, name: 欠载次数, type: int, default: 0, kind: probe, access: read, persistent: false}
+  overflows: {export: true, name: 未读覆盖次数, type: int, default: 0, kind: probe, access: read, persistent: false}
 execution:
   sample_rate_independent: true
   supports_inplace: false

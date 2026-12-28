@@ -21,9 +21,9 @@ interfaces:
     sample_rate: "param:sample_rate"
     process: true
     host_binding: {slot: samples, access: read, status: valid}
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  sample_rate: {name: 采样率, type: int, default: 48000, range: [1000, 192000], unit: Hz, update_policy: restart_required, affects_signature: true}
-  valid: {name: 已捕获输出块, type: bool, default: false, kind: probe, access: read, update_policy: immediate, readback: true, persistent: false}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  sample_rate: {export: true, name: 采样率, type: int, default: 48000, range: [1000, 192000], unit: Hz, update_policy: restart_required, affects_signature: true}
+  valid: {export: true, name: 已捕获输出块, type: bool, default: false, kind: probe, access: read, update_policy: immediate, readback: true, persistent: false}
   audio_storage:
     name: 平台输出存储
     type: string

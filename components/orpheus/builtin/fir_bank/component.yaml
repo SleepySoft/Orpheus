@@ -23,6 +23,7 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -30,6 +31,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   num_taps:
+    export: true
     name: 每通道系数跨度
     type: int
     default: 1
@@ -43,6 +45,7 @@ interfaces:
     default: ""
     update_policy: restart_required
   coefs_mode:
+    export: true
     name: 系数模式
     type: string
     capacity: 16
@@ -52,6 +55,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   num_filters:
+    export: true
     name: 系数集数量（banked模式）
     type: int
     default: 1
@@ -65,6 +69,7 @@ interfaces:
     default: ""
     update_policy: restart_required
   filter_indices_i32:
+    tune: true
     name: 每通道活动系数集索引
     type: int
     kind: bulk
@@ -81,6 +86,7 @@ interfaces:
     readback: true
     bulk: {double_bank: true, auto_register: false, when: {coefs_mode: banked}, update_policy: block_boundary}
   coefs:
+    tune: true
     name: 初始系数（最新样本至最旧样本）
     type: string
     capacity: 65536
@@ -98,6 +104,7 @@ interfaces:
       double_bank: true
       when: {coefs_mode: shared}
   initial_coefs_per_channel:
+    tune: true
     name: 逐通道系数初值（空值使用coefs）
     type: string
     capacity: 65536
@@ -115,6 +122,7 @@ interfaces:
       double_bank: true
       when: {coefs_mode: per_channel}
   initial_coefs_banked:
+    tune: true
     name: 系数集初值（空值使用coefs）
     type: string
     capacity: 65536
@@ -133,6 +141,7 @@ interfaces:
       when: {coefs_mode: banked}
   processing_enabled_slot: {name: 处理使能（0输出正零并冻结历史）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   processing_enabled:
+    export: true
     name: 处理使能（0输出正零并冻结历史）
     type: int
     default: 1

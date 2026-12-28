@@ -13,7 +13,7 @@ interfaces:
   read: {direction: input, type: trigger, process: true}
   commit: {direction: input, type: trigger, process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:frames", drive_port_no: 1}
-  channels: {name: Channels, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
-  frames: {name: Frames per block, type: int, default: 24, range: [1, 8192], update_policy: restart_required, affects_signature: true}
+  channels: {export: true, name: Channels, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  frames: {export: true, name: Frames per block, type: int, default: 24, range: [1, 8192], update_policy: restart_required, affects_signature: true}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

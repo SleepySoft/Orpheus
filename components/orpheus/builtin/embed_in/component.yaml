@@ -23,10 +23,10 @@ interfaces:
     sample_rate: "param:sample_rate"
     drive_port_no: 1
     host_binding: {slot: samples, access: write, status: ready}
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  sample_rate: {name: 采样率, type: int, default: 48000, range: [1000, 192000], unit: Hz, update_policy: restart_required, affects_signature: true}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  sample_rate: {export: true, name: 采样率, type: int, default: 48000, range: [1000, 192000], unit: Hz, update_policy: restart_required, affects_signature: true}
   ready: {name: 宿主已提交完整新块, type: bool, default: false, kind: setting, access: read_write, update_policy: immediate, readback: true, persistent: false}
-  underruns: {name: 欠载次数, type: int, default: 0, kind: probe, access: read, update_policy: immediate, readback: true, persistent: false}
+  underruns: {export: true, name: 欠载次数, type: int, default: 0, kind: probe, access: read, update_policy: immediate, readback: true, persistent: false}
   audio_storage:
     name: 平台输入存储
     type: string

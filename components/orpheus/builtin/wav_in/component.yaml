@@ -31,6 +31,7 @@ interfaces:
     widget: file
     update_policy: restart_required
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

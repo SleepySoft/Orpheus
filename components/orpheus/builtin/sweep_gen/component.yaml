@@ -20,6 +20,7 @@ interfaces:
     sample_rate: param:sample_rate
     drive_port_no: 1
   progress:
+    export: true
     name: 扫频进度
     type: float
     default: 0.0
@@ -29,6 +30,7 @@ interfaces:
     readback: true
     update_policy: immediate
   current_freq:
+    export: true
     name: 当前频率
     type: float
     default: 0.0
@@ -38,6 +40,7 @@ interfaces:
     readback: true
     update_policy: immediate
   sample_rate:
+    export: true
     name: 采样率
     type: int
     default: 48000
@@ -46,6 +49,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   start_freq:
+    export: true
     name: 起始频率
     type: float
     default: 20.0
@@ -53,6 +57,7 @@ interfaces:
     unit: Hz
     update_policy: restart_required
   end_freq:
+    export: true
     name: 结束频率
     type: float
     default: 20000.0
@@ -60,6 +65,7 @@ interfaces:
     unit: Hz
     update_policy: restart_required
   duration_s:
+    export: true
     name: 扫频时长
     type: float
     default: 5.0
@@ -68,17 +74,20 @@ interfaces:
     update_policy: restart_required
   amplitude_slot: {name: 幅度槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   amplitude:
+    export: true
     name: 幅度
     type: float
     default: 0.7
     range: [0.0, 1.0]
     update_policy: smoothed
   log_scale:
+    export: true
     name: 对数扫频
     type: bool
     default: true
     update_policy: restart_required
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

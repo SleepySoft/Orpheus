@@ -27,6 +27,7 @@ interfaces:
     block_size: param:input_frames*param:up/param:down
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -34,6 +35,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   up:
+    export: true
     name: 插值因子
     type: int
     default: 3
@@ -41,6 +43,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   down:
+    export: true
     name: 抽取因子
     type: int
     default: 13
@@ -48,12 +51,14 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   taps:
+    export: true
     name: 每相滤波抽头数
     type: int
     default: 128
     range: [16, 1024]
     update_policy: restart_required
   input_frames:
+    export: true
     name: 每次输入帧数
     type: int
     default: 416

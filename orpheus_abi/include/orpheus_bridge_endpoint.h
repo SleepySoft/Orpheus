@@ -10,6 +10,8 @@ extern "C" {
 #endif
 
 #define ORPHEUS_BRIDGE_PROTOCOL_VERSION 1u
+#define ORPHEUS_BRIDGE_ROUTE_RESOURCES 0xFFFF000Bu
+#define ORPHEUS_BRIDGE_CAP_RESOURCES (1u << 13)
 #define ORPHEUS_BRIDGE_SYSTEM_PREFIX 0xFFFF0000u
 #define ORPHEUS_BRIDGE_ROUTE_HELLO    (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0001u)
 #define ORPHEUS_BRIDGE_ROUTE_IDENTITY (ORPHEUS_BRIDGE_SYSTEM_PREFIX | 0x0002u)
@@ -140,6 +142,9 @@ typedef struct {
     void (*request_quiesce)(void*);
     OrpheusBridgeHostAudioStatusFn host_audio_status;
     OrpheusBridgeHotTuningFn tuning_hot_apply;
+    /* 资源 v2 仅在执行结束或暂停边界开放，拒绝远程原始内存访问。 */
+    const char* resource_fingerprint;
+    int (*resource)(void*, uint32_t, uint32_t, uint32_t, int, void*);
 } OrpheusBridgeBackend;
 
 typedef struct {

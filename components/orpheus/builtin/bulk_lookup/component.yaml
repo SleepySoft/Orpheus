@@ -16,6 +16,6 @@ interfaces:
   axis: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: "param:points", timing: latest}
   values: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: "param:points", timing: latest}
   out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, drive_port_no: 1}
-  points: {name: 表点数, type: int, default: 2, range: [2, 2048], update_policy: restart_required, affects_signature: true}
+  points: {export: true, name: 表点数, type: int, default: 2, range: [2, 2048], update_policy: restart_required, affects_signature: true}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

@@ -25,6 +25,7 @@ interfaces:
     block_size: param:fft_size*param:batches
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -32,6 +33,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   fft_size:
+    export: true
     name: FFT窗口点数
     type: int
     default: 128
@@ -39,6 +41,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   batches:
+    export: true
     name: 顺序窗口数
     type: int
     default: 1
@@ -46,18 +49,21 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   clip_level:
+    export: true
     name: 削波阈值
     type: float
     default: 0.999
     range: [0.0, 1.0]
     update_policy: restart_required
   click_thres:
+    export: true
     name: 突刺阈值
     type: float
     default: 0.3
     range: [0.0, 1.0]
     update_policy: restart_required
   flatness:
+    export: true
     name: 频谱平坦度
     type: float
     default: 0.0
@@ -65,6 +71,7 @@ interfaces:
     access: read
     readback: true
   noise_floor_db:
+    export: true
     name: 噪声底
     type: float
     default: 0.0
@@ -72,6 +79,7 @@ interfaces:
     access: read
     readback: true
   clicks:
+    export: true
     name: 突刺计数
     type: int
     default: 0
@@ -79,6 +87,7 @@ interfaces:
     access: read
     readback: true
   clip_pct:
+    export: true
     name: 削波占比
     type: float
     default: 0.0
@@ -86,6 +95,7 @@ interfaces:
     access: read
     readback: true
   detail:
+    export: true
     name: 明细
     type: string
     default: "{}"

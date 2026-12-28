@@ -15,7 +15,7 @@ description: >-
   用显式触发接口连接消费者驱动入口；分频必须使用trigger_divider组件。
 interfaces:
   out: {direction: output, type: trigger, drive_port_no: 1}
-  frequency_hz: {name: 驱动频率, type: int, default: 100, range: [1, 192000], unit: Hz, readback: true, persistent: true, update_policy: restart_required}
-  period_frames: {name: 整帧周期（0=按频率）, type: int, default: 0, range: [0, 192000], unit: frames, readback: true, persistent: true, update_policy: restart_required}
-  duration_s: {name: Offline duration (0=host default), type: float, default: 0.0, range: [0.0, 3600.0], unit: s, update_policy: restart_required}
+  frequency_hz: {export: true, name: 驱动频率, type: int, default: 100, range: [1, 192000], unit: Hz, readback: true, persistent: true, update_policy: restart_required}
+  period_frames: {export: true, name: 整帧周期（0=按频率）, type: int, default: 0, range: [0, 192000], unit: frames, readback: true, persistent: true, update_policy: restart_required}
+  duration_s: {export: true, name: Offline duration (0=host default), type: float, default: 0.0, range: [0.0, 3600.0], unit: s, update_policy: restart_required}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

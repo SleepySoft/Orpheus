@@ -17,6 +17,7 @@ interfaces:
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
   width_slot: {name: 展宽度槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   width:
+    tune: true
     name: 展宽度
     type: float
     default: 1.0
@@ -25,6 +26,7 @@ interfaces:
     widget: slider
   air_slot: {name: 清亮感槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   air:
+    tune: true
     name: 清亮感
     type: float
     default: 0.0
@@ -33,6 +35,7 @@ interfaces:
     widget: slider
   mono_mix_slot: {name: 单声兼容槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   mono_mix:
+    tune: true
     name: 单声兼容
     type: float
     default: 1.0
@@ -40,6 +43,7 @@ interfaces:
     update_policy: smoothed
     widget: slider
   air_fc:
+    export: true
     name: 清亮截止频率
     type: float
     default: 6000.0
@@ -47,6 +51,7 @@ interfaces:
     unit: Hz
     update_policy: restart_required
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

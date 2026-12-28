@@ -23,6 +23,7 @@ interfaces:
     drive_port_no: 1
     drive_divide: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

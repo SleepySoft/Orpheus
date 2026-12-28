@@ -276,6 +276,33 @@ static Plan load_plan(const std::string& path, bool replay) {
         p.control_links.push_back(cc);
     }
 
+    if (j.contains("resources") && !j.at("resources").empty()) {
+        const auto& layout = j.at("resources");
+        if (layout.at("version") != 2) throw std::invalid_argument("未知模型资源版本");
+        p.tune_bytes = layout.at("tune_bytes").get<uint32_t>();
+        p.resource_fingerprint = layout.at("fingerprint").get<std::string>();
+        const std::map<std::string,uint8_t> kinds{{"slot",0},{"memory",1},{"slice",2},{"port",3}};
+        const std::map<std::string,uint8_t> types{{"float",0},{"int",1},{"bool",2},{"string",3},{"bytes",4}};
+        const std::map<std::string,uint8_t> permissions{{"read",1},{"write",2},{"read_write",3}};
+        for (const auto& item : layout.at("entries")) {
+            ResourceSpec e{};
+            e.id = item.at("id").get<uint32_t>();
+            e.node = item.at("node").get<std::string>();
+            e.key = item.value("target", item.at("key").get<std::string>());
+            e.port = item.value("port", std::string());
+            e.source = kinds.at(item.at("source").get<std::string>());
+            e.type = types.at(item.at("type").get<std::string>());
+            e.access = permissions.at(item.at("access").get<std::string>());
+            e.size = item.at("size").get<uint32_t>();
+            e.count = item.value("count", 0u);
+            e.blocks = item.value("blocks", 1u);
+            e.offset = item.value("offset", 0u);
+            e.bulk = item.value("bulk", false);
+            if (!p.resources.empty() && e.id <= p.resources.back().id)
+                throw std::invalid_argument("模型资源 ID 重复或未排序");
+            p.resources.push_back(e);
+        }
+    }
     for (const auto& e : j.value("id_map", json::array())) {
         IdMapEntry ie;
         ie.id = e.value("id", 0u);

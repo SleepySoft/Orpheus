@@ -10,6 +10,7 @@ target_sources(orpheus_runtime_lib
         src/plan.cpp
         src/loader.cpp
         src/runtime.cpp
+        src/model_resources.cpp
         src/debug_execution.cpp
         src/runtime_bridge.cpp
         src/wav_io.cpp

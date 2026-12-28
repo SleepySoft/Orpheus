@@ -136,6 +136,7 @@ class ExecutionPlan:
     ignored_nodes: list[str] = field(default_factory=list)  # debug_mode 裁剪但仍保留在工程中的节点
     # 节拍分析：宿主按 tick 推进 Task 入口，内部组件只沿直接调用边执行。
     schedule: dict[str, Any] | None = None
+    resources: dict[str, Any] = field(default_factory=dict)
     bridge_identity: dict[str, int] = field(default_factory=dict)
     clock_domains: list[dict[str, Any]] = field(default_factory=list)
     trigger_groups: list[dict[str, Any]] = field(default_factory=list)
@@ -1845,6 +1846,8 @@ class GraphCompiler:
         selection = getattr(project, "_compile_macro_selection", None)
         if selection is not None:
             plan.compile_selection = selection
+        from .model_resources import build_resources
+        plan.resources = build_resources(plan, self.registry, project.extra)
         plan.bridge_identity = build_identity(plan)
 
         for node in graph.nodes.values():

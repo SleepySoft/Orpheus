@@ -65,6 +65,8 @@ def test_iir_bank_every_arrival_advances_actual_cascade(tmp_path, channels, fram
     harness = four_entry_harness().replace(",8)", f",{frames})").replace("(8)", f"({frames})")
     case = compile_delivery_backends(tmp_path, registry, project, manifests, harness)
     key = "coefs_per_channel" if per_channel else "coefs"
+    assert [e["key"] for e in case[2].resources["entries"]
+            if e["node"] == "bank" and e["kind"] == "TUNE"] == [key]
     slot = next(slot for slot in case[2].id_map if slot["node"] == "bank" and slot["key"] == key)
     assert slot["count"] == (channels if per_channel else 1) * 80 and slot["form"] == "BULK"
     check_four_entries(case, [

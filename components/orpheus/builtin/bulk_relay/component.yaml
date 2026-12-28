@@ -28,6 +28,7 @@ interfaces:
     type: trigger
     drive_port_no: 1
   count:
+    export: true
     name: 有效元素数
     type: int
     default: 4
@@ -42,6 +43,7 @@ interfaces:
     update_policy: restart_required
     capacity: 65536
   values:
+    export: true
     name: 数组值
     type: float
     kind: bulk

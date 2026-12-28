@@ -15,6 +15,6 @@ trigger_cadence: {outlet: out, pattern: pattern}
 interfaces:
   in: {direction: input, type: trigger, process: true}
   out: {direction: output, type: trigger, drive_port_no: 1}
-  pattern: {name: 拍型（0跳过，1执行）, type: string, capacity: 65, default: "01", update_policy: restart_required}
+  pattern: {export: true, name: 拍型（0跳过，1执行）, type: string, capacity: 65, default: "01", update_policy: restart_required}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

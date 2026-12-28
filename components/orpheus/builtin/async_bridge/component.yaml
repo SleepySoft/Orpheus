@@ -28,6 +28,7 @@ interfaces:
     block_size: task:block_size
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 1
@@ -35,12 +36,14 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   capacity_frames:
+    export: true
     name: 缓冲容量（帧）
     type: int
     default: 0
     range: [0, 1048576]
     update_policy: restart_required
   level_frames:
+    export: true
     name: 当前水位（帧）
     type: int
     default: 0
@@ -48,6 +51,7 @@ interfaces:
     kind: probe
     update_policy: immediate
   underruns:
+    export: true
     name: 欠载次数
     type: int
     default: 0
@@ -55,6 +59,7 @@ interfaces:
     kind: probe
     update_policy: immediate
   overruns:
+    export: true
     name: 溢出次数
     type: int
     default: 0

@@ -15,8 +15,8 @@ interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", process: true}
   spectrum: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", layout: halfcomplex, frame_size: "param:fft_size", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", drive_port_no: 1}
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  fft_size: {name: 每帧FFT点数, type: int, default: 256, range: [4, 1024], update_policy: restart_required, affects_signature: true}
-  batches: {name: 顺序批次数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  fft_size: {export: true, name: 每帧FFT点数, type: int, default: 256, range: [4, 1024], update_policy: restart_required, affects_signature: true}
+  batches: {export: true, name: 顺序批次数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: false, realtime_safe: true}

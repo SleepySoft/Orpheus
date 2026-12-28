@@ -31,6 +31,7 @@ interfaces:
   rms: {direction: output, type: control, sample_format: f32, channels: 1, block_size: 1, count: "param:execution_mode", optional: true, drive_port_no: 2}
   peak: {direction: output, type: control, sample_format: f32, channels: 1, block_size: 1, count: "param:execution_mode", optional: true, drive_port_no: 3}
   mode:
+    export: true
     name: 模式
     type: int
     default: 0
@@ -38,6 +39,7 @@ interfaces:
     update_policy: restart_required
   attack_ms_slot: {name: 启动时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   attack_ms:
+    tune: true
     name: 启动时间
     type: float
     default: 10.0
@@ -46,6 +48,7 @@ interfaces:
     update_policy: smoothed
   release_ms_slot: {name: 释放时间槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   release_ms:
+    tune: true
     name: 释放时间
     type: float
     default: 100.0
@@ -53,6 +56,7 @@ interfaces:
     unit: ms
     update_policy: smoothed
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -60,6 +64,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   level:
+    export: true
     name: 电平
     type: float
     default: 0.0
@@ -69,11 +74,12 @@ interfaces:
     readback: true
     update_policy: immediate
     control_source: true  # 控制连接源（可读探针）
-  execution_mode: {name: 执行模式（0平滑包络，1块级双dB统计）, type: int, default: 0, range: [0, 1], update_policy: restart_required, affects_signature: true}
-  db_epsilon: {name: dB统计正偏置, type: float, default: 2.22044605e-16, update_policy: restart_required}
-  rms_db: {name: 最大通道均方dB, type: float, default: 0.0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
-  peak_db: {name: 全块峰值dB, type: float, default: 0.0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
+  execution_mode: {export: true, name: 执行模式（0平滑包络，1块级双dB统计）, type: int, default: 0, range: [0, 1], update_policy: restart_required, affects_signature: true}
+  db_epsilon: {export: true, name: dB统计正偏置, type: float, default: 2.22044605e-16, update_policy: restart_required}
+  rms_db: {export: true, name: 最大通道均方dB, type: float, default: 0.0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
+  peak_db: {export: true, name: 全块峰值dB, type: float, default: 0.0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
   timing_mode:
+    export: true
     name: 包络计时（0 兼容，1 按真实毫秒）
     type: int
     default: 0

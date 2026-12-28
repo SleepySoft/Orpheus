@@ -12,8 +12,8 @@ algorithm:
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels_in", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels_out", drive_port_no: 1, drive_divide: 1}
-  channels_in: {name: 输入通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
-  channels_out: {name: 输出通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  channels_in: {export: true, name: 输入通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  channels_out: {export: true, name: 输出通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
   indices: {name: 索引映射, type: string, capacity: 1024, default: "", update_policy: restart_required, widget: text}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: false, realtime_safe: true}

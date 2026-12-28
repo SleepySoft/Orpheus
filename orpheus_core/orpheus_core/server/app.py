@@ -1667,6 +1667,7 @@ def create_app(project_root: Path, *,
             },
             # 数据点 ID 表（用途/形式/类型/个数），供 UI 显示 0x ID 与按 ID 解析/控制
             "id_map": plan.id_map,
+            "model_resources": plan.resources,
         }
 
     @app.post("/api/projects/{name:project_name}/observations/targets")

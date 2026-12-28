@@ -23,6 +23,7 @@ interfaces:
     channels: param:channels_out
     drive_port_no: 1
   channels_in:
+    export: true
     name: 输入通道数
     type: int
     default: 2
@@ -30,6 +31,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   channels_out:
+    export: true
     name: 输出通道数
     type: int
     default: 2
@@ -44,6 +46,7 @@ interfaces:
     update_policy: restart_required
     widget: text
   override_select:
+    export: true
     name: 运行期覆盖映射(0=沿用基础映射)
     type: string
     default: ""

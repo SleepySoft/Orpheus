@@ -13,6 +13,6 @@ interfaces:
   tick: {direction: input, type: trigger, process: true}
   stored: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
   ready: {direction: output, type: trigger, drive_port_no: 2}
-  channels: {name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
-  self_tick: {name: 到达后检查, type: bool, default: false, update_policy: restart_required}
+  channels: {export: true, name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
+  self_tick: {export: true, name: 到达后检查, type: bool, default: false, update_policy: restart_required}
 execution: {sample_rate_independent: false, supports_inplace: false, realtime_safe: true}

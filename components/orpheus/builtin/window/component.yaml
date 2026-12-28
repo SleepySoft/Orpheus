@@ -15,8 +15,9 @@ algorithm:
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
-  window_size: {name: 窗长, type: int, default: 256, range: [2, 4096], update_policy: restart_required, affects_signature: true}
+  window_size: {export: true, name: 窗长, type: int, default: 256, range: [2, 4096], update_policy: restart_required, affects_signature: true}
   coefficients:
+    tune: true
     name: 系数
     type: string
     capacity: 65536
@@ -26,7 +27,7 @@ interfaces:
     shape: [param:window_size]
     update_policy: restart_required
     bulk: {sample_format: f32, capacity: 4096, storage: algorithm.coeffs, double_bank: true, update_policy: block_boundary}
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
   mode: {name: 模式, type: string, capacity: 7, default: "single", widget: select, options: ["single", "repeat"], update_policy: restart_required}
 memory: {state_size: 0, scratch_size: 0, alignment: 8}
 execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: true, realtime_safe: true}

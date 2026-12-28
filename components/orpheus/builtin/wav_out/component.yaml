@@ -23,6 +23,7 @@ interfaces:
     widget: file
     update_policy: restart_required
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -30,6 +31,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   sample_rate:
+    export: true
     name: 采样率（0=跟随输入）
     type: int
     default: 0

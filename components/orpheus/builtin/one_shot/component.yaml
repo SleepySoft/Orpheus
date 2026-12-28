@@ -18,7 +18,7 @@ interfaces:
   start: {direction: input, type: trigger, process: true}
   reset: {direction: input, type: trigger, process: true, optional: true}
   out: {direction: output, type: trigger, drive_port_no: 1}
-  delay: {name: 延时(步), type: int, default: 1, range: [0, 2147483647], update_policy: block_boundary, readback: true}
-  repeat: {name: 自动重装载, type: bool, default: false, update_policy: block_boundary, readback: true}
+  delay: {export: true, name: 延时(步), type: int, default: 1, range: [0, 2147483647], update_policy: block_boundary, readback: true}
+  repeat: {export: true, name: 自动重装载, type: bool, default: false, update_policy: block_boundary, readback: true}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

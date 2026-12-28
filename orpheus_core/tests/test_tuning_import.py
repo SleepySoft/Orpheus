@@ -57,9 +57,11 @@ def test_refuse_bad_path_structural_range_and_mode_unproven():
     for bad in ({**good,'instance_path':['main','peq']}, {**good,'value':2},
                 {**good,'dtype':'f32','value':0.0},entry(b,['peq'],'num_stages',2)):
         with pytest.raises(TuningImportError): preflight(b,encode_json(pkg(b,bad)))
-    for slot in ('coefs','coefs_per_channel'):
-        point=next(s for s in b.slots if s['instance_path']==['peq'] and s['slot']==slot)
-        assert not point['eligible'],point
+    for node, active in [('peq', 'coefs'), ('lr4', 'coefs_per_channel')]:
+        points = [s for s in b.slots if s['instance_path'] == [node]
+                  and s['slot'] in ('coefs', 'coefs_per_channel')]
+        assert [s['slot'] for s in points] == [active]
+        assert not points[0]['eligible'], points[0]
     p.graph.nodes['peq'].params['num_stages']=2
     newer=inspect_model(p,r)
     assert newer.compatibility!=b.compatibility

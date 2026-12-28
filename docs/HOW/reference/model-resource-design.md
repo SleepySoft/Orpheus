@@ -1,6 +1,6 @@
 # 模型资源设计待决议题与场景推演
 
-2026-12-27。已接受的原则见 [ADR-0025](../../ADR/0025-model-resources-and-probes.md)。编码已由 [ADR-0026](../../ADR/0026-resource-id-encoding.md) 确定。本文保留待决实现问题、约束和验证方法。
+2026-12-27。已接受的原则见 [ADR-0025](../../ADR/0025-model-resources-and-probes.md)。编码已由 [ADR-0026](../../ADR/0026-resource-id-encoding.md) 确定。本文保留设计阶段的问题、约束和验证方法。当前实现及限制见[模型资源接口 v2](model-resources.md)。
 
 ## 先讨论哪些问题
 

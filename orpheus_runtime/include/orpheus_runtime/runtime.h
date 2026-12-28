@@ -2,6 +2,7 @@
 #define ORPHEUS_RUNTIME_RUNTIME_H
 
 #include "orpheus_abi.h"
+#include "orpheus_resource.h"
 #include "orpheus_chain.h"
 #include "orpheus_process_gate.h"
 #include "orpheus_bridge_bulk.h"
@@ -209,6 +210,11 @@ public:
     // PROBE/STATE 拒写、命令拒读、模块包不直接读写（整块读回待 get_bulk）。
     int write_id(uint32_t id, const OrpheusValue& value);
     int read_id(uint32_t id, OrpheusValue* value);
+    // 产品字典 v2，字节单位，仅供串行控制边界使用。
+    int resource_read(uint32_t id, uint32_t offset, uint32_t size, void* data);
+    int resource_write(uint32_t id, uint32_t offset, uint32_t size, const void* data);
+    int probe_read(uint32_t id, uint64_t sequence, OrpheusProbeBlock* info, void* data, size_t capacity) const;
+    int resource_info(uint32_t id, uint32_t* bytes, uint64_t* publications) const;
     int write_bulk_id(uint32_t id, const void* data, size_t count);
 
     // Access the component interface of a loaded node (metadata/introspection).
@@ -252,6 +258,15 @@ private:
                           const Instance*& instance,const SlotEntry*& slot) const;
     std::atomic<OrpheusBridgeBulkState*> bulk_bridge_{nullptr};
     Plan plan_;
+    std::vector<OrpheusResource> resources_;
+    std::vector<OrpheusResourceBinding> resource_bindings_;
+    std::vector<uint32_t> tune_words_;
+    std::map<size_t, std::vector<uint8_t>> probe_buffers_;
+    std::map<size_t, std::vector<OrpheusProbeBlock>> probe_records_;
+    std::map<std::string, std::vector<std::pair<uint32_t, size_t>>> port_probes_;
+    int init_resources();
+    int transfer_resource(uint32_t, int, uint32_t, uint32_t, void*);
+    static int resource_slot(void*, const OrpheusResource*, int, void*, uint32_t, uint32_t);
     ComponentLoader loader_;
     std::map<std::string, const OrpheusComponentInterface*> interfaces_;
     std::map<std::string, std::unique_ptr<Instance>> instances_;

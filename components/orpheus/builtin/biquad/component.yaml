@@ -24,6 +24,7 @@ interfaces:
     drive_port_no: 1
     drive_divide: 1
   type:
+    export: true
     name: 滤波器类型
     type: string
     capacity: 16
@@ -39,6 +40,7 @@ interfaces:
       - {value: highshelf, label: 高频搁架}
     update_policy: restart_required
   fc:
+    export: true
     name: 截止频率
     type: float
     default: 1000.0
@@ -46,12 +48,14 @@ interfaces:
     unit: Hz
     update_policy: restart_required
   q:
+    export: true
     name: Q
     type: float
     default: 0.707
     range: [0.1, 10.0]
     update_policy: restart_required
   gain_db:
+    export: true
     name: 增益
     type: float
     default: 0.0
@@ -59,6 +63,7 @@ interfaces:
     unit: dB
     update_policy: restart_required
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -66,6 +71,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   form:
+    export: true
     name: 滤波结构
     type: string
     capacity: 8

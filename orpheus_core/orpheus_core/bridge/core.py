@@ -372,6 +372,31 @@ class BridgeSession:
             self._fault_error=None
         return entries
 
+    def _resource_call(self, fingerprint: str, data_id: int, offset: int, size: int,
+                       data: bytes | None = None) -> bytes:
+        if not self.identity_verified or not self.hello or not self.hello["capabilities"] & message.CAP_RESOURCES:
+            raise RuntimeError("资源访问需要已验证的工程和 v2 资源端点")
+        if data is not None:
+            self._require_write_access()
+        if (len(fingerprint) != 64 or any(c not in "0123456789abcdef" for c in fingerprint)
+                or not 0 <= data_id < 0x30000000 or not 0 <= offset <= 0xffffffff
+                or not 0 < size <= min(4100, self.capabilities.max_frame) - (88 if data is not None else 8)):
+            raise ValueError("资源指纹、编号或单帧访问范围无效")
+        payload = fingerprint.encode("ascii") + struct.pack("<4I", data_id, offset, size, int(data is not None))
+        reply = self.call(message.ROUTE_RESOURCES, payload + (data or b""))
+        self._check_ok(reply, "资源 v2（需执行结束或暂停且字典匹配）")
+        if len(reply["payload"]) != (0 if data is not None else (size + 3) & ~3):
+            raise RuntimeError("资源响应长度不匹配")
+        return reply["payload"][:size]
+
+    def read_resource(self, fingerprint: str, data_id: int, offset: int, size: int) -> bytes:
+        """按目标字节布局读取一段，调用方选择单帧内的分片。"""
+        return self._resource_call(fingerprint, data_id, offset, size)
+
+    def write_resource(self, fingerprint: str, data_id: int, offset: int, data: bytes) -> None:
+        """写入一个片段，不隐式提交多项事务。"""
+        self._resource_call(fingerprint, data_id, offset, len(data), data)
+
     def execution_state(self) -> int:
         response=self.call(message.ROUTE_EXECUTION)
         self._check_ok(response,"EXECUTION")

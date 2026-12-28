@@ -17,6 +17,7 @@ interfaces:
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1, drive_divide: 1}
   freq_hz_slot: {name: 调制频率槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   freq_hz:
+    export: true
     name: 调制频率
     type: float
     default: 1.0
@@ -25,6 +26,7 @@ interfaces:
     update_policy: smoothed
   depth_slot: {name: 调制深度槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   depth:
+    export: true
     name: 调制深度
     type: float
     default: 1.0
@@ -32,6 +34,7 @@ interfaces:
     update_policy: smoothed
     widget: slider
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -39,6 +42,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   modulation_mode:
+    export: true
     name: 调制方式（0为AM，1为周期表乘法）
     type: int
     default: 0
@@ -46,6 +50,7 @@ interfaces:
     update_policy: restart_required
     description: 模式1每帧取同一个有符号表值乘全部通道，不叠加1，不使用freq_hz或depth
   table_length:
+    export: true
     name: 周期表长度（样本）
     type: int
     default: 1

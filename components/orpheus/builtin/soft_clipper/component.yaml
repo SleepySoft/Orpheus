@@ -25,6 +25,7 @@ interfaces:
     drive_divide: 1
   drive_db_slot: {name: 驱动槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true}
   drive_db:
+    tune: true
     name: 驱动
     type: float
     default: 0.0
@@ -32,6 +33,7 @@ interfaces:
     unit: dB
     update_policy: smoothed
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2

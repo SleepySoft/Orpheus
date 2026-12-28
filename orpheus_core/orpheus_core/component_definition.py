@@ -59,7 +59,7 @@ _TOP = {"id", "trigger_cadence", "graph_role", "name", "version", "abi_version",
 _PORT = {"name", "direction", "type", "sample_format", "channels", "block_size", "sample_rate",
          "process", "drive_port_no", "drive_divide", "count", "description", "layout", "frame_size",
          "timing", "optional", "allow_unready", "host_binding", "ui_role"}
-_PARAM = {"name", "type", "default", "range", "update_policy", "affects_signature", "readback",
+_PARAM = {"export", "tune", "name", "type", "default", "range", "update_policy", "affects_signature", "readback",
           "persistent", "unit", "count", "shape", "capacity", "bindable", "control_source",
           "kind", "description", "widget", "options", "options_source", "readonly", "file_ext",
           "access", "bulk_slot", "bulk", "replay_when"}
@@ -229,6 +229,9 @@ def component_bulk_resources(interfaces: dict) -> list[dict]:
             "access": item.get("access", "read" if item.get("kind") in {"probe", "state"} or item.get("readonly") else "read_write"),
             "storage": key if is_array else binding["storage"],
         }
+        for field in ("export", "tune"):
+            if field in item:
+                resource[field] = item[field]
         if "update_policy" in binding:
             resource["update_policy"] = binding["update_policy"]
         if "unit" in item:
@@ -489,7 +492,10 @@ def _validate(raw):
             _fail("未知接口类型", loc + ".type")
         if set(item) - (_PORT if port else _PARAM):
             _fail("存在不适用于此接口类型的字段", loc)
-        for field in ("process", "affects_signature", "readback", "persistent", "bindable", "control_source",
+        if item.get("tune") and ("export" in item or item.get("access") == "write" or item.get("kind") in ("probe", "state", "command")
+                                 or (kind == "string" and not item.get("bulk"))):
+            _fail("tune 已隐含导出，仅用于数值标定项", loc)
+        for field in ("export", "tune", "process", "affects_signature", "readback", "persistent", "bindable", "control_source",
                       "readonly", "optional", "allow_unready"):
             if field in item and type(item[field]) is not bool:
                 _fail("必须是布尔值", loc + "." + field)

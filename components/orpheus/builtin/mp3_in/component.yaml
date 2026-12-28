@@ -16,7 +16,7 @@ interfaces:
   out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
   tick: {name: 音频交付后触发, direction: output, type: trigger, drive_port_no: 2}
   file_path: {name: MP3文件, type: string, capacity: 512, default: "", widget: file, file_ext: ".mp3", update_policy: restart_required}
-  channels: {name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
-  total_frames: {name: 总帧数, type: int, default: 0, kind: probe, access: read, readback: true}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  total_frames: {export: true, name: 总帧数, type: int, default: 0, kind: probe, access: read, readback: true}
 memory: {alignment: 8}
 execution: {sample_rate_independent: false, latency_samples: 0, supports_inplace: false, realtime_safe: false}

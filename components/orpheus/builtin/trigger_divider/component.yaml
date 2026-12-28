@@ -15,7 +15,7 @@ trigger_cadence: {outlet: out, factor: factor, phase: phase}
 interfaces:
   in: {direction: input, type: trigger, process: true}
   out: {direction: output, type: trigger, drive_port_no: 1}
-  factor: {name: 分频倍率, type: int, default: 2, range: [1, 192000], update_policy: restart_required}
-  phase: {name: 交付相位, type: int, default: 1, range: [0, 191999], update_policy: restart_required}
+  factor: {export: true, name: 分频倍率, type: int, default: 2, range: [1, 192000], update_policy: restart_required}
+  phase: {export: true, name: 交付相位, type: int, default: 1, range: [0, 191999], update_policy: restart_required}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

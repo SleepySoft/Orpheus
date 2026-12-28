@@ -24,6 +24,7 @@ interfaces:
     drive_port_no: 1
     drive_divide: 1
   fc0:
+    export: true
     name: 第 1 段频率
     type: float
     default: 1000.0
@@ -32,6 +33,7 @@ interfaces:
     readback: false
     update_policy: restart_required
   q0:
+    export: true
     name: 第 1 段 Q
     type: float
     default: 1.0
@@ -39,6 +41,7 @@ interfaces:
     readback: false
     update_policy: restart_required
   gain_db0:
+    export: true
     name: 第 1 段增益
     type: float
     default: 0.0
@@ -47,6 +50,7 @@ interfaces:
     readback: false
     update_policy: restart_required
   fc1:
+    export: true
     name: 第 2 段频率
     type: float
     default: 3000.0
@@ -55,6 +59,7 @@ interfaces:
     readback: false
     update_policy: restart_required
   q1:
+    export: true
     name: 第 2 段 Q
     type: float
     default: 1.0
@@ -62,6 +67,7 @@ interfaces:
     readback: false
     update_policy: restart_required
   gain_db1:
+    export: true
     name: 第 2 段增益
     type: float
     default: 0.0
@@ -70,6 +76,7 @@ interfaces:
     readback: false
     update_policy: restart_required
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -77,6 +84,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   form:
+    export: true
     name: 滤波结构
     type: string
     capacity: 8
@@ -87,6 +95,7 @@ interfaces:
       - {value: df1, label: "DF-I（传统直接 I 型）"}
     update_policy: restart_required
   bq0_coefs:
+    tune: true
     name: 第 1 段系数
     type: string
     default: ""
@@ -102,6 +111,7 @@ interfaces:
       storage: algorithm.stage0.coefs
       double_bank: true
   bq1_coefs:
+    tune: true
     name: 第 2 段系数
     type: string
     default: ""

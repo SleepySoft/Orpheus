@@ -25,6 +25,7 @@ interfaces:
     drive_divide: 1
   mute_slot: {name: 静音开关槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   mute:
+    export: true
     name: 静音
     type: float
     default: 0.0
@@ -32,6 +33,7 @@ interfaces:
     update_policy: smoothed
     widget: slider
   channels:
+    export: true
     name: 通道数
     type: int
     default: 2
@@ -39,6 +41,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   ramp_ms:
+    export: true
     name: 斜坡时间
     type: float
     default: 20.0

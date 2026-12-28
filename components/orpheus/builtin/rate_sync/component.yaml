@@ -29,6 +29,7 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
   channels:
+    export: true
     name: 通道数
     type: int
     default: 1
@@ -36,6 +37,7 @@ interfaces:
     update_policy: restart_required
     affects_signature: true
   mode:
+    export: true
     name: 缓冲模式（0=自动，1=固定）
     type: int
     default: 0
@@ -43,6 +45,7 @@ interfaces:
     update_policy: restart_required
     description: 0=自动（对齐窗口=合流块长），1=固定（用buffer_length，必须不小于合流块长）
   buffer_length:
+    export: true
     name: 缓冲长度
     type: int
     default: 0

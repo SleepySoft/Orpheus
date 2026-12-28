@@ -122,7 +122,7 @@ def snapshot_specs(relation):
     return {key: relation[key] for key in ("request", "response") if key in relation}
 
 
-def bind_snapshot(plan, row, direction, spec, claimed):
+def bind_snapshot(plan, row, direction, spec, claimed, registry):
     """显式、单项、同实例的数值快照。提交和返回都在串行任务边界完成。"""
     def endpoint(key):
         value = spec.get(key) if isinstance(spec, dict) else None
@@ -138,19 +138,36 @@ def bind_snapshot(plan, row, direction, spec, claimed):
     if direction == "response":
         a, b = b, a
     slots = {(x["node"], x["key"]): x for x in plan.id_map if x["node"] in {src, dst}}
+    # 快照使用组件声明的内部槽能力，不要求用户创建监测点或向宿主导出。
+    from .parameter_catalog import component_data_points, kind_of
+
+    def capabilities(node):
+        cfg = plan.node_configs.get(node)
+        if not cfg:
+            return {}
+        return {p["id"]: p for p in component_data_points(registry.get(cfg["component"]).manifest)}
+
+    origin, receiver = capabilities(src), capabilities(dst)
     source, target = slots.get((src, read), {}), slots.get((dst, write), {})
     if (plan.node_configs.get(src, {}).get("task") != a or plan.node_configs.get(dst, {}).get("task") != b
             or not isinstance(sequence, str) or not isinstance(ready, str)
             or source.get("form") != "BULK" or target.get("form") != "BULK"
             or source.get("type") != "float" or target.get("type") != "float"
             or source["count"] != target["count"] or not target.get("double_bank")
-            or source["kind"] != "PROBE" or target["kind"] != "TUNE"
+            or kind_of(origin.get(read, {})) != "probe"
+            or origin.get(read, {}).get("access") == "write"
+            or receiver.get(write, {}).get("access", "read_write") != "read_write"
+            or receiver.get(write, {}).get("readonly")
             or slots.get((src, sequence), {}).get("form") != "SCALAR"
             or slots.get((dst, ready), {}).get("form") != "SCALAR"
             or slots.get((src, sequence), {}).get("type") != "int"
-            or slots.get((src, sequence), {}).get("kind") != "PROBE"
+            or kind_of(origin.get(sequence, {})) != "probe"
+            or origin.get(sequence, {}).get("access") == "write"
             or slots.get((dst, ready), {}).get("type") != "bool"
-            or slots.get((dst, ready), {}).get("kind") != "RTC"
+            or kind_of(receiver.get(ready, {})) != "setting"
+            or receiver.get(ready, {}).get("access", "read_write") != "read_write"
+            or receiver.get(ready, {}).get("readonly")
+            or receiver.get(ready, {}).get("update_policy") != "immediate"
             or (dst, write) in claimed or (dst, ready) in claimed):
         raise CompileError(f"{row['release']} 的 {direction} 快照任务、载荷、序号或就绪槽不匹配")
     claimed.update(((dst, write), (dst, ready)))
@@ -179,7 +196,7 @@ def finish_deliveries(plan, rows, drives, registry):
         sender["release_task"] = target["id"]
         sender["release_policy"] = row["policy"]
         for key, spec in row.get("snapshots", {}).items():
-            sender["snapshot_" + key] = bind_snapshot(plan, row, key, spec, claimed)
+            sender["snapshot_" + key] = bind_snapshot(plan, row, key, spec, claimed, registry)
         plan.node_configs[root]["released_entry"] = True
     roots = [t for t in plan.tasks if not t.get("activation")]
     if len(roots) == 1:
