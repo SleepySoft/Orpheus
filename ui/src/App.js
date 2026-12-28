@@ -79,7 +79,7 @@ import ParamBrowser from './ParamBrowser';
 import Palette from './Palette';
 import SourceComponentDialog from './SourceComponentDialog';
 import ProjectTree from './ProjectTree';
-import { resolveViewPath, retainChainTabs } from './viewHierarchy';
+import { clockPreviewScope, resolveViewPath, retainChainTabs } from './viewHierarchy';
 import ViewNavigation from './ViewNavigation';
 import WorkspaceNavigator, { PageTabs } from './WorkspaceNavigator';
 import { environmentKey, isEnvironment, environmentOf, pageList, environmentNames, editEnvironment,
@@ -1547,7 +1547,7 @@ function Editor() {
   }, [activateView, updateView]);
 
   const locateClockNode = (path) => {
-    const address = resolveClockAddress(views, path);
+    const address = resolveClockAddress(views, path, clockScope.rootView);
     if (!address) return;
     setShowClockTree(false);
     onLocateNode(address.viewKey, address.leaf, address.trail);
@@ -2549,12 +2549,15 @@ function Editor() {
   // 保留关闭前的草稿键；同一工程重新打开可立即复用预览，变更后的键不会命中。
   const ordinaryClockDraftKey = useMemo(() => dirty && doc ? JSON.stringify(viewsToDoc(views, subsMeta, doc)) : null,
     [dirty, doc, views, subsMeta]);
-  const modelOnly = !!activeSub && policy.ids.has(activeSub.id);
-  const clockPreview = useClockTimingPreview({ open: showClockTree && !debug && !modelOnly, project: current,
+  const clockScope = clockPreviewScope(activeView, policy.ids,
+    viewPaths[activeView] === viewPath ? viewPath : null, editorEnv);
+  const clockModel = clockScope.modelId ? subsMeta.find(s => s.id === clockScope.modelId) : null;
+  const modelOnly = !!clockModel;
+  const clockPreview = useClockTimingPreview({ open: showClockTree && !debug, project: current, modelId: clockModel?.id ?? null,
     snapshot: snapshotRef.current, blocked: !doc || loading || saving || externalChange,
-    existing: editingActive ? verifiedClockTiming : null,
-    draftKey: editingActive ? ordinaryClockDraftKey : JSON.stringify(interfaceDocument) });
-  const clockTiming = modelOnly ? null : clockPreview.timing;
+    existing: !modelOnly && editingActive ? verifiedClockTiming : null,
+    draftKey: modelOnly || editingActive ? ordinaryClockDraftKey : JSON.stringify(interfaceDocument) });
+  const clockTiming = clockPreview.timing;
   const editableClockTiming = verifiedClockTiming || (!dirty ? clockTiming : null);
   const releaseContextRef = useRef(null);
   releaseContextRef.current = { doc, views, subsMeta, current, externalChange, running: rt.running, buildingComponents };
@@ -3132,12 +3135,12 @@ function Editor() {
           <>
           <div className={'side-panel side-panel-left' + (policy.separated ? ' ws-sidebar' : '')} style={{ width: leftWidth }}>
             <div className="side-tabs">
-              <button className={leftTab === 'palette' ? 'active' : ''} onClick={() => setLeftTab('palette')}
-                title={$t("全局组件库与工程子组件")}>{$t("组件库")}</button>
               {policy.separated && <button className={leftTab === 'project' ? 'active' : ''}
                 onClick={() => setLeftTab('project')}>{$t("工程导航")}</button>}
+              <button className={leftTab === 'palette' ? 'active' : ''} onClick={() => setLeftTab('palette')}
+                title={$t("全局组件库与工程子组件")}>{$t("组件库")}</button>
               <button className={leftTab === 'tree' ? 'active' : ''} onClick={() => setLeftTab('tree')}
-                title={$t("工程结构树：按层级浏览/定位节点")}>{policy.separated ? '节点' : $t("工程树")}</button>
+                title={$t("工程结构树：按层级浏览/定位节点")}>{policy.separated ? $t('节点') : $t("工程树")}</button>
               <button className={leftTab === 'todos' ? 'active' : ''} onClick={() => setLeftTab('todos')}>TODO</button>
               <button className={leftTab === 'notes' ? 'active' : ''} onClick={() => setLeftTab('notes')}
                 title={$t("工程笔记（workspace/<工程>/notes.md）")}>{$t("笔记")}</button>
@@ -3399,24 +3402,24 @@ function Editor() {
       </div>
       {debug && <><div ref={setPipelineDock} /><div ref={setRecordingDock} /></>}
       {!debug && current && (
-        <ClockTree key={current + ':' + documentVersion} open={showClockTree} timing={clockTiming} selected={selectedNode?.data.graphTiming?.id}
-          onClose={() => setShowClockTree(false)} canLocate={(path) => !!resolveClockAddress(views, path)}
+        <ClockTree key={current + ':' + documentVersion + ':' + clockScope.key} open={showClockTree} timing={clockTiming} selected={selectedNode?.data.graphTiming?.id}
+          onClose={() => setShowClockTree(false)} canLocate={(path) => !!resolveClockAddress(views, path, clockScope.rootView)}
           onLocate={locateClockNode} releaseRoutes={doc?.task_release_routes}
           modelOnly={modelOnly}
           modelTree={policy.separated && (modelOnly || policy.environment) &&
-            <ModelDriveTree catalog={catalogById} sub={activeSub} subs={subsMeta} views={views} deliveries={doc?.model_deliveries}
-              timing={clockTiming} edit={modelOnly ? port => {
+            <ModelDriveTree catalog={catalogById} sub={clockModel} subs={subsMeta} views={views} deliveries={doc?.model_deliveries}
+              timing={clockTiming} edit={modelOnly && activeView === clockScope.rootView ? port => {
                 setShowClockTree(false);
                 setPortEdit({ port, type: port.type, direction: port.direction });
               } : null}/>}
-          previewError={!modelOnly && clockPreview.error} onRefresh={clockPreview.refresh}
+          previewError={clockPreview.error} onRefresh={clockPreview.refresh}
           previewBlocked={externalChange ? $t('磁盘版本已变化，请重新加载工程。') : loading || saving ? $t('正在等待工程载入或保存…') : ''}
-          draftPreview={dirty && !clockDraftMatches && !!clockTiming}
+          draftPreview={dirty && (modelOnly || !clockDraftMatches) && !!clockTiming}
           onAddRelease={!!editableClockTiming && canEdit && !externalChange && !rt.running && !saving && !buildingComponents ? editClockRelease : undefined}
           canUndoRelease={!!editableClockTiming && canEdit && !externalChange && !rt.running && !saving && !buildingComponents && releaseUndo?.project === current}
           onUndoRelease={(signal) => editClockRelease(null, signal)}
-          releaseSaveState={clockDraftMatches ? (saving || !dirty ? 'saving' : 'dirty') : null}
-          releaseSaveError={clockDraftMatches && releaseSaveError?.preview === releasePreview ? releaseSaveError.detail : null}
+          releaseSaveState={!modelOnly && clockDraftMatches ? (saving || !dirty ? 'saving' : 'dirty') : null}
+          releaseSaveError={!modelOnly && clockDraftMatches && releaseSaveError?.preview === releasePreview ? releaseSaveError.detail : null}
           onSaveRelease={canEdit && !externalChange && !rt.running && !saving && !buildingComponents && dirty ? doSave : undefined} />
       )}
       {!debug && current && applicationProject === current && <ApplicationTemplateDialog key={current} project={current}

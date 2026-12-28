@@ -63,9 +63,9 @@ const isTimingDistributor = (node) => node.timing_distribution ?? (node.role ===
 const passthrough = (node) => (node.role === 'divider' && !divides(node)) || (node.role === 'selector' && !selects(node));
 
 // 定位完整的编译实例路径：不能用共享定义或同名叶节点猜测具体的挂载位置。
-export function resolveClockAddress(views, path) {
+export function resolveClockAddress(views, path, rootView = 'main') {
   if (!Array.isArray(path) || !path.length || path.some((part) => typeof part !== 'string' || !part)) return null;
-  let viewKey = 'main';
+  let viewKey = rootView;
   const trail = [{ viewKey }];
   for (const id of path.slice(0, -1)) {
     const child = views[viewKey]?.nodes.find((node) => node.id === id)?.data.component;
@@ -242,7 +242,7 @@ function ClockNode({ item, tree, selected, canLocate, onLocate, name, viewMode, 
   const primary = viewMode === 'clock';
   const released = isReleasedTask(node);
   const executionTree = primary ? executionIndex?.get(node.task || (root ? tree.task : null)) : null;
-  const [showExecution, setShowExecution] = useState(false);
+  const [showExecution, setShowExecution] = useState(() => Boolean(executionTree?.initiallyOpen));
   const executionId = useId();
   const dispatch = !primary && !reference && isTimingDistributor(node) && !released;
   const divider = !primary && !reference && (divides(node) || (dispatch && node.role === 'divider'));
@@ -283,8 +283,8 @@ function ClockNode({ item, tree, selected, canLocate, onLocate, name, viewMode, 
         </small>}
         {primary && !reference && released && node.task_release?.target_frames && <small className="clock-derived-info">
           {cadence({ sample_rate: node.task_release.sample_rate, tick_frames: node.task_release.target_frames })}
-          {node.task_release.release && ' · ' + node.task_release.release + ' · ' +
-            (node.task_release.policy === 'direct' ? '直接调用' : '外部调度 ' + node.task_release.endpoint)}
+          {node.task_release.release && ' · ' + node.task_release.release + (executionTree?.modelOnly ? '' : ' · ' +
+            (node.task_release.policy === 'direct' ? '直接调用' : '外部调度 ' + node.task_release.endpoint))}
         </small>}
       </div>
     </div>
@@ -519,7 +519,9 @@ export default function ClockTree({ modelTree, modelOnly, open = true, timing, s
   const { primaryTrees, executionTrees, unattachedSources } = useMemo(() => projectTaskClock(timing), [timing]);
   const unattached = unattachedSources?.filter((source) => source.source_kind !== 'task_entry');
   const availableTaskEntries = unattachedSources?.filter((source) => source.source_kind === 'task_entry');
-  const executionIndex = useMemo(() => new Map(executionTrees.map((tree) => [tree.task, tree])), [executionTrees]);
+  const executionIndex = useMemo(() => new Map(executionTrees.map((tree) => [tree.task, {
+    ...tree, modelOnly, initiallyOpen: modelOnly || (Boolean(modelTree) && executionTrees.length === 1),
+  }])), [executionTrees, modelOnly, modelTree]);
   return <dialog ref={dialog}
     className={'clock-tree-dialog' + (frame.style ? ' clock-window-positioned' : '')
       + (frame.gesture ? ' clock-window-dragging' : '')}
@@ -557,12 +559,12 @@ export default function ClockTree({ modelTree, modelOnly, open = true, timing, s
           <small className="clock-fold-note">{$t("此音频源的子 Task 由生成宿主适配器释放；本机默认运行不会自动派发。")}</small>}
         {!modelOnly && open && (onAddRelease || canUndoRelease) && <TaskReleaseEditor timing={timing} routes={releaseRoutes}
           onAdd={onAddRelease} onUndo={onUndoRelease} canUndo={canUndoRelease} />}
-        {modelOnly ? null : !timing ? (previewError ? <p role="alert">{$t("无法生成时钟树：")}{previewError}</p>
+        {!timing ? (previewError ? <p role="alert">{$t("无法生成时钟树：")}{previewError}</p>
           : <p role="status">{previewBlocked || $t('正在读取时钟树…')}</p>)
           : !primaryTrees.length ? <p>{$t("当前编译计划没有已接入的驱动根。")}</p>
             : primaryTrees.map((tree) => <TaskTree key={tree.task} tree={tree} viewMode="clock"
               {...{ selected, onLocate, canLocate, executionIndex }} />)}
-        {timing && <aside className="clock-unattached" aria-label={$t("未接入时钟树的源")}>
+        {timing && !modelOnly && <aside className="clock-unattached" aria-label={$t("未接入时钟树的源")}>
           <h3>{$t("未接入时钟树的源")}</h3>
           {!Array.isArray(unattached) ? <p>{$t("当前后端未提供未接入源。")}</p> : unattached.length === 0 ? <p>{$t("无")}</p> :
             <ul>{unattached.map((source) => <li key={source.node}>
@@ -578,7 +580,7 @@ export default function ClockTree({ modelTree, modelOnly, open = true, timing, s
               path={entry.source_path} canLocate={canLocate} onLocate={onLocate} />
           </li>)}</ul>
         </aside>}
-        {timing && primaryTrees.length > 0 && <small className="clock-fold-note">{$t("枝条表示 Task 释放，不是组件调用或实测硬件同步。")}</small>}
+        {timing && !modelOnly && primaryTrees.length > 0 && <small className="clock-fold-note">{$t("枝条表示 Task 释放，不是组件调用或实测硬件同步。")}</small>}
       </div>
     </div>
     <footer className="clock-window-footer">

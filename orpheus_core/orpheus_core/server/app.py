@@ -168,6 +168,7 @@ class InterfacePreviewRequest(BaseModel):
 
 
 class StaticTimingRequest(BaseModel):
+    model_id: str | None = None
     document: dict[str, Any] | None = None
 
 
@@ -1553,7 +1554,7 @@ def create_app(project_root: Path, *,
             project = (ProjectLoader(registry, package_root=manager.workspace).load_document(draft, rec.path)
                        if draft is not None else rec.project)
             return {"project_revision": rec.revision if draft is None else None,
-                    **preview_static_timing(project, project.registry or registry)}
+                    **preview_static_timing(project, project.registry or registry, request.model_id)}
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         except (CompileError, ValueError, TypeError, OSError, jsonschema.ValidationError) as exc:

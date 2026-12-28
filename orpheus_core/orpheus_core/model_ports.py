@@ -194,7 +194,7 @@ def bind_environment(project, *, host_replay=False):
     return replace(project, graph=graph, tasks=tasks), entries, deliveries, adapter_sources
 
 
-def isolated_model(project, model_id, target="auto"):
+def compile_model_plan(project, model_id, target="auto", *, paths=None):
     """只用模型定义及其依赖构造独立调用入口，不继承当前环境节点和时钟。"""
     from .subgraph import _flatten_project
     sub = next((s for s in project.subcomponents if s.id == model_id), None)
@@ -248,7 +248,7 @@ def isolated_model(project, model_id, target="auto"):
                        tasks=tasks, subcomponents=list(needed.values()), target=target or "auto",
                        sample_rate=first["reference_rate"], block_size=first["period_frames"],
                        root_dir=project.root_dir)
-    flat = _flatten_project(isolated, project.registry, None, scope="standalone")
+    flat = _flatten_project(isolated, project.registry, paths, scope="standalone")
     # 独立 C 入口已在调用 Task 前统一检查整组输入。只消去最外层环境适配，
     # 保留叶端口签名检查及模型内部嵌套实例的交付约束。
     for binding in flat.interface_bindings:
@@ -267,6 +267,11 @@ def isolated_model(project, model_id, target="auto"):
     anchors = {"model:" + p["id"]: (next((b["endpoint"].split(":")[0] for b in flat.interface_bindings
                 if b["origin"] == "model:" + p["id"]), "drive_" + p["id"]), p["drive"]) for p in drives}
     finish_deliveries(plan, rows, anchors, project.registry)
+    return flat, plan, ports
+
+
+def isolated_model(project, model_id, target="auto"):
+    _, plan, ports = compile_model_plan(project, model_id, target)
     from .model_resources import build_resources
     selections = project.extra.get("model_resources", {})
     if not isinstance(selections, dict):

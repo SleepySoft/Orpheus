@@ -67,3 +67,12 @@ test('关闭错误视图再打开会自动重试，不缓存失败', async () =>
   expect(el.querySelector('span').textContent).toBe('recovered');
   expect(api.getProjectTiming).toHaveBeenCalledTimes(2);
 });
+
+test('同一工程在模型定义和环境间切换时重新请求对应的时序', async () => {
+  for (const modelId of ['demo.one', 'demo.two', null]) {
+    api.getProjectTiming.mockResolvedValueOnce({ label: modelId || 'env' });
+    await render({ modelId });
+    expect(el.querySelector('span').textContent).toBe(modelId || 'env');
+    expect(api.getProjectTiming.mock.calls.at(-1)[1].modelId || null).toBe(modelId);
+  }
+});

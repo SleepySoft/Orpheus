@@ -1,6 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
+import ModelDriveTree from './ModelDriveTree';
 import ClockTree, { clockReleaseTargets, makeClockRelease, clampClockWindow, clockBranches, clockNames, patternCadence, resolveClockAddress } from './ClockTree';
 
 const link = (node, from_port, to_port, ordinal = 1) => ({ node, source_path: [node], from_port, to_port, kind: 'sync_emit', ordinal });
@@ -181,4 +182,35 @@ test('reports the audio input host requirement without labeling ordinary timer r
     expect(render(kind)).toContain('本机默认运行不会自动派发');
   }
   expect(render('host_task')).not.toContain('本机默认运行不会自动派发');
+});
+
+test('模型定义中的驱动直接显示内部分频并按定义路径定位', () => {
+  const html = renderToStaticMarkup(<ClockTree canLocate={() => true} modelOnly timing={{ clock_trees: [project] }} />);
+  expect(html).toContain('÷8');
+  expect(html).toContain('收起执行树');
+  expect(html).not.toContain('未接入时钟树的源');
+  const views = {
+    'sub:model': { nodes: [{ id: 'right', data: { component: 'sub:r' } }] },
+    'sub:r': { nodes: [{ id: 'worker' }] },
+  };
+  expect(resolveClockAddress(views, ['right', 'worker'], 'sub:model')).toEqual({
+    viewKey: 'sub:r', leaf: 'worker', trail: [{ viewKey: 'sub:model' }, { viewKey: 'sub:r', nodeId: 'right' }],
+  });
+});
+
+test('模型声明关系优先展示独立编译确认的多段分频，而不是单节点猜测', () => {
+  const drive = (id, mode) => ({ id, type: 'trigger', direction: 'input', maps_to: id + ':in',
+    model_port: { drive: { mode, kind: 'periodic', reference_rate: 48000, period_frames: 32 } } });
+  const sub = { id: 'model.def', name: '模型', ports: [drive('A', 'active'), drive('B', 'triggered'),
+    { id: 'release_B', type: 'trigger', direction: 'output', maps_to: 'gate:out',
+      model_port: { release: { source: 'A', target: 'B' } } }] };
+  const timing = { model_releases: [
+    { instance: 'unrelated', release: 'release_B', steps: [{ every: 99, phase: 0 }] },
+    { instance: 'model', release: 'release_B', steps: [{ every: 2, phase: 1 }, { every: 4, phase: 3 }] },
+  ] };
+  const html = renderToStaticMarkup(<ModelDriveTree sub={sub} views={{}} catalog={{}}
+    timing={timing} edit={() => {}} />);
+  expect(html).toContain('÷2 相位 1 → ÷4 相位 3');
+  expect(html).not.toContain('÷99');
+  expect(html).not.toContain('外部调度');
 });

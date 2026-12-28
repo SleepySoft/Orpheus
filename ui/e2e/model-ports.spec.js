@@ -23,6 +23,7 @@ test('空白模型工程分开提供环境与算法组件库', async ({ page, re
     await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
     await page.setViewportSize({ width: 1280, height: 800 });
     const panel = page.locator('.side-panel-left');
+    await expect(panel.locator('.side-tabs button').first()).toHaveText('工程导航');
     const palette = panel.locator('.palette');
     await expect(panel.locator('.ws-project')).toBeHidden();
     await expect(panel.locator('.mp-kinds')).toBeHidden();
@@ -302,6 +303,9 @@ test('任务释放在环境选择交付，在模型查看分频和目标', async
     await expect(tree).toContainText('÷2');
     await expect(tree).toContainText('释放 C');
     await expect(tree).not.toContainText('SWI_7');
+    await expect(page.locator('.clock-inline-execution:visible')).toHaveCount(3);
+    await expect(page.locator('.clock-inline-execution:visible').first()).toContainText('÷2');
+    await expect(page.locator('.clock-tree-dialog')).not.toContainText('外部调度');
     await tree.getByRole('button', { name: 'release_B', exact: true }).click();
     await expect(page.getByLabel('目标驱动')).toHaveValue('B');
     await expect(page.getByLabel('来源驱动')).toHaveValue('A');

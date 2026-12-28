@@ -220,12 +220,23 @@ def _unattached_sources(flat, plan, paths, trees, registry):
     return sources
 
 
-def preview_static_timing(project, registry):
-    flat, paths = flatten_project_with_sources(project, registry)
-    plan = GraphCompiler(registry).compile(flat, backend="dynamic", allow_test_fixtures=True)
+def preview_static_timing(project, registry, model_id=None):
+    if model_id is None:
+        flat, paths = flatten_project_with_sources(project, registry)
+        plan = GraphCompiler(registry).compile(flat, backend="dynamic", allow_test_fixtures=True)
+    else:
+        from orpheus_core.model_ports import compile_model_plan
+        paths = {}
+        flat, plan, ports = compile_model_plan(project, model_id, paths=paths)
+        # 去掉独立编译的临时实例前缀，入口和供数适配器定位到模型端口。
+        paths = {node: path[1:] if path[0] == "model" else path for node, path in paths.items()}
+        for key, port in ports.items():
+            prefix = "drive_" if "drive" in port else "supply_" if port["direction"] == "input" else "capture_"
+            paths[prefix + key] = ["@port/" + key]
     for release in getattr(plan, "model_releases", []):
         for node, key in (("sink", "release"), ("root", "target")):
-            paths[release[node]] = [release["instance"], "@port/" + release[key]]
+            if model_id is None or release["instance"] != "model":
+                paths[release[node]] = [release["instance"], "@port/" + release[key]]
     for node in plan.node_configs:
         paths.setdefault(node, [node])
     tasks = {item["id"]: item for item in plan.tasks}
@@ -307,7 +318,7 @@ def preview_static_timing(project, registry):
         "model_releases": getattr(plan, "model_releases", []),
         "clock_tree_capabilities": {
             "queued_task_activation": False, "physical_alignment_verified": False,
-            "instance_task_release": plan.flow_mode == "task_sequence",
+            "instance_task_release": model_id is None and plan.flow_mode == "task_sequence",
         },
         "activations": [],
     }

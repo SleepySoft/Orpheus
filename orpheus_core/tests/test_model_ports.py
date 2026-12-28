@@ -234,3 +234,16 @@ int main(void) {
     app = _build(dest, tmp_path).with_name("orpheus_generated_app.exe")
     result = subprocess.run([app], cwd=tmp_path, encoding="utf8", capture_output=True)
     assert not result.returncode, f"调用示例第 {result.returncode} 行断言失败"
+
+
+def test_model_timing_uses_definition_without_environment(loader):
+    from orpheus_core.server.static_timing import preview_static_timing
+
+    p = loader.load(EXAMPLE)
+    p.graph.connections.clear()
+    timing = preview_static_timing(p, p.registry, "demo.amp")
+    assert timing["tasks"][0]["source"]["source_path"] == ["@port/tick"]
+    assert ["gain"] in [node["source_path"] for node in timing["nodes"]]
+    assert not timing["clock_tree_capabilities"]["instance_task_release"]
+    with pytest.raises(CompileError, match="没有找到模型"):
+        preview_static_timing(p, p.registry, "missing")

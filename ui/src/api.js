@@ -146,7 +146,9 @@ export const saveNodeNotes = (name, notes) =>
   unwrap(api.put(`${projectPath(name)}/node_notes`, { notes }));
 export const deleteProject = (name) => unwrap(api.delete(projectPath(name)));
 export const compileProject = (name) => unwrap(api.post(`${projectPath(name)}/compile`));
-export const getProjectTiming = (name, options = {}) => unwrap(api.post(`${projectPath(name)}/timing`, options.document ? { document: options.document } : {}, { signal: options.signal }));
+export const getProjectTiming = (name, options = {}) => unwrap(api.post(`${projectPath(name)}/timing`, {
+  ...(options.document && { document: options.document }), ...(options.modelId && { model_id: options.modelId }),
+}, { signal: options.signal }));
 export const runProject = (name, pace) =>
   unwrap(api.post(`${projectPath(name)}/run`, null, { params: { pace: pace ? 1 : 0 } }));
 export const runGenerated = (name) => unwrap(api.post(`${projectPath(name)}/run_generated`));

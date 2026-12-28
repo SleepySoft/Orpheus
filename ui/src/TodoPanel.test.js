@@ -78,3 +78,36 @@ test('手动展开后仍可添加待办，数据更新不重新折叠', () => {
   expect(container.querySelector('summary').textContent).toBe('TODO（1 未完成）');
   expect(container.querySelectorAll('.todo-item')).toHaveLength(1);
 });
+
+test('待办检索按内容、状态或位置过滤，不改变筛选范围和记录', () => {
+  const onLocate = jest.fn();
+  const data = { main: { nodes: [
+    { id: 'first', data: { component: 'signal', todos: [
+      { id: 'a', title: '校对延迟', status: 'pending' },
+      { id: 'b', title: '编译阻塞', status: 'blocked', blocker: 'missing SDK' },
+    ] } },
+    { id: 'second', data: { component: 'gain', todos: [
+      { id: 'c', title: '历史完成', status: 'done' },
+    ] } },
+  ] } };
+  act(() => root.render(<TodoPanel views={data} onLocate={onLocate} />));
+  const search = container.querySelector('input[type="search"]');
+  const type = value => act(() => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(search, value);
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(container.textContent).toContain('1 阻塞');
+  type('SDK');
+  expect(container.querySelectorAll('.todo-item')).toHaveLength(1);
+  expect(container.querySelector('.todo-item').dataset.status).toBe('blocked');
+  type('pending');
+  expect(container.querySelector('.todo-item').textContent).toContain('校对延迟');
+  type('main/first#b');
+  act(() => container.querySelector('.todo-item button').click());
+  expect(onLocate).toHaveBeenCalledWith('main', 'first');
+  type('历史完成');
+  expect(container.querySelector('.todo-panel-list').textContent).toContain('没有匹配的待办');
+  type('  ');
+  expect(container.querySelectorAll('.todo-item')).toHaveLength(2);
+  expect(data.main.nodes[0].data.todos).toHaveLength(2);
+});

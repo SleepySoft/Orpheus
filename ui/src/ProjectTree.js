@@ -377,15 +377,38 @@ function ProjectOutline({ doc, views, subsMeta, catalogById = {}, activeView, ac
 }
 
 /** 左侧栏：工程树导航（含可选的蒸馏分析内嵌）。 */
+function PageNodes({ page, views, activeView, activePath, onLocate, catalogById, subsMeta }) {
+  const [query, setQuery] = useState('');
+  const nodes = views[activeView]?.nodes || [];
+  const components = new Map(subsMeta.map(sub => [subViewKey(sub.id), sub]));
+  const currentName = components.get(activeView)?.name || page.name;
+  const visible = nodes.map(node => ({
+    node, identity: nodeIdentity(node, components.get(node.data.component) || catalogById[node.data.component]),
+  })).filter(({ identity }) => fuzzyMatch(query, identity.instanceId, identity.purpose,
+    identity.componentId, identity.componentName));
+  return <section className="page-nodes" aria-label={$t("当前页节点")}>
+    <header className="side-summary"><strong title={currentName}>{currentName}</strong>
+      <small>{visible.length} / {nodes.length}</small></header>
+    <input className="side-query" type="search" aria-label={$t("搜索节点")} placeholder={$t("搜索节点、组件或 ID")}
+      value={query} onChange={e => setQuery(e.target.value)} />
+    <div className="page-node-list">
+      {visible.map(({ node, identity }) => {
+        const child = isSubRef(node.data.component);
+        const count = node.data.todos?.filter(t => t.status !== 'done').length;
+        return <button key={node.id} type="button" className="page-node" aria-pressed={!!node.selected}
+          title={identity.tooltip} onClick={() => onLocate(activeView, node.id, activePath)}>
+          <span className={'node-kind' + (child ? ' composite' : '')}>{child ? $t('子图') : $t('节点')}</span>
+          <span><b>{identity.purpose}</b><small>{identity.hasPurpose ? node.id + ' · ' : ''}{identity.componentName}</small></span>
+          {node.data.missing ? <em>{$t("缺失")}</em> : count > 0 && <em>{$t("{0} 待办", [count])}</em>}
+        </button>;
+      })}
+      {!visible.length && <p className="side-empty">{nodes.length ? $t('没有匹配的节点') : $t('当前页暂无节点')}</p>}
+    </div>
+  </section>;
+}
+
 export default function ProjectTree(props) {
-  if (props.page) return <div className="project-tree">
-    <strong className="tree-item-label">{props.page.name}</strong>
-    {(props.views[props.activeView]?.nodes || []).map(node =>
-      <button key={node.id} type="button" className="tree-item-row" title={node.data.component}
-        onClick={() => props.onLocate(props.activeView, node.id, props.activePath)}>
-        <span className="tree-item-label">{node.data.label || node.id}</span>
-      </button>)}
-  </div>;
+  if (props.page) return <PageNodes key={props.activeView} {...props} />;
   return (
     <ProjectOutline
       doc={props.doc}

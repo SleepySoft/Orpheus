@@ -1,4 +1,4 @@
-import { resolveViewPath, retainChainTabs } from './viewHierarchy';
+import { clockPreviewScope, resolveViewPath, retainChainTabs } from './viewHierarchy';
 
 const node = (id, component) => ({ id, data: { component } });
 const views = {
@@ -31,4 +31,18 @@ test('收起非当前链标签，保留已有祖先与主图，不额外打开�
   expect(retainChainTabs(tabs, [{ viewKey: 'main' }])).toEqual(['main']);
   expect(retainChainTabs(tabs, [{ viewKey: 'sub:unused' }])).toEqual(['main', 'sub:unused']);
   expect(tabs).toEqual(['main', 'sub:unused', 'sub:outer', 'sub:inner']);
+});
+
+test('时钟树保留同一编译范围的窗口状态，只有切换模型或环境才换作用域', () => {
+  const models = new Set(['outer', 'another']);
+  const trail = [{ viewKey: 'sub:outer' }, { viewKey: 'sub:inner', nodeId: 'child' }];
+  const model = clockPreviewScope('sub:outer', models, null, 'default');
+  expect(model).toEqual({ rootView: 'sub:outer', modelId: 'outer', key: 'sub:outer' });
+  expect(clockPreviewScope('sub:inner', models, trail, 'default')).toEqual(model);
+  expect(clockPreviewScope('sub:another', models, null, 'default')).not.toEqual(model);
+  const env = clockPreviewScope('main', models, null, 'default');
+  expect(env).toEqual({ rootView: 'main', modelId: null, key: 'env:default' });
+  expect(clockPreviewScope('sub:inner', models, null, 'default')).toEqual(env);
+  expect(clockPreviewScope('main', models, null, 'another').key).not.toBe(env.key);
+  expect(clockPreviewScope('sub:inner', new Set(), trail, null)).toEqual(clockPreviewScope('main', new Set(), null, null));
 });

@@ -41,6 +41,20 @@ def test_tree(loader):
     assert sum(not t.get("activation") for t in timing["tasks"]) == 1
 
 
+def test_model_tree_without_environment(loader):
+    p = loader.load(EXAMPLE)
+    p.graph.connections.clear()
+    p.extra["model_deliveries"] = []
+    timing = preview_static_timing(p, p.registry, "example.s18.control")
+    assert [(r["source"], r["target"], r["steps"][0]["every"], r["steps"][0]["phase"])
+            for r in timing["model_releases"]] == [("A", "B", 2, 1), ("B", "C", 4, 3)]
+    assert {tuple(t["source"]["source_path"]) for t in timing["tasks"]} == {
+        ("@port/A",), ("@port/B",), ("@port/C",),
+    }
+    assert sum(not t.get("activation") for t in timing["tasks"]) == 1
+    assert not timing["clock_tree_capabilities"]["instance_task_release"]
+
+
 @pytest.mark.parametrize("fault,reason", [
     ("missing", "必须由环境交付"), ("double", "重复"), ("endpoint", "调度端点"),
     ("direct_wire", "只能绑定一个来源"), ("period", "分频后周期"),

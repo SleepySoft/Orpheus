@@ -2,7 +2,7 @@ import React from 'react';
 import { subViewKey } from './graphUtils';
 import { portBindings, portSpec } from './modelPorts';
 
-// 草稿也能显示声明。环境预览成功后附上编译器核实过的实际选拍路径。
+// 草稿也能显示声明。模型与环境预览成功后附上编译器核实过的实际选拍路径。
 export default function ModelDriveTree({ catalog, sub, subs, views, deliveries = [], timing, edit }) {
   const bindings = sub ? [] : portBindings(subs, views.main);
   const models = sub ? [[null, sub]] : [...new Map(bindings.map(b => [b.instance, b.sub]))];
@@ -25,7 +25,8 @@ export default function ModelDriveTree({ catalog, sub, subs, views, deliveries =
         {requests.filter(r => r.model_port.release.source === port.id).map(r => {
           const target = r.model_port.release.target;
           const row = deliveries.find(d => d.from === instance + ':' + r.id && d.to === instance + ':' + target);
-          const steps = timing?.model_releases?.find(d => d.instance === instance && d.release === r.id)?.steps;
+          // 独立模型编译使用临时实例 model；环境始终按真实实例匹配。
+          const steps = timing?.model_releases?.find(d => d.instance === (sub ? 'model' : instance) && d.release === r.id)?.steps;
           const [id, outlet] = r.maps_to.split(':');
           const node = views[subViewKey(model.id)]?.nodes.find(n => n.id === id);
           const component = catalog[node?.data.component];

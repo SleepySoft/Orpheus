@@ -94,32 +94,44 @@ export function PlaceholderPortsWidget({ schema, value, onChange, disabled }) {
 export default function TodoPanel({ views, onLocate, onRead }) {
   const [includeDone, setIncludeDone] = useState(false);
   const [includeUnused, setIncludeUnused] = useState(false);
+  const [query, setQuery] = useState('');
   const allItems = collectViewTodos(views, includeDone);
-  const items = includeUnused ? allItems : collectViewTodos(views, includeDone, false);
-  const unusedCount = allItems.length - items.length;
+  const scoped = includeUnused ? allItems : collectViewTodos(views, includeDone, false);
+  const unusedCount = allItems.length - scoped.length;
+  const search = query.trim().toLowerCase();
+  const items = scoped.filter(todo => !search || [todo.title, todo.location, todo.component, todo.source_ref,
+    todo.next_step, todo.blocker, todo.status, TODO_STATUS[todo.status], $t(TODO_STATUS[todo.status] || "")]
+    .some(field => String(field || "").toLowerCase().includes(search)));
   return (
     <div className="sidebar todo-panel" role="region" aria-label={$t("工程 TODO")}>
       <div className="todo-panel-header">
-        <h3>{$t("工程 TODO")}</h3>
-        <p className="muted">{includeUnused ? $t('主图及全部子图定义（含未使用定义）') : $t('主图及实际引用的子图定义')}{$t("； 共享定义只列一次，包含尚未保存的编辑。")}</p>
+        <header className="side-summary" title={$t("共享定义只列一次，包含尚未保存的编辑")}>
+          <strong>{$t("工程 TODO")}</strong><small>{$t("{0} 阻塞", [scoped.filter(t => t.status === "blocked").length])}</small>
+        </header>
+        <input className="side-query" type="search" placeholder={$t("搜索待办、状态或位置")} aria-label={$t("搜索待办")}
+          value={query} onChange={e => setQuery(e.target.value)} />
+        <div className="todo-filters">
         <label><input type="checkbox" checked={includeDone} onChange={(event) => setIncludeDone(event.target.checked)} /> {$t("显示已完成")}</label>
         <label><input type="checkbox" checked={includeUnused} onChange={(event) => setIncludeUnused(event.target.checked)} /> {$t("包含未使用子图")}</label>
+        </div>
         <p>{$t("未完成")} {items.filter((todo) => todo.status !== 'done').length} {$t("/ 当前显示")} {items.length}</p>
         {!includeUnused && unusedCount > 0 && <p className="muted">{$t("另有")} {unusedCount} {$t("条未使用子图记录未显示。")}</p>}
       </div>
       <div className="todo-panel-list">
         {items.map((todo) => (
-          <div key={todo.location} className="todo-item">
-            <button onClick={() => onLocate(todo.view, todo.node)}>{todo.location}</button>
+          <div key={todo.location} className="todo-item" data-status={todo.status}>
+            <strong><span>{$t(TODO_STATUS[todo.status])}</span>{todo.title}</strong>
+            <div className="todo-actions">
+            <button title={todo.location} onClick={() => onLocate(todo.view, todo.node)}>{todo.location}</button>
             {onRead && <button type="button" onClick={(event) => onRead(todo.view, todo.node, 'todos', todo.id, event.currentTarget.ownerDocument)}>{$t("弹窗阅读")}</button>}
-            <strong>{$t(TODO_STATUS[todo.status])}{$t('：')}{todo.title}</strong>
+            </div>
             {todo.source_ref && <p>{$t("索引：")}{todo.source_ref}</p>}
             {todo.next_step && <p>{$t("下一步：")}{todo.next_step}</p>}
             {todo.blocker && <p role="alert">{$t("阻塞：")}{todo.blocker}</p>}
             {todo.synthetic && <p className="muted">{$t("自动发现的未实现项；请选择节点补充结构化 TODO。")}</p>}
           </div>
         ))}
-        {!items.length && <p>{$t("当前范围无 TODO。")}</p>}
+        {!items.length && <p className="side-empty">{search ? $t('没有匹配的待办') : $t("当前范围无 TODO。")}</p>}
       </div>
     </div>
   );
