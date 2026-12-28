@@ -32,14 +32,14 @@ typedef struct orpheus_builtin_noise_slew_Parameters {
 } orpheus_builtin_noise_slew_Parameters;
 static void snapshot_parameters(const orpheus_builtin_noise_slew_State* s, orpheus_builtin_noise_slew_Parameters* p) {
     (void)s; memset(p, 0, sizeof(*p));
-    p->rise_rate=s->rise_rate;
-    p->fall_rate=s->fall_rate;
+    p->rise_rate=*s->tune.rise_rate;
+    p->fall_rate=*s->tune.fall_rate;
     p->channels=s->channels;
 }
 static void commit_parameters(orpheus_builtin_noise_slew_State* s, const orpheus_builtin_noise_slew_Parameters* p) {
     (void)s; (void)p;
-    s->rise_rate=p->rise_rate;
-    s->fall_rate=p->fall_rate;
+    *s->tune.rise_rate=p->rise_rate;
+    *s->tune.fall_rate=p->fall_rate;
     s->channels=p->channels;
 }
 static void default_parameters(orpheus_builtin_noise_slew_Parameters* p) {
@@ -106,10 +106,10 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
     orpheus_builtin_noise_slew_State* s=(orpheus_builtin_noise_slew_State*)state;
     if (!s || !s->_orpheus_alive || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
     if (strcmp(key, "rise_rate")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->rise_rate; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.rise_rate; return ORPHEUS_OK;
     }
     if (strcmp(key, "fall_rate")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->fall_rate; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.fall_rate; return ORPHEUS_OK;
     }
     if (strcmp(key, "channels")==0) {
         value->type=ORPHEUS_VALUE_INT; value->value.i32=s->channels; return ORPHEUS_OK;
@@ -163,7 +163,10 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_noise_slew_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_noise_slew_State* s=(orpheus_builtin_noise_slew_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_noise_slew_bind_rise_rate(s, &s->rise_rate);
+    orpheus_builtin_noise_slew_bind_fall_rate(s, &s->fall_rate);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -180,9 +183,9 @@ static int reset(void* state) {
 static int register_slots(void* state, const OrpheusRegistry* reg) {
     orpheus_builtin_noise_slew_State* s=(orpheus_builtin_noise_slew_State*)state;
     if (!s || !s->_orpheus_alive || !reg || !reg->add) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_SLOT(reg, s, rise_rate, ORPHEUS_SLOT_SETTING, "rise_rate", "上升速率", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="/s", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=1.000000000e-04f, .max_f32=1.000000000e+02f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, rise_rate, ORPHEUS_SLOT_SETTING, "rise_rate", "上升速率", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="/s", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=1.000000000e-04f, .max_f32=1.000000000e+02f, .bind_tune=orpheus_builtin_noise_slew_bind_rise_rate)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, fall_rate, ORPHEUS_SLOT_SETTING, "fall_rate", "下降速率", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="/s", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=1.000000000e-04f, .max_f32=1.000000000e+02f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, fall_rate, ORPHEUS_SLOT_SETTING, "fall_rate", "下降速率", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="/s", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=1.000000000e-04f, .max_f32=1.000000000e+02f, .bind_tune=orpheus_builtin_noise_slew_bind_fall_rate)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, channels, ORPHEUS_SLOT_SETTING, "channels", "通道数", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_AFFECTS_SIGNATURE, .min_i32=1, .max_i32=32)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

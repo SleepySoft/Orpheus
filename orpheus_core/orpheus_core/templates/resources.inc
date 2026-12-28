@@ -16,8 +16,11 @@ static int resource_slot(void* context, const OrpheusResource* e, int write, voi
 }
 
 static int resource_bind_item(size_t i, void* base, size_t capacity) {
-    return orpheus_resource_bind(&resource_bindings[i], &resource_items[i], base,
-                                 capacity, NULL, resource_slot);
+    const OrpheusResource* e = &resource_items[i];
+    int rc = orpheus_resource_bind(&resource_bindings[i], e, base, capacity);
+    if (rc || (e->id >> 28) != ORPHEUS_RES_TUNE) return rc;
+    return orpheus_control_bind_tune(e->node, e->key, e->type, e->count, e->size,
+                                     resource_bindings[i].bytes);
 }
 
 const OrpheusResource* orpheus_resources(size_t* count) {

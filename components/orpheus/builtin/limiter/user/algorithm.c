@@ -65,6 +65,7 @@ int orpheus_builtin_limiter_reset(orpheus_builtin_limiter_State* s) {
     return ORPHEUS_OK;
 }
 int orpheus_builtin_limiter_prepare(orpheus_builtin_limiter_State* s,const OrpheusConfig* config) {
+    s->algorithm.sample_rate=config->sample_rate;
     s->algorithm.mode=!strcmp(s->mode,"feedback") ? 2 : !strcmp(s->mode,"per_channel") ? 1 : 0;
     s->algorithm.threshold_linear=powf(10.0f,s->threshold_db/20.0f);
     if(s->algorithm.mode==2) {
@@ -118,7 +119,7 @@ int orpheus_builtin_limiter_algorithm(orpheus_builtin_limiter_State* s,
     /* 图槽：已连接时用槽值替代 threshold_db / attack_ms / release_ms /
        parameter_set / disabled，模式守卫与 set_parameter 一致：
        parameter_set/disabled 仅 feedback 模式；threshold/attack/release 不支持 feedback 模式。 */
-    float threshold_db=s->threshold_db,attack_ms=s->attack_ms,release_ms=s->release_ms;
+    float threshold_db=(*s->tune.threshold_db),attack_ms=(*s->tune.attack_ms),release_ms=(*s->tune.release_ms);
     int parameter_set=s->parameter_set,disabled=s->disabled;
     if(io->threshold_db_slot.buffer) {
         if(s->algorithm.mode==2 || !io->threshold_db_slot.samples || io->threshold_db_slot.buffer->frame_count!=1)
@@ -161,20 +162,20 @@ int orpheus_builtin_limiter_algorithm(orpheus_builtin_limiter_State* s,
                 unsigned base=(unsigned)(parameter_set-1)*channels;
                 for(unsigned c=0;c<channels;c++) {
                     unsigned i=base+c;
-                    if(!isfinite(s->algorithm.feedback_attack[i]) || !isfinite(s->algorithm.feedback_release[i]) ||
-                       !isfinite(s->algorithm.feedback_k1[i]) || !isfinite(s->algorithm.feedback_min_factor[i]))
+                    if(!isfinite(s->tune.feedback_attack[i]) || !isfinite(s->tune.feedback_release[i]) ||
+                       !isfinite(s->tune.feedback_k1[i]) || !isfinite(s->tune.feedback_min_factor[i]))
                         return ORPHEUS_ERR_INVALID_ARG;
                 }
                 uint32_t mask=0;
                 for(unsigned c=0;c<channels;c++) {
                     unsigned i=base+c;
-                    float gain=s->algorithm.env[c],total_in=0,total_out=0,attack=s->algorithm.feedback_attack[i];
+                    float gain=s->algorithm.env[c],total_in=0,total_out=0,attack=s->tune.feedback_attack[i];
                     for(unsigned n=0;n<frames;n++) {
                         size_t index=(size_t)n*channels+c;
                         float x=io->in.samples[index],magnitude=fabsf(x);
                         total_in+=magnitude;
-                        gain=fminf(fmaxf((attack+1.0f)-fmaxf(s->algorithm.feedback_k1[i]*gain*magnitude,attack),
-                            s->algorithm.feedback_min_factor[i])*(gain*s->algorithm.feedback_release[i]),1.0f);
+                        gain=fminf(fmaxf((attack+1.0f)-fmaxf(s->tune.feedback_k1[i]*gain*magnitude,attack),
+                            s->tune.feedback_min_factor[i])*(gain*s->tune.feedback_release[i]),1.0f);
                         float y=x*gain;
                         total_out+=fabsf(y);io->out.samples[index]=y;
                     }
@@ -188,9 +189,8 @@ int orpheus_builtin_limiter_algorithm(orpheus_builtin_limiter_State* s,
     } else {
         s->algorithm.threshold_linear=powf(10.0f,threshold_db/20.0f);
         /* 共享模式的槽值按需现场折算系数（以实际采样率为准）。 */
-        float attack_coeff=s->algorithm.attack_coeff,release_coeff=s->algorithm.release_coeff;
-        if(io->attack_ms_slot.buffer) attack_coeff=ms_to_coeff(attack_ms,ctx->sample_rate);
-        if(io->release_ms_slot.buffer) release_coeff=ms_to_coeff(release_ms,ctx->sample_rate);
+        float attack_coeff=ms_to_coeff(attack_ms,s->algorithm.sample_rate);
+        float release_coeff=ms_to_coeff(release_ms,s->algorithm.sample_rate);
         if(!s->algorithm.mode) {
             for(size_t n=0;n<count;n++) {
                 float x=io->in.samples[n],magnitude=x>=0 ? x : -x;

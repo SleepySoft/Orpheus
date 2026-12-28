@@ -29,17 +29,16 @@ def _new_name() -> str:
 
 
 def _assert_example_map(plan: dict, lines: list[str]) -> None:
-    # 编译期目录包含初始化配置与条件槽；MAP 只列出当前已注册的数据点。
-    unavailable = {("post__fir", "coefficients")}
-    unavailable.update(
+    # 编译期目录包含初始化配置，已裁掉未激活的条件槽；MAP 只列出当前已注册的数据点。
+    inactive = set(
         (node, "gains")
         for node, config in plan["node_configs"].items()
         if config["component"] == "orpheus.builtin.gain"
         and config["params"].get("gain_mode", 0) != 2
     )
     declared = {(entry["node"], entry["key"]): entry["id"] for entry in plan["id_map"]}
-    assert unavailable <= declared.keys()
-    expected = {data_id for key, data_id in declared.items() if key not in unavailable}
+    assert not inactive.intersection(declared)
+    expected = set(declared.values())
     expected.update(
         (0x1 << 28) | (module["id"] << 16) | 0xFFFF
         for module in plan["modules"] if module["path"]
@@ -114,6 +113,9 @@ def test_runtime_resolve_and_map() -> None:
     exe = ROOT / "build" / "orpheus_runtime.exe"
     cwd = ROOT / "workspace" / name
 
+    (cwd / "outputs").mkdir(exist_ok=True)
+    shutil.copy2(ROOT / "examples/test_input.wav", cwd / "test_input.wav")
+
     # 数据点 resolve：RTC 实时参数 / TUNE 滤波器 / PROBE 探针
     cases = [
         (by_key[("front__trim", "gain_db")]["id"], "RTC"),
@@ -137,7 +139,7 @@ def test_runtime_resolve_and_map() -> None:
 
     # bulk 形式：bq0.coefs = 5 floats = 20 B
     bulk_id = by_key[("front__eq_bank__bq", "bq0.coefs")]["id"]
-    assert by_key[("front__eq_bank__bq", "bq0.coefs")]["double_bank"] is True  # auto=按组件声明
+    assert by_key[("front__eq_bank__bq", "bq0.coefs")]["double_bank"] is False
     out = subprocess.run(
         [str(exe), str(plan_path), str(comps), "--resolve", str(bulk_id)],
         capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=cwd,
@@ -194,8 +196,8 @@ def test_runtime_resolve_and_map() -> None:
     )
     assert out.returncode == 0 and "OK RWB" in out.stdout, out.stderr
 
-    # 双 bank：写影子未提交 → 读回仍是旧值；跑 1 块（块边界提交）→ 读到新值
-    new_vals = ["1", "2", "3", "4", "5"]
+    # 标定内存直写，处理前后均读到新值
+    new_vals = ["1", "0.5", "0.25", "0", "0"]  # 使用稳定的系数运行完整音频块
     out = subprocess.run(
         [str(exe), str(plan_path), str(comps),
          "--rwb", str(bulk_id), "5", *new_vals, "--rgb", str(bulk_id)],
@@ -203,7 +205,7 @@ def test_runtime_resolve_and_map() -> None:
     )
     assert out.returncode == 0 and "OK RWB" in out.stdout, out.stderr
     rv = [l for l in out.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and float(rv[0].split()[2]) != 1.0, "影子未提交前应读到旧值"
+    assert rv and float(rv[0].split()[2]) == 1.0
 
     out = subprocess.run(
         [str(exe), str(plan_path), str(comps),
@@ -212,7 +214,7 @@ def test_runtime_resolve_and_map() -> None:
     )
     assert out.returncode == 0, out.stderr
     rv = [l for l in out.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and [float(v) for v in rv[0].split()[2:]] == [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert rv and [float(v) for v in rv[0].split()[2:]] == [1.0, 0.5, 0.25, 0.0, 0.0]
 
     # GETBULK 按 (node, key) 读回 active
     out = subprocess.run(
@@ -249,5 +251,5 @@ def test_runtime_resolve_and_map() -> None:
     )
     assert out.returncode == 0 and "OK RWB" in out.stdout, out.stderr
     rv = [l for l in out.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and [float(v) for v in rv[0].split()[2:]] == [1.0, 2.0, 3.0, 4.0, 5.0], \
+    assert rv and [float(v) for v in rv[0].split()[2:]] == [1.0, 0.5, 0.25, 0.0, 0.0], \
         "off 模式应直写 active 即时生效"

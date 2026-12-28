@@ -1,4 +1,5 @@
 #include "orpheus_model.h"
+#include "orpheus_control.h"
 #include <stdlib.h>
 #define CHECK(x) do { if (!(x)) return __LINE__; } while (0)
 int main(void) {
@@ -31,6 +32,19 @@ int main(void) {
     CHECK(orpheus_resource_write(PARAM, OFFSET + 1, 4, &f));
     CHECK(!orpheus_resource_write(PARAM, OFFSET, 4, &f));
     CHECK(!orpheus_resource_read(PARAM, OFFSET, 4, &readback) && readback == f);
+    /* 处理前，组件槽、用户监测点和 TUNE 必须已经是同一份数据。 */
+    CHECK(!orpheus_resource_read(LIVE, OFFSET, 4, &readback) && readback == f);
+    float changed = 0.25f;
+#if OFFSET > 0
+    CHECK(!orpheus_control_write_bulk(NODE, KEY, &changed, 1));
+    CHECK(!orpheus_resource_read(PARAM, OFFSET, 4, &readback) && readback == f);
+#else
+    OrpheusValue v = {0};
+    v.type = ORPHEUS_VALUE_FLOAT;
+    v.value.f32 = changed;
+    CHECK(!orpheus_control_set_value(NODE, KEY, v));
+#endif
+    CHECK(!orpheus_resource_read(PARAM, 0, 4, &readback) && readback == changed);
     CHECK(orpheus_resource_read(AUDIO, 0, 4, &readback));
     CHECK(!orpheus_model_submit_in(0, input, ORPHEUS_AUDIO_in_SAMPLES));
     CHECK(!orpheus_model_trigger_tick(0));

@@ -117,7 +117,7 @@ int orpheus_builtin_iir_bank_algorithm(orpheus_builtin_iir_bank_State* s,
         bool per_channel=!strcmp(s->coefs_mode,"per_channel");
         for (uint32_t n=0;n<ctx->frame_count;++n) {
             for (int32_t c=0;c<s->channels;++c) {
-                const float* coefficients=per_channel ? s->algorithm.per_channel+c*80 : s->algorithm.shared;
+                const float* coefficients=per_channel ? s->tune.initial_coefs_per_channel+c*80 : s->tune.coefs;
                 orpheus_builtin_iir_bank_ChannelState* st=&s->algorithm.channelStates[c];
                 float x=io->in.samples[(size_t)n*s->channels+c];
                 for (uint32_t i=0;i<s->algorithm.channelStages[c];++i) {

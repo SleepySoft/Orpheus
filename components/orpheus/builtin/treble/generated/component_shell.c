@@ -33,14 +33,14 @@ typedef struct orpheus_builtin_treble_Parameters {
 } orpheus_builtin_treble_Parameters;
 static void snapshot_parameters(const orpheus_builtin_treble_State* s, orpheus_builtin_treble_Parameters* p) {
     (void)s; memset(p, 0, sizeof(*p));
-    p->gain_db=s->gain_db;
+    p->gain_db=*s->tune.gain_db;
     p->fc=s->fc;
     p->channels=s->channels;
     p->ramp_ms=s->ramp_ms;
 }
 static void commit_parameters(orpheus_builtin_treble_State* s, const orpheus_builtin_treble_Parameters* p) {
     (void)s; (void)p;
-    s->gain_db=p->gain_db;
+    *s->tune.gain_db=p->gain_db;
     s->fc=p->fc;
     s->channels=p->channels;
     s->ramp_ms=p->ramp_ms;
@@ -131,7 +131,7 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
         return ORPHEUS_OK;
     }
     if (strcmp(key, "gain_db")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->gain_db; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.gain_db; return ORPHEUS_OK;
     }
     if (strcmp(key, "fc")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->fc; return ORPHEUS_OK;
@@ -191,7 +191,9 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_treble_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_treble_State* s=(orpheus_builtin_treble_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_treble_bind_gain_db(s, &s->gain_db);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -208,7 +210,7 @@ static int reset(void* state) {
 static int register_slots(void* state, const OrpheusRegistry* reg) {
     orpheus_builtin_treble_State* s=(orpheus_builtin_treble_State*)state;
     if (!s || !s->_orpheus_alive || !reg || !reg->add) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_SLOT(reg, s, gain_db, ORPHEUS_SLOT_SETTING, "gain_db", "增益", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-1.200000000e+01f, .max_f32=1.200000000e+01f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, gain_db, ORPHEUS_SLOT_SETTING, "gain_db", "增益", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-1.200000000e+01f, .max_f32=1.200000000e+01f, .bind_tune=orpheus_builtin_treble_bind_gain_db)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, fc, ORPHEUS_SLOT_SETTING, "fc", "截止频率", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="Hz", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=1.000000000e+03f, .max_f32=1.200000000e+04f)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

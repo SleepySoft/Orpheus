@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
             CHECK(WRITE(node, key, zeros, count+1) != ORPHEUS_OK);
             CHECK(WRITE_ID(id, zeros, count+1) != ORPHEUS_OK);
             CHECK(READ(node, key, after, count) == ORPHEUS_OK);
-            CHECK(memcmp(before, after, count*sizeof(float)) == 0);
+            CHECK(memcmp(next, after, count*sizeof(float)) == 0);
         }
         for (unsigned block = 0; block < blocks[step]; ++block) CHECK(PROCESS() == ORPHEUS_OK);
         for (int i = first; i < argc; i += 4) {

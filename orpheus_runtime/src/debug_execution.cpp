@@ -338,7 +338,7 @@ struct Record {
                 (slot.kind != ORPHEUS_SLOT_PROBE && slot.kind != ORPHEUS_SLOT_STATE &&
                  slot.kind != ORPHEUS_SLOT_SETTING)) continue;
             if (count == kValues || !budget.values) { slot_limit = true; break; }
-            const auto* p = static_cast<const unsigned char*>(inst.state) + slot.offset;
+            const auto* p = reinterpret_cast<const unsigned char*>(slot.data);
             double number;
             if (slot.type == ORPHEUS_VALUE_FLOAT && slot.size == sizeof(float)) {
                 float v; std::memcpy(&v, p, sizeof(v)); number = v;

@@ -118,7 +118,8 @@ int orpheus_builtin_fir_bank_register_slots(orpheus_builtin_fir_bank_State* s, c
     return ORPHEUS_REG_ARRAY(reg,s,filter_indices_i32,s->channels,ORPHEUS_SLOT_BULK,
         "filter_indices_i32","活动系数集索引",ORPHEUS_VALUE_INT,.min_i32=0,.max_i32=s->num_filters-1,
         .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY,
-        .flags=ORPHEUS_SLOT_DOUBLE_BUFFERED | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID
+        .bind_tune=orpheus_builtin_fir_bank_bind_filter_indices_i32,
+        .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID
         ? ORPHEUS_ERR_PROCESSING : ORPHEUS_OK;
 }
 
@@ -133,7 +134,7 @@ int orpheus_builtin_fir_bank_algorithm(orpheus_builtin_fir_bank_State* s,
     if (!io->out.buffer || !s->algorithm.history) return ORPHEUS_ERR_INVALID_ARG;
     int mode=mode_of(s->coefs_mode);
     if (mode==2) for (int32_t c=0;c<s->channels;++c)
-        if (s->filter_indices_i32[c]<0 || s->filter_indices_i32[c]>=s->num_filters)
+        if (s->tune.filter_indices_i32[c]<0 || s->tune.filter_indices_i32[c]>=s->num_filters)
             return ORPHEUS_ERR_INVALID_ARG;
     size_t bytes=(size_t)ctx->frame_count*s->channels*sizeof(float);
     size_t history_bytes=(size_t)s->channels*s->num_taps*sizeof(float);
@@ -156,13 +157,13 @@ int orpheus_builtin_fir_bank_algorithm(orpheus_builtin_fir_bank_State* s,
             overlap(io->in.samples,bytes,s->algorithm.history,history_bytes) ||
             overlap(io->in.samples,bytes,&s->algorithm,sizeof(s->algorithm)))
             return ORPHEUS_ERR_INVALID_ARG;
-        const float* coefficients=mode==2 ? s->algorithm.coefficients.banked :
-            mode==1 ? s->algorithm.coefficients.per_channel : s->algorithm.coefficients.shared;
+        const float* coefficients=mode==2 ? s->tune.initial_coefs_banked :
+            mode==1 ? s->tune.initial_coefs_per_channel : s->tune.coefs;
         for (uint32_t f=0;f<ctx->frame_count;++f) for (int32_t c=0;c<s->channels;++c) {
             uint32_t length=s->algorithm.lengths[c];
             if (!length) { io->out.samples[(size_t)f*s->channels+c]=0.0f; continue; }
             float* history=s->algorithm.history+(size_t)c*s->num_taps;
-            uint32_t filter=mode==2 ? (uint32_t)s->filter_indices_i32[c] : mode==1 ? (uint32_t)c : 0;
+            uint32_t filter=mode==2 ? (uint32_t)s->tune.filter_indices_i32[c] : mode==1 ? (uint32_t)c : 0;
             const float* coefs=coefficients+filter*s->num_taps;
             uint32_t position=s->algorithm.positions[c],index=position+1==length ? 0 : position+1;
             history[position]=io->in.samples[(size_t)f*s->channels+c];

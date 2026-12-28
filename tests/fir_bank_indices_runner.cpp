@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
             CHECK(WRITE_ID(index_id, bad, count) != ORPHEUS_OK);
             CHECK(WRITE(node, "filter_indices_i32", bad, count+1) != ORPHEUS_OK);
             CHECK(READ(node, "filter_indices_i32", actual, count) == ORPHEUS_OK);
-            CHECK(memcmp(before, actual, count*sizeof(int32_t)) == 0);
+            CHECK(memcmp(vector, actual, count*sizeof(int32_t)) == 0);
         }
         for (unsigned n = 0; n < blocks[step]; ++n) CHECK(PROCESS() == ORPHEUS_OK);
     }

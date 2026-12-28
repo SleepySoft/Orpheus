@@ -48,7 +48,7 @@ def test_native_real_tuning_load_dump_reload(tmp_path):
     targets = {(r["node"], r["slot"]): r for r in manifest["slots"] if r["host_candidate"]}
     bulk = targets["peq", "coefs"]
     scalar = targets["lr4", "processing_enabled"]
-    assert bulk["shape"] == [80] and bulk["double_bank"]
+    assert bulk["shape"] == [80] and not bulk["double_bank"]
     assert scalar["shape"] == []
     package = tmp_path / "input.ophtune"
     obj = {"version": 1, "compatibility": manifest["compatibility"], "groups": [

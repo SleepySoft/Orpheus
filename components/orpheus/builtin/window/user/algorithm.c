@@ -61,8 +61,8 @@ int orpheus_builtin_window_algorithm(orpheus_builtin_window_State* s,
     if (x != y && (x >= y ? x - y < bytes : y - x < bytes)) return ORPHEUS_ERR_INVALID_ARG;
     bool repeat = !strcmp(s->mode, "repeat");
     for (uint32_t f = 0; f < frames; ++f) {
-        float weight = repeat ? s->algorithm.coeffs[f % s->window_size]
-            : f < (uint32_t)s->window_size ? s->algorithm.coeffs[f] : 1.0f;
+        float weight = repeat ? s->tune.coefficients[f % s->window_size]
+            : f < (uint32_t)s->window_size ? s->tune.coefficients[f] : 1.0f;
         for (int32_t c = 0; c < s->channels; ++c)
             io->out.samples[(size_t)f * s->channels + c] = io->in.samples[(size_t)f * s->channels + c] * weight;
     }

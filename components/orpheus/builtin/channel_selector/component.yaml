@@ -30,7 +30,7 @@ interfaces:
     shape: [param:channels_out]
     update_policy: restart_required
     description: 空CSV为从index_base起的顺序映射；非空严格要求channels_out项，保留负值及int32极值，不经float转换
-    bulk: {sample_format: i32, capacity: 64, storage: algorithm.indices, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: i32, capacity: 64, storage: algorithm.indices, double_bank: false, update_policy: block_boundary}
   gains:
     tune: true
     name: 初始逐通道线性增益
@@ -41,7 +41,7 @@ interfaces:
     shape: [param:channels_out]
     update_policy: restart_required
     description: 空CSV全1；非空严格要求channels_out个有限值。不应用增益时逐字节拷贝选中输入
-    bulk: {sample_format: f32, capacity: 64, storage: algorithm.gains, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: f32, capacity: 64, storage: algorithm.gains, double_bank: false, update_policy: block_boundary}
   accumulate: {export: true, name: 叠加到基底输入, type: bool, default: false, update_policy: restart_required}
   enabled_slot: {name: 选择分支使能槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   enabled: {export: true, name: 选择分支使能, type: bool, default: true, update_policy: block_boundary, persistent: true, readback: true, bindable: true}

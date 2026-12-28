@@ -7,7 +7,7 @@ static int slots_seen;
 static OrpheusSlotId check_slot(void* ctx, const OrpheusSlotInfo* slot) {
     (void)ctx;
     if (slot->kind == ORPHEUS_SLOT_BULK) {
-        if (slot->count == 6 && slot->size == 4 && (slot->flags & ORPHEUS_SLOT_DOUBLE_BUFFERED) &&
+        if (slot->count == 6 && slot->size == 4 && ((slot->flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE) &&
             ((strcmp(slot->key, "indices") == 0 && slot->type == ORPHEUS_VALUE_INT) ||
              (strcmp(slot->key, "gains") == 0 && slot->type == ORPHEUS_VALUE_FLOAT))) ++slots_seen;
     }

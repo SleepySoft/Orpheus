@@ -27,7 +27,7 @@ int orpheus_builtin_soft_clipper_set_parameter(orpheus_builtin_soft_clipper_Stat
 int orpheus_builtin_soft_clipper_algorithm(orpheus_builtin_soft_clipper_State* s,
         orpheus_builtin_soft_clipper_IO* io, const OrpheusProcessContext* ctx) {
     if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
-    float drive_db = s->drive_db;
+    float drive_db = (*s->tune.drive_db);
     if (io->drive_db_slot.buffer) {
         if (!io->drive_db_slot.samples || io->drive_db_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
         drive_db = io->drive_db_slot.samples[0];

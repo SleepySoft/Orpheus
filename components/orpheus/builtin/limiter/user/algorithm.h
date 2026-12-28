@@ -3,6 +3,7 @@
 #include <stdint.h>
 #define LIMITER_MAX_CHANNELS 32
 typedef struct {
+    double sample_rate;
     uint32_t mode;
     float threshold_linear,attack_coeff,release_coeff;
     float attack_coeff_per_channel[32],release_coeff_per_channel[32],k1[32],max_attack[32],env[32];

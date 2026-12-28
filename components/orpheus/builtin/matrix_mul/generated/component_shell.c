@@ -168,7 +168,9 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_matrix_mul_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_matrix_mul_State* s=(orpheus_builtin_matrix_mul_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_matrix_mul_bind_matrix(s, &s->algorithm.matrix);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -187,7 +189,7 @@ int orpheus_builtin_matrix_mul_register_matrix(orpheus_builtin_matrix_mul_State*
     orpheus_builtin_matrix_mul_Parameters current; snapshot_parameters(s, &current);
     uint32_t count_matrix;
     if (resource_count_matrix(&current, &count_matrix)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.matrix, count_matrix, ORPHEUS_SLOT_BULK, "matrix", "矩阵系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.matrix, count_matrix, ORPHEUS_SLOT_BULK, "matrix", "矩阵系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_matrix_mul_bind_matrix)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }

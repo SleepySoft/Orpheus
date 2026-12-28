@@ -45,7 +45,7 @@ int orpheus_builtin_trapezoid_ratio_algorithm(orpheus_builtin_trapezoid_ratio_St
         || overlap(io->denominator.samples, io->out.samples, bytes)))
         return ORPHEUS_ERR_INVALID_ARG;
     /* 图槽：已连接时用槽值替代 alpha / epsilon / division_mode。 */
-    float alpha = s->alpha, epsilon = s->epsilon;
+    float alpha = (*s->tune.alpha), epsilon = (*s->tune.epsilon);
     int division_mode = s->division_mode;
     if (io->alpha_slot.buffer) {
         if (!io->alpha_slot.samples || io->alpha_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;

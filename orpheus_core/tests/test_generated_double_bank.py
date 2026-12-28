@@ -82,10 +82,10 @@ def test_generated_double_bank_auto() -> None:
         cwd = _make_project(client, name, "auto")
     gen = cwd / "generated"
     control = (gen / "src" / "orpheus_control.c").read_text(encoding="utf-8")
-    assert "g_db_front__eq_bank__bq_bq0_coefs" in control  # auto=按组件声明 → 产出影子
+    assert "g_db_front__eq_bank__bq_bq0_coefs" not in control
     exe = _build(gen, cwd)
 
-    # 写影子未提交 → 读回旧值（biquad_bank prepare 计算的 peaking 系数）
+    # TUNE 在首个处理块之前即可读回
     r = _run(
         exe, cwd, "0",
         "--write-bulk", "front__eq_bank__bq", "bq0.coefs", "5", *NEW_VALS,
@@ -93,9 +93,9 @@ def test_generated_double_bank_auto() -> None:
     )
     assert "OK WRITEBULK" in r.stdout, r.stderr
     rv = [l for l in r.stdout.splitlines() if l.startswith("BULKVALUE ")]
-    assert rv and [float(v) for v in rv[0].split()[3:]] != EXPECTED_COEFS, "影子未提交前应读到旧值"
+    assert rv and [float(v) for v in rv[0].split()[3:]] == EXPECTED_COEFS
 
-    # 跑 1 块（块边界提交）→ 新值
+    # 跑 1 块后保持新值
     r = _run(
         exe, cwd, "0",
         "--write-bulk", "front__eq_bank__bq", "bq0.coefs", "5", *NEW_VALS,

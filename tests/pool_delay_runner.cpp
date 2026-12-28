@@ -68,7 +68,7 @@ int main(int argc, char** argv) {
             CHECK(WRITE_ID(id, bad, count) != ORPHEUS_OK);
             CHECK(WRITE(node, bad, count+1) != ORPHEUS_OK);
             CHECK(READ(node, actual, count) == ORPHEUS_OK);
-            CHECK(memcmp(before, actual, count * sizeof(int32_t)) == 0);
+            CHECK(memcmp(step > 0 ? vector : before, actual, count * sizeof(int32_t)) == 0);
         }
         for (unsigned n = 0; n < blocks[step]; ++n) CHECK(PROCESS() == ORPHEUS_OK);
     }

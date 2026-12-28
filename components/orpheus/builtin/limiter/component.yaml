@@ -107,7 +107,7 @@ interfaces:
     shape: [2, "param:channels"]
     widget: text
     update_policy: restart_required
-    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_attack, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_attack, double_bank: false, update_policy: block_boundary}
   feedback_release:
     tune: true
     name: 反馈释放乘数（两组）
@@ -118,7 +118,7 @@ interfaces:
     shape: [2, "param:channels"]
     widget: text
     update_policy: restart_required
-    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_release, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_release, double_bank: false, update_policy: block_boundary}
   feedback_k1:
     tune: true
     name: 反馈检测系数（两组）
@@ -129,7 +129,7 @@ interfaces:
     shape: [2, "param:channels"]
     widget: text
     update_policy: restart_required
-    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_k1, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_k1, double_bank: false, update_policy: block_boundary}
   feedback_min_factor:
     tune: true
     name: 反馈最小乘数（两组）
@@ -140,7 +140,7 @@ interfaces:
     shape: [2, "param:channels"]
     widget: text
     update_policy: restart_required
-    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_min_factor, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: f32, capacity: 64, storage: algorithm.feedback_min_factor, double_bank: false, update_policy: block_boundary}
   active_mask: {export: true, name: 本块限幅通道位图, type: int, default: 0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
   gain: {export: true, name: 最后通道当前增益, type: float, default: 1.0, kind: probe, access: read, persistent: false, readback: true, control_source: true, update_policy: immediate}
 memory:

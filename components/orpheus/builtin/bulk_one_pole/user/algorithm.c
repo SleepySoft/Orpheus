@@ -44,7 +44,7 @@ int orpheus_builtin_bulk_one_pole_algorithm(orpheus_builtin_bulk_one_pole_State*
         || (io->update.buffer && overlap(io->update.samples, sizeof(int32_t), io->out.samples, bytes))))
         return ORPHEUS_ERR_INVALID_ARG;
     /* 图槽：已连接时用槽值替代 alpha / absolute_input。 */
-    float alpha = state->alpha;
+    float alpha = (*state->tune.alpha);
     int absolute_input = state->absolute_input;
     if (io->alpha_slot.buffer) {
         if (!io->alpha_slot.samples || io->alpha_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
@@ -61,7 +61,7 @@ int orpheus_builtin_bulk_one_pole_algorithm(orpheus_builtin_bulk_one_pole_State*
         float factor = 1.0f - alpha;
         for (size_t i = 0; i < state->algorithm.count; ++i) {
             float value = absolute_input ? fabsf(io->in.samples[i]) : io->in.samples[i];
-            volatile float feed = factor * value, feedback = state->algorithm.history[i] * state->alpha;
+            volatile float feed = factor * value, feedback = state->algorithm.history[i] * (*state->tune.alpha);
             state->algorithm.history[i] = feed + feedback;
         }
     }

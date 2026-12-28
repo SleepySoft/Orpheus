@@ -21,16 +21,29 @@ def generate_resources(generator, plan, include, src):
             if e["kind"] == kind:
                 lines.append(f'#define {e["symbol"]} UINT32_C(0x{e["id"]:08X})')
         (include / f"orpheus_{kind.lower()}_ids.h").write_text("\n".join(lines) + "\n", encoding="utf8")
+    # 标定区具有真实元素类型，编译期检查布局，避免用整型数组别名访问浮点。
+    tune = [e for e in entries if e["kind"] == "TUNE"]
+    types = {"int": "int32_t", "float": "float", "bool": "bool"}
+    fields, checks = [], []
+    cursor = 0
+    for e in sorted(tune, key=lambda item: item["offset"]):
+        if cursor < e["offset"]:
+            fields.append(f'    uint8_t padding_{cursor}[{e["offset"] - cursor}];')
+        fields.append(f'    {types[e["type"]]} field_{e["offset"]}[{e["count"]}];')
+        checks.append(f'_Static_assert(offsetof(OrpheusTune, field_{e["offset"]}) == {e["offset"]}u, "标定布局错误");')
+        cursor = e["offset"] + e["size"]
     lines = [
         '#include "orpheus_resources.h"',
+        '#include <stddef.h>',
         f'static const size_t resource_count = {len(entries)}u;',
         f'static OrpheusResourceBinding resource_bindings[{max(1, len(entries))}];',
-        f'static uint32_t tune_words[{max(1, (layout["tune_bytes"] + 3)//4)}];',
+        'typedef struct {', *(fields or ['    uint8_t empty;']), '} OrpheusTune;',
+        *checks, 'static OrpheusTune tune_data;',
         f'const char* orpheus_resource_fingerprint(void) {{ return "{layout["fingerprint"]}"; }}',
         'static const OrpheusResource resource_items[] = {',
     ]
     init = ['static int resource_init(void) {', '    int rc;',
-            '    memset(tune_words, 0, sizeof(tune_words));']
+            '    memset(&tune_data, 0, sizeof(tune_data));']
     for i, e in enumerate(entries):
         node = e["node"]
         key = e.get("target", e["key"])
@@ -40,7 +53,7 @@ def generate_resources(generator, plan, include, src):
                   {"read": 1, "write": 2, "read_write": 3}[e["access"]], int(e.get("bulk", False))]
         lines.append('    { ' + ', '.join(f'{x}u' for x in fields) +
                      f', "{generator._c_escape(node)}", "{generator._c_escape(key)}" }},')
-        base, length = "tune_words", "sizeof(tune_words)"
+        base, length = "&tune_data", "sizeof(tune_data)"
         if e["source"] in ("memory", "slice"):
             sym = generator._sanitized_node_id(node)
             base, length = f"g_state_{sym}", f"g_iface_{sym}->get_descriptor()->state_size"

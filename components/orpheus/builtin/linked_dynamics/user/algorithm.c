@@ -124,7 +124,7 @@ int orpheus_builtin_linked_dynamics_algorithm(LinkedState* s,
         return ORPHEUS_ERR_INVALID_ARG;
     d->key_frames = 0;
     /* 图槽：已连接时用槽值替代 threshold_db / ratio / attack_ms / release_ms / peak_release_ms。 */
-    float threshold_db=s->threshold_db,ratio=s->ratio;
+    float threshold_db=(*s->tune.threshold_db),ratio=(*s->tune.ratio);
     if(io->threshold_db_slot.buffer) {
         if(!io->threshold_db_slot.samples || io->threshold_db_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
         threshold_db=io->threshold_db_slot.samples[0];
@@ -135,7 +135,7 @@ int orpheus_builtin_linked_dynamics_algorithm(LinkedState* s,
         ratio=io->ratio_slot.samples[0];
         if(!isfinite(ratio) || ratio<1.0f) return ORPHEUS_ERR_INVALID_ARG;
     }
-    float attack_ms=s->attack_ms,release_ms=s->release_ms,peak_release_ms=s->peak_release_ms;
+    float attack_ms=(*s->tune.attack_ms),release_ms=(*s->tune.release_ms),peak_release_ms=(*s->tune.peak_release_ms);
     if(io->attack_ms_slot.buffer) {
         if(!io->attack_ms_slot.samples || io->attack_ms_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
         attack_ms=io->attack_ms_slot.samples[0];

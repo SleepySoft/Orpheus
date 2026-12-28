@@ -62,7 +62,7 @@ int orpheus_builtin_midrange_get_parameter(orpheus_builtin_midrange_State* s, co
 
 int orpheus_builtin_midrange_algorithm(orpheus_builtin_midrange_State* s, orpheus_builtin_midrange_IO* io, const OrpheusProcessContext* ctx) {
     if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
-    float target_boost = s->algorithm.target_boost;
+    float target_boost = powf(10.0f, *s->tune.gain_db / 20.0f) - 1.0f;
     if (io->gain_db_slot.buffer) {
         if (!io->gain_db_slot.samples || io->gain_db_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
         const float gain_db = io->gain_db_slot.samples[0];

@@ -43,7 +43,7 @@ int main(int argc, char** argv) {
                 uint32_t id = (uint32_t)strtoul(argv[i+1], NULL, 10);
                 CHECK((step % 2 ? WRITE(argv[i], values, count) : WRITE_ID(id, values, count)) == ORPHEUS_OK);
                 CHECK(WRITE(argv[i], values, count+1) != ORPHEUS_OK && WRITE_ID(id, values, count+1) != ORPHEUS_OK);
-                CHECK(READ(argv[i], actual, count) == ORPHEUS_OK && !memcmp(before, actual, count*sizeof(float)));
+                CHECK(READ(argv[i], actual, count) == ORPHEUS_OK && !memcmp(values, actual, count*sizeof(float)));
             }
         }
         for (unsigned b = 0; b < blocks[step]; ++b) CHECK(PROCESS() == ORPHEUS_OK);

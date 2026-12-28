@@ -110,7 +110,7 @@ def test_private_bulk_initialization_has_one_runtime_identity(model, registry):
     points = [entry for entry in plan.id_map if entry["node"] == bank.flat_id]
     coefficient_points = [entry for entry in points if entry["key"].startswith("bq")]
     assert [entry["key"] for entry in coefficient_points] == ["bq0.coefs", "bq1.coefs"]
-    assert all(entry["runtime"] and entry["count"] == 5 and entry["double_bank"]
+    assert all(entry["runtime"] and entry["count"] == 5 and not entry["double_bank"]
                for entry in coefficient_points)
     assert plan.node_configs[bank.flat_id]["params"]["bq0_coefs"] == "0.5, 0.1, 0, 0, 0"
     exported = next(entry for entry in export_payload(project, registry)["nodes"]

@@ -50,7 +50,7 @@ static int shape(const OrpheusComponentInterface* api, unsigned channels, unsign
     CHECK(api->register_slots(handle, &registry) == 0);
     CHECK(coefficient_slot.kind == ORPHEUS_SLOT_BULK && coefficient_slot.type == ORPHEUS_VALUE_FLOAT
         && coefficient_slot.count == size && coefficient_slot.size == sizeof(float)
-        && (coefficient_slot.flags & ORPHEUS_SLOT_DOUBLE_BUFFERED)
+        && ((coefficient_slot.flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE)
         && (char*)handle+coefficient_slot.offset == (char*)state.algorithm.coeffs);
     for (unsigned i = 0; i < size; ++i) {
         float want = i < supplied ? weights[i%8] : 0;

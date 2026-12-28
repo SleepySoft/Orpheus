@@ -113,7 +113,7 @@ int orpheus_builtin_gain_ramper_algorithm(orpheus_builtin_gain_ramper_State* s,
         for(int32_t r=0;r<s->num_rampers;r++)
             if(!isfinite(s->algorithm.current_gains[r]) || s->algorithm.current_gains[r]<0 ||
                !isfinite(s->algorithm.target_gains[r]) || s->algorithm.target_gains[r]<0 ||
-               !isfinite(s->algorithm.coefficients[r]) || s->algorithm.coefficients[r]<0 ||
+               !isfinite(s->tune.coefficients[r]) || s->tune.coefficients[r]<0 ||
                (s->execution_mode==1 && s->algorithm.remaining_blocks[r]<0)) return ORPHEUS_ERR_INVALID_ARG;
     }
     for(int32_t c=0;c<s->channels;c++)
@@ -145,7 +145,7 @@ int orpheus_builtin_gain_ramper_algorithm(orpheus_builtin_gain_ramper_State* s,
             if(!freeze) {
                 if(!s->algorithm.remaining_blocks[r]) gains[r]=s->algorithm.target_gains[r];
                 else {
-                    coefficients[r]=s->algorithm.coefficients[r];
+                    coefficients[r]=s->tune.coefficients[r];
                     if(s->algorithm.remaining_blocks[r]>INT32_MIN) s->algorithm.remaining_blocks[r]--;
                 }
             }

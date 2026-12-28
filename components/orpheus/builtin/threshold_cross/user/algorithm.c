@@ -19,13 +19,13 @@ int orpheus_builtin_threshold_cross_algorithm(orpheus_builtin_threshold_cross_St
         return ORPHEUS_ERR_INVALID_ARG;
     const float v = io->in.samples[0];
     if (!isfinite(v)) return ORPHEUS_ERR_INVALID_ARG;
-    const float lo = s->threshold - s->hysteresis;
-    if (lo > s->threshold) return ORPHEUS_ERR_INVALID_ARG;  /* hysteresis 使区间反转 */
+    const float lo = (*s->tune.threshold) - (*s->tune.hysteresis);
+    if (lo > (*s->tune.threshold)) return ORPHEUS_ERR_INVALID_ARG;  /* hysteresis 使区间反转 */
     int level = s->algorithm.level, rose = 0, fell = 0;
     if (!s->algorithm.initialized) {
-        level = v >= s->threshold ? 1 : (v < lo ? 0 : 0);
+        level = v >= (*s->tune.threshold) ? 1 : (v < lo ? 0 : 0);
         s->algorithm.initialized = 1;
-    } else if (!level && v >= s->threshold) {
+    } else if (!level && v >= (*s->tune.threshold)) {
         level = 1; rose = 1;
     } else if (level && v < lo) {
         level = 0; fell = 1;

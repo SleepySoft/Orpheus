@@ -224,7 +224,7 @@ def component_bulk_resources(interfaces: dict) -> list[dict]:
             "id": key, "name": item.get("name", key), "type": resource_type, "count": count,
             "slot_key": binding.get("slot_key", key),
             "shape": copy.deepcopy(item.get("shape", [count])),
-            "double_bank": binding.get("double_bank", False),
+            "double_bank": not item.get("tune") and binding.get("double_bank", False),
             "auto_register": binding.get("auto_register", True),
             "access": item.get("access", "read" if item.get("kind") in {"probe", "state"} or item.get("readonly") else "read_write"),
             "storage": key if is_array else binding["storage"],

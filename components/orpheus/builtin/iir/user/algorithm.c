@@ -79,7 +79,7 @@ int orpheus_builtin_iir_algorithm(orpheus_builtin_iir_State* s,
         bool per_channel=!strcmp(s->coefs_mode,"per_channel");
         for (uint32_t n=0;n<ctx->frame_count;++n) {
             for (int32_t c=0;c<s->channels;++c) {
-                const float* coefs=per_channel ? s->algorithm.per_channel+c*33 : s->algorithm.shared;
+                const float* coefs=per_channel ? s->tune.initial_coefs_per_channel+c*33 : s->tune.coefs;
                 float* z=s->algorithm.history[c];
                 float x=io->in.samples[(size_t)n*s->channels+c];
                 float y=coefs[0]*x+z[0];

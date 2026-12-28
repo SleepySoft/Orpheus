@@ -56,14 +56,14 @@ typedef struct orpheus_builtin_loudness_normalizer_Parameters {
 } orpheus_builtin_loudness_normalizer_Parameters;
 static void snapshot_parameters(const orpheus_builtin_loudness_normalizer_State* s, orpheus_builtin_loudness_normalizer_Parameters* p) {
     (void)s; memset(p, 0, sizeof(*p));
-    p->target_db=s->target_db;
-    p->min_gain_db=s->min_gain_db;
-    p->max_gain_db=s->max_gain_db;
-    p->gate_db=s->gate_db;
-    p->detector_attack_ms=s->detector_attack_ms;
-    p->detector_release_ms=s->detector_release_ms;
-    p->gain_attack_ms=s->gain_attack_ms;
-    p->gain_release_ms=s->gain_release_ms;
+    p->target_db=*s->tune.target_db;
+    p->min_gain_db=*s->tune.min_gain_db;
+    p->max_gain_db=*s->tune.max_gain_db;
+    p->gate_db=*s->tune.gate_db;
+    p->detector_attack_ms=*s->tune.detector_attack_ms;
+    p->detector_release_ms=*s->tune.detector_release_ms;
+    p->gain_attack_ms=*s->tune.gain_attack_ms;
+    p->gain_release_ms=*s->tune.gain_release_ms;
     p->channels=s->channels;
     p->input_db=s->input_db;
     p->gain_db=s->gain_db;
@@ -71,14 +71,14 @@ static void snapshot_parameters(const orpheus_builtin_loudness_normalizer_State*
 }
 static void commit_parameters(orpheus_builtin_loudness_normalizer_State* s, const orpheus_builtin_loudness_normalizer_Parameters* p) {
     (void)s; (void)p;
-    s->target_db=p->target_db;
-    s->min_gain_db=p->min_gain_db;
-    s->max_gain_db=p->max_gain_db;
-    s->gate_db=p->gate_db;
-    s->detector_attack_ms=p->detector_attack_ms;
-    s->detector_release_ms=p->detector_release_ms;
-    s->gain_attack_ms=p->gain_attack_ms;
-    s->gain_release_ms=p->gain_release_ms;
+    *s->tune.target_db=p->target_db;
+    *s->tune.min_gain_db=p->min_gain_db;
+    *s->tune.max_gain_db=p->max_gain_db;
+    *s->tune.gate_db=p->gate_db;
+    *s->tune.detector_attack_ms=p->detector_attack_ms;
+    *s->tune.detector_release_ms=p->detector_release_ms;
+    *s->tune.gain_attack_ms=p->gain_attack_ms;
+    *s->tune.gain_release_ms=p->gain_release_ms;
     s->channels=p->channels;
     s->input_db=p->input_db;
     s->gain_db=p->gain_db;
@@ -198,28 +198,28 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
     orpheus_builtin_loudness_normalizer_State* s=(orpheus_builtin_loudness_normalizer_State*)state;
     if (!s || !s->_orpheus_alive || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
     if (strcmp(key, "target_db")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->target_db; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.target_db; return ORPHEUS_OK;
     }
     if (strcmp(key, "min_gain_db")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->min_gain_db; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.min_gain_db; return ORPHEUS_OK;
     }
     if (strcmp(key, "max_gain_db")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->max_gain_db; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.max_gain_db; return ORPHEUS_OK;
     }
     if (strcmp(key, "gate_db")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->gate_db; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.gate_db; return ORPHEUS_OK;
     }
     if (strcmp(key, "detector_attack_ms")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->detector_attack_ms; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.detector_attack_ms; return ORPHEUS_OK;
     }
     if (strcmp(key, "detector_release_ms")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->detector_release_ms; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.detector_release_ms; return ORPHEUS_OK;
     }
     if (strcmp(key, "gain_attack_ms")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->gain_attack_ms; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.gain_attack_ms; return ORPHEUS_OK;
     }
     if (strcmp(key, "gain_release_ms")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->gain_release_ms; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.gain_release_ms; return ORPHEUS_OK;
     }
     if (strcmp(key, "channels")==0) {
         value->type=ORPHEUS_VALUE_INT; value->value.i32=s->channels; return ORPHEUS_OK;
@@ -282,7 +282,16 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_loudness_normalizer_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_loudness_normalizer_State* s=(orpheus_builtin_loudness_normalizer_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_loudness_normalizer_bind_target_db(s, &s->target_db);
+    orpheus_builtin_loudness_normalizer_bind_min_gain_db(s, &s->min_gain_db);
+    orpheus_builtin_loudness_normalizer_bind_max_gain_db(s, &s->max_gain_db);
+    orpheus_builtin_loudness_normalizer_bind_gate_db(s, &s->gate_db);
+    orpheus_builtin_loudness_normalizer_bind_detector_attack_ms(s, &s->detector_attack_ms);
+    orpheus_builtin_loudness_normalizer_bind_detector_release_ms(s, &s->detector_release_ms);
+    orpheus_builtin_loudness_normalizer_bind_gain_attack_ms(s, &s->gain_attack_ms);
+    orpheus_builtin_loudness_normalizer_bind_gain_release_ms(s, &s->gain_release_ms);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -299,21 +308,21 @@ static int reset(void* state) {
 static int register_slots(void* state, const OrpheusRegistry* reg) {
     orpheus_builtin_loudness_normalizer_State* s=(orpheus_builtin_loudness_normalizer_State*)state;
     if (!s || !s->_orpheus_alive || !reg || !reg->add) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_SLOT(reg, s, target_db, ORPHEUS_SLOT_SETTING, "target_db", "目标 RMS 电平", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dBFS", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-3.600000000e+01f, .max_f32=-6.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, target_db, ORPHEUS_SLOT_SETTING, "target_db", "目标 RMS 电平", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dBFS", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-3.600000000e+01f, .max_f32=-6.000000000e+00f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_target_db)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, min_gain_db, ORPHEUS_SLOT_SETTING, "min_gain_db", "最大衰减", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-3.600000000e+01f, .max_f32=0.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, min_gain_db, ORPHEUS_SLOT_SETTING, "min_gain_db", "最大衰减", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-3.600000000e+01f, .max_f32=0.000000000e+00f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_min_gain_db)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, max_gain_db, ORPHEUS_SLOT_SETTING, "max_gain_db", "最大提升", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=2.400000000e+01f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, max_gain_db, ORPHEUS_SLOT_SETTING, "max_gain_db", "最大提升", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=2.400000000e+01f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_max_gain_db)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, gate_db, ORPHEUS_SLOT_SETTING, "gate_db", "静音门", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dBFS", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-9.600000000e+01f, .max_f32=-2.400000000e+01f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, gate_db, ORPHEUS_SLOT_SETTING, "gate_db", "静音门", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dBFS", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-9.600000000e+01f, .max_f32=-2.400000000e+01f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_gate_db)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, detector_attack_ms, ORPHEUS_SLOT_SETTING, "detector_attack_ms", "检测启动时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=5.000000000e+00f, .max_f32=1.000000000e+03f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, detector_attack_ms, ORPHEUS_SLOT_SETTING, "detector_attack_ms", "检测启动时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=5.000000000e+00f, .max_f32=1.000000000e+03f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_detector_attack_ms)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, detector_release_ms, ORPHEUS_SLOT_SETTING, "detector_release_ms", "检测释放时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=2.000000000e+01f, .max_f32=5.000000000e+03f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, detector_release_ms, ORPHEUS_SLOT_SETTING, "detector_release_ms", "检测释放时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=2.000000000e+01f, .max_f32=5.000000000e+03f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_detector_release_ms)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, gain_attack_ms, ORPHEUS_SLOT_SETTING, "gain_attack_ms", "压低响应时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=5.000000000e+00f, .max_f32=1.000000000e+03f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, gain_attack_ms, ORPHEUS_SLOT_SETTING, "gain_attack_ms", "压低响应时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=5.000000000e+00f, .max_f32=1.000000000e+03f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_gain_attack_ms)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, gain_release_ms, ORPHEUS_SLOT_SETTING, "gain_release_ms", "抬升响应时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=5.000000000e+01f, .max_f32=1.000000000e+04f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, gain_release_ms, ORPHEUS_SLOT_SETTING, "gain_release_ms", "抬升响应时间", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="ms", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=5.000000000e+01f, .max_f32=1.000000000e+04f, .bind_tune=orpheus_builtin_loudness_normalizer_bind_gain_release_ms)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, channels, ORPHEUS_SLOT_SETTING, "channels", "通道数", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_AFFECTS_SIGNATURE, .min_i32=1, .max_i32=32)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

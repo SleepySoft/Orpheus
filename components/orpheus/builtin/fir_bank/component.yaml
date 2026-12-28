@@ -84,7 +84,7 @@ interfaces:
     bindable: true
     control_source: true
     readback: true
-    bulk: {double_bank: true, auto_register: false, when: {coefs_mode: banked}, update_policy: block_boundary}
+    bulk: {double_bank: false, auto_register: false, when: {coefs_mode: banked}, update_policy: block_boundary}
   coefs:
     tune: true
     name: 初始系数（最新样本至最旧样本）
@@ -101,7 +101,7 @@ interfaces:
       sample_format: f32
       capacity: 4096
       storage: algorithm.coefficients.shared
-      double_bank: true
+      double_bank: false
       when: {coefs_mode: shared}
   initial_coefs_per_channel:
     tune: true
@@ -119,7 +119,7 @@ interfaces:
       sample_format: f32
       capacity: 32768
       storage: algorithm.coefficients.per_channel
-      double_bank: true
+      double_bank: false
       when: {coefs_mode: per_channel}
   initial_coefs_banked:
     tune: true
@@ -137,7 +137,7 @@ interfaces:
       sample_format: f32
       capacity: 32768
       storage: algorithm.coefficients.banked
-      double_bank: true
+      double_bank: false
       when: {coefs_mode: banked}
   processing_enabled_slot: {name: 处理使能（0输出正零并冻结历史）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
   processing_enabled:

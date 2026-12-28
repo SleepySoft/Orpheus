@@ -68,7 +68,7 @@ int orpheus_builtin_channel_selector_reset(orpheus_builtin_channel_selector_Stat
 }
 
 static int64_t selected_index(const orpheus_builtin_channel_selector_State* s, int32_t c, int64_t total) {
-    int64_t index = (int64_t)s->algorithm.indices[c] - s->index_base;
+    int64_t index = (int64_t)s->tune.indices[c] - s->index_base;
     return index >= total && s->high_index_policy ? total - 1 : index;
 }
 
@@ -126,9 +126,9 @@ int orpheus_builtin_channel_selector_algorithm(orpheus_builtin_channel_selector_
             } else {
                 const float* sample = (const float*)input->data + (size_t)n * input->channels + channel;
                 if (s->accumulate) {
-                    volatile float contribution = s->apply_gain ? *sample * s->algorithm.gains[c] : *sample;
+                    volatile float contribution = s->apply_gain ? *sample * s->tune.gains[c] : *sample;
                     *output = (original ? *original : 0.0f) + contribution;
-                } else if (s->apply_gain) *output = *sample * s->algorithm.gains[c];
+                } else if (s->apply_gain) *output = *sample * s->tune.gains[c];
                 else memcpy(output, sample, sizeof(float));
             }
         }

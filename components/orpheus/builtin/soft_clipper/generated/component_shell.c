@@ -29,12 +29,12 @@ typedef struct orpheus_builtin_soft_clipper_Parameters {
 } orpheus_builtin_soft_clipper_Parameters;
 static void snapshot_parameters(const orpheus_builtin_soft_clipper_State* s, orpheus_builtin_soft_clipper_Parameters* p) {
     (void)s; memset(p, 0, sizeof(*p));
-    p->drive_db=s->drive_db;
+    p->drive_db=*s->tune.drive_db;
     p->channels=s->channels;
 }
 static void commit_parameters(orpheus_builtin_soft_clipper_State* s, const orpheus_builtin_soft_clipper_Parameters* p) {
     (void)s; (void)p;
-    s->drive_db=p->drive_db;
+    *s->tune.drive_db=p->drive_db;
     s->channels=p->channels;
 }
 static void default_parameters(orpheus_builtin_soft_clipper_Parameters* p) {
@@ -90,7 +90,7 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
     orpheus_builtin_soft_clipper_State* s=(orpheus_builtin_soft_clipper_State*)state;
     if (!s || !s->_orpheus_alive || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
     if (strcmp(key, "drive_db")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->drive_db; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.drive_db; return ORPHEUS_OK;
     }
     if (strcmp(key, "channels")==0) {
         value->type=ORPHEUS_VALUE_INT; value->value.i32=s->channels; return ORPHEUS_OK;
@@ -144,7 +144,9 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_soft_clipper_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_soft_clipper_State* s=(orpheus_builtin_soft_clipper_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_soft_clipper_bind_drive_db(s, &s->drive_db);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -161,7 +163,7 @@ static int reset(void* state) {
 static int register_slots(void* state, const OrpheusRegistry* reg) {
     orpheus_builtin_soft_clipper_State* s=(orpheus_builtin_soft_clipper_State*)state;
     if (!s || !s->_orpheus_alive || !reg || !reg->add) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_SLOT(reg, s, drive_db, ORPHEUS_SLOT_SETTING, "drive_db", "驱动", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-1.200000000e+01f, .max_f32=2.400000000e+01f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, drive_db, ORPHEUS_SLOT_SETTING, "drive_db", "驱动", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="dB", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=-1.200000000e+01f, .max_f32=2.400000000e+01f, .bind_tune=orpheus_builtin_soft_clipper_bind_drive_db)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, channels, ORPHEUS_SLOT_SETTING, "channels", "通道数", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_AFFECTS_SIGNATURE, .min_i32=1, .max_i32=32)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

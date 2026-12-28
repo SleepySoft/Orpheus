@@ -34,7 +34,8 @@ int orpheus_builtin_pool_delay_register_slots(orpheus_builtin_pool_delay_State* 
     return ORPHEUS_REG_ARRAY(reg,s,delays_i32,s->channels,ORPHEUS_SLOT_BULK,
         "delays_i32","各通道整数延迟",ORPHEUS_VALUE_INT,.min_i32=0,.max_i32=s->pool_size_samples,
         .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY,
-        .flags=ORPHEUS_SLOT_DOUBLE_BUFFERED | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID
+        .bind_tune=orpheus_builtin_pool_delay_bind_delays_i32,
+        .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID
         ? ORPHEUS_ERR_PROCESSING : ORPHEUS_OK;
 }
 
@@ -68,10 +69,10 @@ int orpheus_builtin_pool_delay_algorithm(orpheus_builtin_pool_delay_State* s,
         if (bytes) memcpy(io->out.samples,io->in.samples,bytes);
     } else {
         for (uint32_t c=0;c<channels;++c)
-            if (s->delays_i32[c]<0 || (uint32_t)s->delays_i32[c]>capacity) return ORPHEUS_ERR_INVALID_ARG;
+            if (s->tune.delays_i32[c]<0 || (uint32_t)s->tune.delays_i32[c]>capacity) return ORPHEUS_ERR_INVALID_ARG;
         uint32_t base=s->algorithm.cursor;
         for (uint32_t c=0;c<channels;++c) {
-            uint32_t delay=(uint32_t)s->delays_i32[c],partial=delay<frames ? delay : frames;
+            uint32_t delay=(uint32_t)s->tune.delays_i32[c],partial=delay<frames ? delay : frames;
             uint32_t index=advance(base,1,capacity);
             for (uint32_t n=0;n<partial;++n) {
                 memcpy(io->out.samples+(size_t)n*channels+c,s->algorithm.buffer+index,sizeof(float));
@@ -84,7 +85,7 @@ int orpheus_builtin_pool_delay_algorithm(orpheus_builtin_pool_delay_State* s,
         s->algorithm.cursor=advance(s->algorithm.cursor,frames,capacity);
         base=s->algorithm.cursor;
         for (uint32_t c=0;c<channels;++c) {
-            uint32_t delay=(uint32_t)s->delays_i32[c],partial=delay<frames ? delay : frames;
+            uint32_t delay=(uint32_t)s->tune.delays_i32[c],partial=delay<frames ? delay : frames;
             uint32_t index=advance(base,delay-partial+1,capacity);
             for (uint32_t n=frames-partial;n<frames;++n) {
                 memcpy(s->algorithm.buffer+index,io->in.samples+(size_t)n*channels+c,sizeof(float));

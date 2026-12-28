@@ -37,17 +37,17 @@ typedef struct orpheus_builtin_spatial_enhancer_Parameters {
 } orpheus_builtin_spatial_enhancer_Parameters;
 static void snapshot_parameters(const orpheus_builtin_spatial_enhancer_State* s, orpheus_builtin_spatial_enhancer_Parameters* p) {
     (void)s; memset(p, 0, sizeof(*p));
-    p->width=s->width;
-    p->air=s->air;
-    p->mono_mix=s->mono_mix;
+    p->width=*s->tune.width;
+    p->air=*s->tune.air;
+    p->mono_mix=*s->tune.mono_mix;
     p->air_fc=s->air_fc;
     p->channels=s->channels;
 }
 static void commit_parameters(orpheus_builtin_spatial_enhancer_State* s, const orpheus_builtin_spatial_enhancer_Parameters* p) {
     (void)s; (void)p;
-    s->width=p->width;
-    s->air=p->air;
-    s->mono_mix=p->mono_mix;
+    *s->tune.width=p->width;
+    *s->tune.air=p->air;
+    *s->tune.mono_mix=p->mono_mix;
     s->air_fc=p->air_fc;
     s->channels=p->channels;
 }
@@ -137,13 +137,13 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
     orpheus_builtin_spatial_enhancer_State* s=(orpheus_builtin_spatial_enhancer_State*)state;
     if (!s || !s->_orpheus_alive || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
     if (strcmp(key, "width")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->width; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.width; return ORPHEUS_OK;
     }
     if (strcmp(key, "air")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->air; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.air; return ORPHEUS_OK;
     }
     if (strcmp(key, "mono_mix")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->mono_mix; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.mono_mix; return ORPHEUS_OK;
     }
     if (strcmp(key, "air_fc")==0) {
         value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->air_fc; return ORPHEUS_OK;
@@ -200,7 +200,11 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_spatial_enhancer_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_spatial_enhancer_State* s=(orpheus_builtin_spatial_enhancer_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_spatial_enhancer_bind_width(s, &s->width);
+    orpheus_builtin_spatial_enhancer_bind_air(s, &s->air);
+    orpheus_builtin_spatial_enhancer_bind_mono_mix(s, &s->mono_mix);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -217,11 +221,11 @@ static int reset(void* state) {
 static int register_slots(void* state, const OrpheusRegistry* reg) {
     orpheus_builtin_spatial_enhancer_State* s=(orpheus_builtin_spatial_enhancer_State*)state;
     if (!s || !s->_orpheus_alive || !reg || !reg->add) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_SLOT(reg, s, width, ORPHEUS_SLOT_SETTING, "width", "展宽度", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=4.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, width, ORPHEUS_SLOT_SETTING, "width", "展宽度", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=4.000000000e+00f, .bind_tune=orpheus_builtin_spatial_enhancer_bind_width)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, air, ORPHEUS_SLOT_SETTING, "air", "清亮感", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, air, ORPHEUS_SLOT_SETTING, "air", "清亮感", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f, .bind_tune=orpheus_builtin_spatial_enhancer_bind_air)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, mono_mix, ORPHEUS_SLOT_SETTING, "mono_mix", "单声兼容", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, mono_mix, ORPHEUS_SLOT_SETTING, "mono_mix", "单声兼容", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_SMOOTHED, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f, .bind_tune=orpheus_builtin_spatial_enhancer_bind_mono_mix)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, air_fc, ORPHEUS_SLOT_SETTING, "air_fc", "清亮截止频率", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="Hz", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=5.000000000e+02f, .max_f32=1.500000000e+04f)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

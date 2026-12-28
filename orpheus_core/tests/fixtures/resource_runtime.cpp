@@ -29,6 +29,11 @@ int main(int argc, char** argv) {
             float f = -12, output = 0;
             CHECK(!runtime.resource_write(e.id, 0, 4, &f));
             CHECK(!runtime.resource_read(e.id, 0, 4, &output) && output == f);
+            OrpheusValue value{};
+            CHECK(!runtime.get_parameter(e.node, e.key, &value) && value.value.f32 == f);
+            value.value.f32 = -9;
+            CHECK(!runtime.set_parameter(e.node, e.key, value));
+            CHECK(!runtime.resource_read(e.id, 0, 4, &output) && output == -9);
             CHECK(runtime.resource_write(e.id, UINT32_MAX, 4, &f));
             checked |= 2;
         }

@@ -39,9 +39,9 @@ int orpheus_builtin_loudness_gain_control_algorithm(orpheus_builtin_loudness_gai
         return ORPHEUS_ERR_INVALID_ARG;
     /* 图槽：已连接时用槽值替代 level / target_db / min_gain_db / max_gain_db /
        gate_db / detector_attack_ms / detector_release_ms / gain_attack_ms / gain_release_ms。 */
-    float level=s->level,target_db=s->target_db,min_gain_db=s->min_gain_db,max_gain_db=s->max_gain_db,
-        gate_db=s->gate_db,detector_attack_ms=s->detector_attack_ms,detector_release_ms=s->detector_release_ms,
-        gain_attack_ms=s->gain_attack_ms,gain_release_ms=s->gain_release_ms;
+    float level=(*s->tune.level),target_db=(*s->tune.target_db),min_gain_db=(*s->tune.min_gain_db),max_gain_db=(*s->tune.max_gain_db),
+        gate_db=(*s->tune.gate_db),detector_attack_ms=(*s->tune.detector_attack_ms),detector_release_ms=(*s->tune.detector_release_ms),
+        gain_attack_ms=(*s->tune.gain_attack_ms),gain_release_ms=(*s->tune.gain_release_ms);
     if(io->level_slot.buffer) {
         if(!io->level_slot.samples || io->level_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
         level=io->level_slot.samples[0];

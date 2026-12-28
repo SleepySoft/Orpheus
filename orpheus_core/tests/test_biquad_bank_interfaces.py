@@ -36,7 +36,7 @@ def test_bank_manifest_is_complete_and_has_no_legacy_header_dependency():
     assert not ({"ports", "parameters", "bulk_slots", "sources", "headers", "state_type", "deps"} & raw.keys())
     normalized = normalize_component_definition(raw)
     assert {s["id"]: s["count"] for s in normalized["bulk_slots"]} == {"bq0.coefs": 5, "bq1.coefs": 5}
-    assert all(s["double_bank"] for s in normalized["bulk_slots"])
+    assert all(s["tune"] and not s["double_bank"] for s in normalized["bulk_slots"])
     assert_component_generated_current(directory / "component.yaml")
     source = (directory / "user" / "algorithm.c").read_text(encoding="utf-8")
     assert "orpheus_builtin_biquad_bank_emit_out(ctx, &io->out)" in source
@@ -89,7 +89,7 @@ def test_bank_bulk_slots_drive_real_filter_storage_and_survive_reset(form):
         for index in range(2):
             offset, count, size, flags, kind = slots[f"bq{index}.coefs"]
             assert count == 5 and size == C.sizeof(C.c_float)
-            assert flags & 16 and kind == 2
+            assert flags & (1 << 8) and not flags & (1 << 4) and kind == 2
             active = (C.c_float * count).from_address(instance.state.value + offset)
             active[:] = [2.0 if index == 0 else 0.25, 0.0, 0.0, 0.0, 0.0]
         signal = [0.25, -0.5, 1.0, 0.0] * 32
@@ -165,7 +165,7 @@ def test_bank_dynamic_and_generated_wav_bytes_match(form):
             client.delete(f"/api/projects/{name}")
 
 
-@pytest.mark.parametrize("bank_mode", ["auto", "off"])
+@pytest.mark.parametrize("bank_mode", ["auto", "off", "on"])
 def test_bank_runtime_bulk_identity_and_commit(tmp_path, bank_mode):
     from orpheus_core.project import Connection, Graph, Node, PortRef, Project
     from orpheus_core.registry import Registry as ComponentRegistry
@@ -246,7 +246,7 @@ int main(int argc,char** argv) {
 }
 '''
     case = compile_delivery_backends(tmp_path, registry, project, manifests, harness)
-    expected = [[2, 2 if bank_mode == "auto" else 0.25, 0.25]]
+    expected = [[2, 0.25, 0.25]]
     for backend in ("dynamic", "generated_backend"):
         result, rows = run_backend(case, backend)
         assert result.returncode == 0, result.stdout + result.stderr

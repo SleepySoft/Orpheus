@@ -75,9 +75,9 @@ int main(int argc, char** argv) {
                 CHECK(WRITE(argv[i], "gains", gains, count+1) != ORPHEUS_OK);
                 CHECK(WRITE_ID(gain_id, gains, count+1) != ORPHEUS_OK);
                 CHECK(READ(argv[i], "indices", actual_indices, count) == ORPHEUS_OK &&
-                      !memcmp(before_indices, actual_indices, count*sizeof(int32_t)));
+                      !memcmp(indices, actual_indices, count*sizeof(int32_t)));
                 CHECK(READ(argv[i], "gains", actual_gains, count) == ORPHEUS_OK &&
-                      !memcmp(before_gains, actual_gains, count*sizeof(float)));
+                      !memcmp(gains, actual_gains, count*sizeof(float)));
             }
         }
         for (unsigned b = 0; b < blocks[step]; ++b) {

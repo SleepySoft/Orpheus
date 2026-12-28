@@ -43,6 +43,16 @@ typedef struct orpheus_builtin_limiter_State {
     char feedback_min_factor[4096];
     int32_t active_mask;
     float gain;
+    /* 初始化后这些指针直接指向所属实例的连续标定区。 */
+    struct {
+        float* threshold_db;
+        float* attack_ms;
+        float* release_ms;
+        float* feedback_attack;
+        float* feedback_release;
+        float* feedback_k1;
+        float* feedback_min_factor;
+    } tune;
 #if defined(__cplusplus)
     alignas(8) bool _orpheus_alive;
 #else
@@ -56,6 +66,27 @@ typedef struct orpheus_builtin_limiter_State {
 extern "C" {
 #endif
 int orpheus_builtin_limiter_algorithm(orpheus_builtin_limiter_State* state, orpheus_builtin_limiter_IO* io, const OrpheusProcessContext* ctx);
+static inline void orpheus_builtin_limiter_bind_threshold_db(void* state, void* address) {
+    ((orpheus_builtin_limiter_State*)state)->tune.threshold_db=(float*)address;
+}
+static inline void orpheus_builtin_limiter_bind_attack_ms(void* state, void* address) {
+    ((orpheus_builtin_limiter_State*)state)->tune.attack_ms=(float*)address;
+}
+static inline void orpheus_builtin_limiter_bind_release_ms(void* state, void* address) {
+    ((orpheus_builtin_limiter_State*)state)->tune.release_ms=(float*)address;
+}
+static inline void orpheus_builtin_limiter_bind_feedback_attack(void* state, void* address) {
+    ((orpheus_builtin_limiter_State*)state)->tune.feedback_attack=(float*)address;
+}
+static inline void orpheus_builtin_limiter_bind_feedback_release(void* state, void* address) {
+    ((orpheus_builtin_limiter_State*)state)->tune.feedback_release=(float*)address;
+}
+static inline void orpheus_builtin_limiter_bind_feedback_k1(void* state, void* address) {
+    ((orpheus_builtin_limiter_State*)state)->tune.feedback_k1=(float*)address;
+}
+static inline void orpheus_builtin_limiter_bind_feedback_min_factor(void* state, void* address) {
+    ((orpheus_builtin_limiter_State*)state)->tune.feedback_min_factor=(float*)address;
+}
 /* create 不调用用户 prepare；prepare 应用配置后调用用户入口，失败自动 destroy 收尾。
    set 先校验，再以旧 State 调用户 hook，成功提交当前字段，失败恢复生成参数。
    get 先调用户 hook，仅 NOT_FOUND 回退字段读取；用户必须填写返回值的 type。

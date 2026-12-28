@@ -271,7 +271,10 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_channel_selector_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_channel_selector_State* s=(orpheus_builtin_channel_selector_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_channel_selector_bind_indices(s, &s->algorithm.indices);
+    orpheus_builtin_channel_selector_bind_gains(s, &s->algorithm.gains);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -290,7 +293,7 @@ int orpheus_builtin_channel_selector_register_indices(orpheus_builtin_channel_se
     orpheus_builtin_channel_selector_Parameters current; snapshot_parameters(s, &current);
     uint32_t count_indices;
     if (resource_count_indices(&current, &count_indices)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.indices, count_indices, ORPHEUS_SLOT_BULK, "indices", "初始通道索引", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.indices, count_indices, ORPHEUS_SLOT_BULK, "indices", "初始通道索引", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_channel_selector_bind_indices)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }
@@ -299,7 +302,7 @@ int orpheus_builtin_channel_selector_register_gains(orpheus_builtin_channel_sele
     orpheus_builtin_channel_selector_Parameters current; snapshot_parameters(s, &current);
     uint32_t count_gains;
     if (resource_count_gains(&current, &count_gains)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.gains, count_gains, ORPHEUS_SLOT_BULK, "gains", "初始逐通道线性增益", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.gains, count_gains, ORPHEUS_SLOT_BULK, "gains", "初始逐通道线性增益", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_channel_selector_bind_gains)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }

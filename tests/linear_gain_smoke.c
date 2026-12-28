@@ -115,7 +115,7 @@ int main(void) {
           slots[7].type == ORPHEUS_VALUE_FLOAT && slots[7].size == sizeof(float) &&
           slots[7].offset == offsetof(GainState, algorithm) +
               offsetof(orpheus_builtin_gain_AlgorithmState, per_channel_gains) &&
-          (slots[7].flags & ORPHEUS_SLOT_DOUBLE_BUFFERED));
+          ((slots[7].flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE));
     const float gains[] = {0.0f, -0.5f, 2.0f};
     for (unsigned i = 0; i < 21; ++i) input[i] = special[i % 7];
     CHECK(iface->process(&state, &context) == ORPHEUS_OK);

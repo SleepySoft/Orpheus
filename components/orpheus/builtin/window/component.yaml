@@ -26,7 +26,7 @@ interfaces:
     kind: bulk
     shape: [param:window_size]
     update_policy: restart_required
-    bulk: {sample_format: f32, capacity: 4096, storage: algorithm.coeffs, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: f32, capacity: 4096, storage: algorithm.coeffs, double_bank: false, update_policy: block_boundary}
   channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
   mode: {name: 模式, type: string, capacity: 7, default: "single", widget: select, options: ["single", "repeat"], update_policy: restart_required}
 memory: {state_size: 0, scratch_size: 0, alignment: 8}

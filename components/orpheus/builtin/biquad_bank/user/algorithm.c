@@ -101,8 +101,8 @@ int orpheus_builtin_biquad_bank_algorithm(orpheus_builtin_biquad_bank_State* s,
     for (uint32_t c = 0; c < channels; ++c) {
         for (uint32_t n = 0; n < ctx->frame_count; ++n) {
             float x = io->in.samples[n * channels + c];
-            x = tick(&s->algorithm.stage0.history, s->algorithm.stage0.coefs, df1, c, x);
-            io->out.samples[n * channels + c] = tick(&s->algorithm.stage1.history, s->algorithm.stage1.coefs, df1, c, x);
+            x = tick(&s->algorithm.stage0.history, s->tune.bq0_coefs, df1, c, x);
+            io->out.samples[n * channels + c] = tick(&s->algorithm.stage1.history, s->tune.bq1_coefs, df1, c, x);
         }
     }
     io->out.buffer->frame_count = ctx->frame_count;

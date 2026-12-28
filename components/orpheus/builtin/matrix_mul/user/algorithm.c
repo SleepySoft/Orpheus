@@ -60,13 +60,13 @@ int orpheus_builtin_matrix_mul_algorithm(orpheus_builtin_matrix_mul_State* s,
     size_t output_bytes=(size_t)ctx->frame_count*s->rows*sizeof(float);
     if (!io->in.buffer || !io->out.buffer || io->in.buffer->frame_count<ctx->frame_count ||
         overlap(io->in.samples,input_bytes,io->out.samples,output_bytes) ||
-        overlap(io->out.samples,output_bytes,s->algorithm.matrix,sizeof(s->algorithm.matrix)))
+        overlap(io->out.samples,output_bytes,s->tune.matrix,(size_t)s->rows * s->cols * sizeof(float)))
         return ORPHEUS_ERR_INVALID_ARG;
     for (uint32_t n=0;n<ctx->frame_count;++n) {
         for (int32_t r=0;r<s->rows;++r) {
             float acc=0.0f;
             for (int32_t c=0;c<s->cols;++c)
-                acc+=s->algorithm.matrix[r*s->cols+c]*io->in.samples[(size_t)n*s->cols+c];
+                acc+=s->tune.matrix[r*s->cols+c]*io->in.samples[(size_t)n*s->cols+c];
             io->out.samples[(size_t)n*s->rows+r]=acc;
         }
     }

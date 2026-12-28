@@ -23,7 +23,7 @@ int Runtime::resource_slot(void* ctx, const OrpheusResource* e, int write, void*
         if ((slot.kind != ORPHEUS_SLOT_BULK && slot.kind != ORPHEUS_SLOT_PROBE) ||
             !inst.state || slot.offset > inst.state_size || e->size > inst.state_size - slot.offset)
             return ORPHEUS_ERR_INVALID_ARG;
-        std::memcpy(data, static_cast<const char*>(inst.state) + slot.offset + offset, size);
+        std::memcpy(data, slot.data + offset, size);
         return ORPHEUS_OK;
     }
     OrpheusValue v{};
@@ -64,8 +64,21 @@ int Runtime::init_resources() {
             capacity = probe_buffers_[i].size();
         }
         int rc = orpheus_resource_bind(&resource_bindings_[i], &resources_[i], base,
-                                       capacity, this, resource_slot);
+                                       capacity);
         if (rc) return rc;
+        if ((spec.id >> 28) == ORPHEUS_RES_TUNE) {
+            auto& inst = *instance->second;
+            auto pos = inst.slot_index.find(spec.key);
+            if (pos == inst.slot_index.end()) return ORPHEUS_ERR_NOT_FOUND;
+            auto& slot = inst.slots[pos->second];
+            if (!slot.bind_tune || slot.type != spec.type || !spec.count || slot.count != spec.count ||
+                slot.size * slot.count != spec.size || spec.offset % 4 || spec.source != ORPHEUS_RES_SLOT)
+                return ORPHEUS_ERR_INVALID_ARG;
+            auto* active = resource_bindings_[i].bytes;
+            std::memcpy(active, slot.data, spec.size);
+            slot.data = reinterpret_cast<char*>(active);
+            slot.bind_tune(inst.state, active);
+        }
         if (spec.source == ORPHEUS_RES_PORT) {
             probe_records_[i].resize(spec.blocks);
             resource_bindings_[i].history = probe_records_[i].data();

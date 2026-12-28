@@ -57,7 +57,7 @@ int main(int argc,char** argv) {
                     uint32_t id=(uint32_t)strtoul(argv[i+k+2],NULL,10);
                     CHECK((step==1 ? WRITE(node,keys[k],data,count) : WRITE_ID(id,data,count))==ORPHEUS_OK);
                     CHECK(WRITE_ID(id,data,count+1)!=ORPHEUS_OK);
-                    CHECK(READ(node,keys[k],actual,count)==ORPHEUS_OK && !memcmp(before,actual,count*4));
+                    CHECK(READ(node,keys[k],actual,count)==ORPHEUS_OK && !memcmp(k == 2 ? data : before,actual,count*4));
                 }
             }
         }

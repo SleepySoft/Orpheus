@@ -41,9 +41,9 @@ int orpheus_builtin_loudness_normalizer_algorithm(orpheus_builtin_loudness_norma
     }
     /* 图槽：已连接时用槽值替代 target_db / min_gain_db / max_gain_db / gate_db /
        detector_attack_ms / detector_release_ms / gain_attack_ms / gain_release_ms。 */
-    float target_db=s->target_db,min_gain_db=s->min_gain_db,max_gain_db=s->max_gain_db,
-        gate_db=s->gate_db,detector_attack_ms=s->detector_attack_ms,detector_release_ms=s->detector_release_ms,
-        gain_attack_ms=s->gain_attack_ms,gain_release_ms=s->gain_release_ms;
+    float target_db=(*s->tune.target_db),min_gain_db=(*s->tune.min_gain_db),max_gain_db=(*s->tune.max_gain_db),
+        gate_db=(*s->tune.gate_db),detector_attack_ms=(*s->tune.detector_attack_ms),detector_release_ms=(*s->tune.detector_release_ms),
+        gain_attack_ms=(*s->tune.gain_attack_ms),gain_release_ms=(*s->tune.gain_release_ms);
     if(io->target_db_slot.buffer) {
         if(!io->target_db_slot.samples || io->target_db_slot.buffer->frame_count!=1) return ORPHEUS_ERR_INVALID_ARG;
         target_db=io->target_db_slot.samples[0];

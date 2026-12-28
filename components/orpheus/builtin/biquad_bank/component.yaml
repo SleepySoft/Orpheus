@@ -109,7 +109,7 @@ interfaces:
       sample_format: f32
       capacity: 5
       storage: algorithm.stage0.coefs
-      double_bank: true
+      double_bank: false
   bq1_coefs:
     tune: true
     name: 第 2 段系数
@@ -125,7 +125,7 @@ interfaces:
       sample_format: f32
       capacity: 5
       storage: algorithm.stage1.coefs
-      double_bank: true
+      double_bank: false
 memory:
   state_size: 0
   scratch_size: 0

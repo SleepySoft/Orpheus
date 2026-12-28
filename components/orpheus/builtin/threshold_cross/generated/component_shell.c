@@ -27,14 +27,14 @@ static const OrpheusComponentDescriptor* get_descriptor(void) { return &descript
 
 static void snapshot_parameters(const orpheus_builtin_threshold_cross_State* s, orpheus_builtin_threshold_cross_Parameters* p) {
     (void)s; memset(p, 0, sizeof(*p));
-    p->threshold=s->threshold;
-    p->hysteresis=s->hysteresis;
+    p->threshold=*s->tune.threshold;
+    p->hysteresis=*s->tune.hysteresis;
     p->mode=s->mode;
 }
 static void commit_parameters(orpheus_builtin_threshold_cross_State* s, const orpheus_builtin_threshold_cross_Parameters* p) {
     (void)s; (void)p;
-    s->threshold=p->threshold;
-    s->hysteresis=p->hysteresis;
+    *s->tune.threshold=p->threshold;
+    *s->tune.hysteresis=p->hysteresis;
     s->mode=p->mode;
 }
 static void default_parameters(orpheus_builtin_threshold_cross_Parameters* p) {
@@ -78,10 +78,10 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
     orpheus_builtin_threshold_cross_State* s=(orpheus_builtin_threshold_cross_State*)state;
     if (!s || !s->_orpheus_alive || !key || !value) return ORPHEUS_ERR_INVALID_ARG;
     if (strcmp(key, "threshold")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->threshold; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.threshold; return ORPHEUS_OK;
     }
     if (strcmp(key, "hysteresis")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->hysteresis; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.hysteresis; return ORPHEUS_OK;
     }
     if (strcmp(key, "mode")==0) {
         value->type=ORPHEUS_VALUE_INT; value->value.i32=s->mode; return ORPHEUS_OK;
@@ -124,7 +124,10 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_threshold_cross_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_threshold_cross_State* s=(orpheus_builtin_threshold_cross_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_threshold_cross_bind_threshold(s, &s->threshold);
+    orpheus_builtin_threshold_cross_bind_hysteresis(s, &s->hysteresis);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -141,9 +144,9 @@ static int reset(void* state) {
 static int register_slots(void* state, const OrpheusRegistry* reg) {
     orpheus_builtin_threshold_cross_State* s=(orpheus_builtin_threshold_cross_State*)state;
     if (!s || !s->_orpheus_alive || !reg || !reg->add) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_SLOT(reg, s, threshold, ORPHEUS_SLOT_SETTING, "threshold", "阈值", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, threshold, ORPHEUS_SLOT_SETTING, "threshold", "阈值", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_threshold_cross_bind_threshold)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, hysteresis, ORPHEUS_SLOT_SETTING, "hysteresis", "滞回", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, hysteresis, ORPHEUS_SLOT_SETTING, "hysteresis", "滞回", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_threshold_cross_bind_hysteresis)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, mode, ORPHEUS_SLOT_SETTING, "mode", "边沿模式", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_i32=0, .max_i32=2)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

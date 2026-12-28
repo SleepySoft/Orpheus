@@ -259,7 +259,10 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_iir_bank_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_iir_bank_State* s=(orpheus_builtin_iir_bank_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_iir_bank_bind_coefs(s, &s->algorithm.shared);
+    orpheus_builtin_iir_bank_bind_initial_coefs_per_channel(s, &s->algorithm.per_channel);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -279,7 +282,7 @@ int orpheus_builtin_iir_bank_register_coefs(orpheus_builtin_iir_bank_State* s, c
     uint32_t count_coefs;
     if (resource_count_coefs(&current, &count_coefs)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
     if (!count_coefs) return ORPHEUS_OK;
-    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.shared, count_coefs, ORPHEUS_SLOT_BULK, "coefs", "初始系数（未提供部分保持单位节）", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.shared, count_coefs, ORPHEUS_SLOT_BULK, "coefs", "初始系数（未提供部分保持单位节）", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_iir_bank_bind_coefs)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }
@@ -289,7 +292,7 @@ int orpheus_builtin_iir_bank_register_initial_coefs_per_channel(orpheus_builtin_
     uint32_t count_initial_coefs_per_channel;
     if (resource_count_initial_coefs_per_channel(&current, &count_initial_coefs_per_channel)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
     if (!count_initial_coefs_per_channel) return ORPHEUS_OK;
-    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.per_channel, count_initial_coefs_per_channel, ORPHEUS_SLOT_BULK, "coefs_per_channel", "逐通道系数初值（空值使用coefs）", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.per_channel, count_initial_coefs_per_channel, ORPHEUS_SLOT_BULK, "coefs_per_channel", "逐通道系数初值（空值使用coefs）", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_iir_bank_bind_initial_coefs_per_channel)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }

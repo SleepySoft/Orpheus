@@ -94,7 +94,7 @@ interfaces:
       sample_format: f32
       capacity: 32
       storage: algorithm.per_channel_gains
-      double_bank: true
+      double_bank: false
       auto_register: false
       when: {gain_mode: 2}
 memory:

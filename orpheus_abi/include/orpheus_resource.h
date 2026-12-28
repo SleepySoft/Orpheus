@@ -47,7 +47,7 @@ static inline size_t orpheus_resource_index(const OrpheusResource* items, size_t
 }
 
 static inline int orpheus_resource_bind(OrpheusResourceBinding* b, const OrpheusResource* e,
-    void* base, size_t capacity, void* context, OrpheusSlotTransfer transfer) {
+    void* base, size_t capacity) {
     memset(b, 0, sizeof(*b));
     b->length = e->size;
     if (e->source == ORPHEUS_RES_REGION) {
@@ -59,10 +59,7 @@ static inline int orpheus_resource_bind(OrpheusResourceBinding* b, const Orpheus
             return ORPHEUS_ERR_INVALID_ARG;
         b->bytes = (uint8_t*)base + e->offset;
     }
-    /* 条件注册槽可随配置停用，未激活项不得用零值冒充。 */
     b->available = e->source != ORPHEUS_RES_PORT;
-    if ((e->id >> 28) == ORPHEUS_RES_TUNE)
-        b->available = transfer(context, e, 0, b->bytes, 0, e->size) == ORPHEUS_OK;
     return ORPHEUS_OK;
 }
 
@@ -153,11 +150,11 @@ static inline int orpheus_resource_transfer(const OrpheusResource* e, OrpheusRes
         return ORPHEUS_OK;
     }
     if (!e->bulk && (offset || size != e->size)) return ORPHEUS_ERR_INVALID_ARG;
-    /* 同拍连续分片在标定区合并，交付完整值，保持原槽的双缓冲及生效策略。 */
+    /* 标定区就是算法输入。只改请求的字节，不提交、不切换。 */
+    if (e->type == ORPHEUS_VALUE_BOOL)
+        for (uint32_t i = 0; i < size; ++i)
+            if (((const uint8_t*)data)[i] > 1) return ORPHEUS_ERR_INVALID_ARG;
     memmove(b->bytes + offset, data, size);
-    int rc = transfer(context, e, 1, b->bytes, 0, e->size);
-    if (rc != ORPHEUS_OK)
-        b->available = transfer(context, e, 0, b->bytes, 0, e->size) == ORPHEUS_OK;
-    return rc;
+    return ORPHEUS_OK;
 }
 #endif

@@ -44,18 +44,18 @@ static void snapshot_parameters(const orpheus_builtin_dual_trapezoid_smooth_Stat
     p->channels=s->channels;
     p->bins=s->bins;
     p->batches=s->batches;
-    p->fast_alpha=s->fast_alpha;
-    p->slow_alpha=s->slow_alpha;
-    p->initial=s->initial;
+    p->fast_alpha=*s->tune.fast_alpha;
+    p->slow_alpha=*s->tune.slow_alpha;
+    p->initial=*s->tune.initial;
 }
 static void commit_parameters(orpheus_builtin_dual_trapezoid_smooth_State* s, const orpheus_builtin_dual_trapezoid_smooth_Parameters* p) {
     (void)s; (void)p;
     s->channels=p->channels;
     s->bins=p->bins;
     s->batches=p->batches;
-    s->fast_alpha=p->fast_alpha;
-    s->slow_alpha=p->slow_alpha;
-    s->initial=p->initial;
+    *s->tune.fast_alpha=p->fast_alpha;
+    *s->tune.slow_alpha=p->slow_alpha;
+    *s->tune.initial=p->initial;
 }
 static void default_parameters(orpheus_builtin_dual_trapezoid_smooth_Parameters* p) {
     memset(p, 0, sizeof(*p));
@@ -129,13 +129,13 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
         value->type=ORPHEUS_VALUE_INT; value->value.i32=s->batches; return ORPHEUS_OK;
     }
     if (strcmp(key, "fast_alpha")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->fast_alpha; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.fast_alpha; return ORPHEUS_OK;
     }
     if (strcmp(key, "slow_alpha")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->slow_alpha; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.slow_alpha; return ORPHEUS_OK;
     }
     if (strcmp(key, "initial")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->initial; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.initial; return ORPHEUS_OK;
     }
     return ORPHEUS_ERR_NOT_FOUND;
 }
@@ -187,7 +187,11 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_dual_trapezoid_smooth_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_dual_trapezoid_smooth_State* s=(orpheus_builtin_dual_trapezoid_smooth_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_dual_trapezoid_smooth_bind_fast_alpha(s, &s->fast_alpha);
+    orpheus_builtin_dual_trapezoid_smooth_bind_slow_alpha(s, &s->slow_alpha);
+    orpheus_builtin_dual_trapezoid_smooth_bind_initial(s, &s->initial);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -210,11 +214,11 @@ static int register_slots(void* state, const OrpheusRegistry* reg) {
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, batches, ORPHEUS_SLOT_SETTING, "batches", "顺序批次数", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_AFFECTS_SIGNATURE, .min_i32=1, .max_i32=64)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, fast_alpha, ORPHEUS_SLOT_SETTING, "fast_alpha", "第一递推历史系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, fast_alpha, ORPHEUS_SLOT_SETTING, "fast_alpha", "第一递推历史系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f, .bind_tune=orpheus_builtin_dual_trapezoid_smooth_bind_fast_alpha)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, slow_alpha, ORPHEUS_SLOT_SETTING, "slow_alpha", "第二递推历史系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, slow_alpha, ORPHEUS_SLOT_SETTING, "slow_alpha", "第二递推历史系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f, .bind_tune=orpheus_builtin_dual_trapezoid_smooth_bind_slow_alpha)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, initial, ORPHEUS_SLOT_SETTING, "initial", "初始输入与输出历史", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, initial, ORPHEUS_SLOT_SETTING, "initial", "初始输入与输出历史", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .bind_tune=orpheus_builtin_dual_trapezoid_smooth_bind_initial)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }

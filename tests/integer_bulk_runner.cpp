@@ -66,7 +66,7 @@ int main(int argc, char** argv) {
         CHECK(GET(target, "channels", &channels) == ORPHEUS_OK);
         size_t count = (size_t)channels.value.i32;
         CHECK(PROCESS() == ORPHEUS_OK);
-        CHECK(READ(target, actual, count) == ORPHEUS_OK && actual[0] == 0);
+        CHECK(READ(target, actual, count) == ORPHEUS_OK && actual[0] == 3);
         CHECK(PROCESS() == ORPHEUS_OK);
         CHECK(READ(target, actual, count) == ORPHEUS_OK && actual[0] == 3);
         for (size_t c = 0; c < count; ++c) { bad[c] = 9; good[c] = 1; }
@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
         CHECK(READ(target, actual, count) == ORPHEUS_OK && actual[0] == 3);
         CHECK(WRITE("control_source", good, count) == ORPHEUS_OK);
         CHECK(PROCESS() == ORPHEUS_OK);
-        CHECK(READ(target, actual, count) == ORPHEUS_OK && actual[0] == 3);
+        CHECK(READ(target, actual, count) == ORPHEUS_OK && actual[0] == 1);
         CHECK(PROCESS() == ORPHEUS_OK);
         CHECK(READ(target, actual, count) == ORPHEUS_OK);
         for (size_t c = 0; c < count; ++c) CHECK(actual[c] == 1);
@@ -110,7 +110,7 @@ int main(int argc, char** argv) {
                     CHECK(WRITE(node, invalid, count) != ORPHEUS_OK);
                 }
                 CHECK(READ(node, actual, count) == ORPHEUS_OK);
-                CHECK(memcmp(before, actual, count * sizeof(int32_t)) == 0);
+                CHECK(memcmp(step > 0 && step < 5 ? expected : before, actual, count * sizeof(int32_t)) == 0);
                 if (step == 4 || step == 5) {
                     OrpheusValue value = {ORPHEUS_VALUE_INT, {0}};
                     value.value.i32 = step == 4 ? 2 : -1;

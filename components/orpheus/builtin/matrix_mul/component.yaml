@@ -54,7 +54,7 @@ interfaces:
       sample_format: f32
       capacity: 1024
       storage: algorithm.matrix
-      double_bank: true
+      double_bank: false
 memory:
   state_size: 0
   scratch_size: 0

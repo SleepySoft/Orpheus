@@ -79,12 +79,14 @@ int orpheus_builtin_delay_line_register_slots(orpheus_builtin_delay_line_State* 
     if (ORPHEUS_REG_ARRAY(reg,s,algorithm.delays_samples,s->channels,ORPHEUS_SLOT_BULK,
         "delays_samples","每通道延迟样本数",ORPHEUS_VALUE_FLOAT,
         .min_f32=0,.max_f32=(float)s->max_delay_samples,.update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY,
-        .flags=ORPHEUS_SLOT_DOUBLE_BUFFERED | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID)
+        .bind_tune=orpheus_builtin_delay_line_bind_delays_samples,
+        .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_ARRAY(reg,s,delays_i32,s->channels,ORPHEUS_SLOT_BULK,
         "delays_i32","每通道整数延迟样本数",ORPHEUS_VALUE_INT,
         .min_i32=0,.max_i32=s->max_delay_samples,.update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY,
-        .flags=ORPHEUS_SLOT_DOUBLE_BUFFERED | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID)
+        .bind_tune=orpheus_builtin_delay_line_bind_delays_i32,
+        .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_TUNING_HOT_BULK)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
 #if defined(ORPHEUS_BUILDING_COMPONENT)
     /* 仅本机动态版追加调试只读槽。游标按交错样本计，不注册指针或环内容；
@@ -119,10 +121,10 @@ int orpheus_builtin_delay_line_algorithm(orpheus_builtin_delay_line_State* s,
     for (uint32_t c=0;c<channels;++c) {
         if (delay_samples>=0) delays[c]=(uint32_t)delay_samples;
         else if (s->delay_vector_mode) {
-            if (s->delays_i32[c]<0 || s->delays_i32[c]>s->max_delay_samples) return ORPHEUS_ERR_INVALID_ARG;
-            delays[c]=(uint32_t)s->delays_i32[c];
+            if (s->tune.delays_i32[c]<0 || s->tune.delays_i32[c]>s->max_delay_samples) return ORPHEUS_ERR_INVALID_ARG;
+            delays[c]=(uint32_t)s->tune.delays_i32[c];
         } else {
-            float value=s->algorithm.delays_samples[c];
+            float value=s->tune.delays_samples[c];
             if (!isfinite(value) || value<0 || value>s->max_delay_samples) return ORPHEUS_ERR_INVALID_ARG;
             delays[c]=(uint32_t)(value+0.5f);
         }

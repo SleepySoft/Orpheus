@@ -183,7 +183,9 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_pool_delay_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_pool_delay_State* s=(orpheus_builtin_pool_delay_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_pool_delay_bind_delays_i32(s, &s->delays_i32);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -202,7 +204,7 @@ int orpheus_builtin_pool_delay_register_delays_i32(orpheus_builtin_pool_delay_St
     orpheus_builtin_pool_delay_Parameters current; snapshot_parameters(s, &current);
     uint32_t count_delays_i32;
     if (resource_count_delays_i32(&current, &count_delays_i32)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_ARRAY(reg, s, delays_i32, count_delays_i32, ORPHEUS_SLOT_BULK, "delays_i32", "各通道整数延迟", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_DOUBLE_BUFFERED, .min_i32=0, .max_i32=192000)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, delays_i32, count_delays_i32, ORPHEUS_SLOT_BULK, "delays_i32", "各通道整数延迟", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_PERSISTENT, .min_i32=0, .max_i32=192000, .bind_tune=orpheus_builtin_pool_delay_bind_delays_i32)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }

@@ -27,7 +27,7 @@ int orpheus_builtin_saturation_set_parameter(orpheus_builtin_saturation_State* s
 int orpheus_builtin_saturation_algorithm(orpheus_builtin_saturation_State* s,
         orpheus_builtin_saturation_IO* io, const OrpheusProcessContext* ctx) {
     if (!io->in.buffer || !io->out.buffer) return ORPHEUS_ERR_INVALID_ARG;
-    float limit_param = s->limit, soft_param = s->soft;
+    float limit_param = (*s->tune.limit), soft_param = (*s->tune.soft);
     if (io->limit_slot.buffer) {
         if (!io->limit_slot.samples || io->limit_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
         limit_param = io->limit_slot.samples[0];

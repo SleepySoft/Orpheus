@@ -65,7 +65,7 @@ int orpheus_builtin_spatial_enhancer_algorithm(orpheus_builtin_spatial_enhancer_
     if (x >= y ? x - y < bytes : y - x < bytes) return ORPHEUS_ERR_INVALID_ARG;
     orpheus_builtin_spatial_enhancer_AlgorithmState* a = &s->algorithm;
     /* 图槽：已连接时用槽值替代 width / air / mono_mix。air 不可用时仅允许 0，与 set_parameter 守卫一致。 */
-    float width = s->width, air = s->air, mono_mix = s->mono_mix;
+    float width = (*s->tune.width), air = (*s->tune.air), mono_mix = (*s->tune.mono_mix);
     if (io->width_slot.buffer) {
         if (!io->width_slot.samples || io->width_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
         width = io->width_slot.samples[0];

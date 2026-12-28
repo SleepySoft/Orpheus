@@ -190,7 +190,7 @@ int main(void) {
     CHECK(api->register_slots(&state, &registry) == ORPHEUS_OK);
     CHECK(coefficient_slot.count == 9 && coefficient_slot.size == sizeof(float));
     CHECK(strcmp(coefficient_slot.key, "coefs_per_channel") == 0);
-    CHECK(coefficient_slot.flags & ORPHEUS_SLOT_DOUBLE_BUFFERED);
+    CHECK((coefficient_slot.flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE);
     state.algorithm.coefficients.per_channel[4] = NAN;
     float data[9] = {1,2,NAN, 0,3,NAN, 0,4,NAN};
     OrpheusBuffer in={.data=data,.format=ORPHEUS_FORMAT_F32,.channels=3,.interleaved=true,

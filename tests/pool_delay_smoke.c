@@ -18,7 +18,7 @@ static OrpheusSlotId slot(void* user,const OrpheusSlotInfo* info) {
     Slots* slots=user;
     if(strcmp(info->key,"delays_i32")==0) {
         if(info->type!=ORPHEUS_VALUE_INT || info->count!=64 || info->min_i32!=0 ||
-           info->max_i32!=192000 || !(info->flags&ORPHEUS_SLOT_DOUBLE_BUFFERED) ||
+           info->max_i32!=192000 || !((info->flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE) ||
            !(info->flags&ORPHEUS_SLOT_READBACK)) return ORPHEUS_SLOT_ID_INVALID;
         slots->seen++;
         if(slots->fail) return ORPHEUS_SLOT_ID_INVALID;

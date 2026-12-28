@@ -37,14 +37,14 @@ static void snapshot_parameters(const orpheus_builtin_bulk_one_pole_State* s, or
     (void)s; memset(p, 0, sizeof(*p));
     p->channels=s->channels;
     p->elements=s->elements;
-    p->alpha=s->alpha;
+    p->alpha=*s->tune.alpha;
     p->absolute_input=s->absolute_input;
 }
 static void commit_parameters(orpheus_builtin_bulk_one_pole_State* s, const orpheus_builtin_bulk_one_pole_Parameters* p) {
     (void)s; (void)p;
     s->channels=p->channels;
     s->elements=p->elements;
-    s->alpha=p->alpha;
+    *s->tune.alpha=p->alpha;
     s->absolute_input=p->absolute_input;
 }
 static void default_parameters(orpheus_builtin_bulk_one_pole_Parameters* p) {
@@ -100,7 +100,7 @@ static int get_parameter(void* state, const char* key, OrpheusValue* value) {
         value->type=ORPHEUS_VALUE_INT; value->value.i32=s->elements; return ORPHEUS_OK;
     }
     if (strcmp(key, "alpha")==0) {
-        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=s->alpha; return ORPHEUS_OK;
+        value->type=ORPHEUS_VALUE_FLOAT; value->value.f32=*s->tune.alpha; return ORPHEUS_OK;
     }
     if (strcmp(key, "absolute_input")==0) {
         value->type=ORPHEUS_VALUE_BOOL; value->value.b=s->absolute_input; return ORPHEUS_OK;
@@ -155,7 +155,9 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_bulk_one_pole_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_bulk_one_pole_State* s=(orpheus_builtin_bulk_one_pole_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_bulk_one_pole_bind_alpha(s, &s->alpha);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -176,7 +178,7 @@ static int register_slots(void* state, const OrpheusRegistry* reg) {
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, elements, ORPHEUS_SLOT_SETTING, "elements", "每通道元素数", ORPHEUS_VALUE_INT, .update_policy=ORPHEUS_UPDATE_RESTART_REQUIRED, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT | ORPHEUS_SLOT_AFFECTS_SIGNATURE, .min_i32=1, .max_i32=65536)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
-    if (ORPHEUS_REG_SLOT(reg, s, alpha, ORPHEUS_SLOT_SETTING, "alpha", "历史系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_SLOT(reg, s, alpha, ORPHEUS_SLOT_SETTING, "alpha", "历史系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DIRECT_WRITE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT, .min_f32=0.000000000e+00f, .max_f32=1.000000000e+00f, .bind_tune=orpheus_builtin_bulk_one_pole_bind_alpha)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     if (ORPHEUS_REG_SLOT(reg, s, absolute_input, ORPHEUS_SLOT_SETTING, "absolute_input", "输入先取绝对值", ORPHEUS_VALUE_BOOL, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_PERSISTENT)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;

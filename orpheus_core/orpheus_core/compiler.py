@@ -2021,7 +2021,7 @@ class GraphCompiler:
                         f"BULK 槽容量必须不小于控制形状元素数 {count}："
                         f"{src_ref}={src_slot.get('count')}，{dst_ref}={dst_slot.get('count')}"
                     )
-                if not dst_slot.get("double_bank"):
+                if not dst_slot.get("double_bank") and not dst_slot.get("tune"):
                     raise CompileError(f"BULK 控制目标必须启用 double_bank：{dst_ref}")
             links.append(
                 {
@@ -2086,7 +2086,7 @@ class GraphCompiler:
                 kind = id_kind_of(p)
                 declared = bool(p.get("double_bank", False))
                 effective = (
-                    True if double_bank_mode == "on"
+                    False if p.get("tune") else True if double_bank_mode == "on"
                     else False if double_bank_mode == "off"
                     else declared
                 )

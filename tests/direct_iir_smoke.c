@@ -46,7 +46,7 @@ static int boundary(const OrpheusComponentInterface* api) {
     CHECK(capture.shared.count==33 && capture.per_channel.count==2112 &&
         capture.shared.offset==offsetof(orpheus_builtin_iir_State,algorithm.shared) &&
         capture.per_channel.offset==offsetof(orpheus_builtin_iir_State,algorithm.per_channel) &&
-        (capture.per_channel.flags & ORPHEUS_SLOT_DOUBLE_BUFFERED));
+        ((capture.per_channel.flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE));
     capture.fail=true;
     CHECK(api->register_slots(handle,&registry)==ORPHEUS_ERR_PROCESSING);
     capture.fail=false;

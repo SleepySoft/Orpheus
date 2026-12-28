@@ -49,8 +49,8 @@ int orpheus_builtin_bulk_guarded_slew_algorithm(orpheus_builtin_bulk_guarded_sle
         return ORPHEUS_ERR_INVALID_ARG;
     float flag = io->bound.buffer ? io->bound.samples[0] : 0.0f;
     /* 图槽：已连接时用槽值替代 attack / decay / threshold / slow / initial。 */
-    float attack = state->attack, decay = state->decay, threshold = state->threshold,
-          slow = state->slow, initial = state->initial;
+    float attack = (*state->tune.attack), decay = (*state->tune.decay), threshold = (*state->tune.threshold),
+          slow = (*state->tune.slow), initial = (*state->tune.initial);
     if (io->attack_slot.buffer) {
         if (!io->attack_slot.samples || io->attack_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
         attack = io->attack_slot.samples[0];

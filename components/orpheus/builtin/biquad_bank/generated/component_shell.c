@@ -343,7 +343,10 @@ static int create(void** state, const OrpheusConfig* config) {
     orpheus_builtin_biquad_bank_Parameters candidate; int result=configure_parameters(&candidate, config);
     if (result!=ORPHEUS_OK) return result;
     orpheus_builtin_biquad_bank_State* s=(orpheus_builtin_biquad_bank_State*)config->state_block;
-    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);
+    memset(s, 0, sizeof(*s));
+    orpheus_builtin_biquad_bank_bind_bq0_coefs(s, &s->algorithm.stage0.coefs);
+    orpheus_builtin_biquad_bank_bind_bq1_coefs(s, &s->algorithm.stage1.coefs);
+    commit_parameters(s, &candidate);
     s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;
 }
 static int destroy(void* state) {
@@ -362,7 +365,7 @@ int orpheus_builtin_biquad_bank_register_bq0_coefs(orpheus_builtin_biquad_bank_S
     orpheus_builtin_biquad_bank_Parameters current; snapshot_parameters(s, &current);
     uint32_t count_bq0_coefs;
     if (resource_count_bq0_coefs(&current, &count_bq0_coefs)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.stage0.coefs, count_bq0_coefs, ORPHEUS_SLOT_BULK, "bq0.coefs", "第 1 段系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.stage0.coefs, count_bq0_coefs, ORPHEUS_SLOT_BULK, "bq0.coefs", "第 1 段系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK, .bind_tune=orpheus_builtin_biquad_bank_bind_bq0_coefs)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }
@@ -371,7 +374,7 @@ int orpheus_builtin_biquad_bank_register_bq1_coefs(orpheus_builtin_biquad_bank_S
     orpheus_builtin_biquad_bank_Parameters current; snapshot_parameters(s, &current);
     uint32_t count_bq1_coefs;
     if (resource_count_bq1_coefs(&current, &count_bq1_coefs)!=ORPHEUS_OK) return ORPHEUS_ERR_INVALID_ARG;
-    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.stage1.coefs, count_bq1_coefs, ORPHEUS_SLOT_BULK, "bq1.coefs", "第 2 段系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK | ORPHEUS_SLOT_DOUBLE_BUFFERED)==ORPHEUS_SLOT_ID_INVALID)
+    if (ORPHEUS_REG_ARRAY(reg, s, algorithm.stage1.coefs, count_bq1_coefs, ORPHEUS_SLOT_BULK, "bq1.coefs", "第 2 段系数", ORPHEUS_VALUE_FLOAT, .update_policy=ORPHEUS_UPDATE_BLOCK_BOUNDARY, .unit="", .flags=ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_READBACK | ORPHEUS_SLOT_TUNING_HOT_BULK, .bind_tune=orpheus_builtin_biquad_bank_bind_bq1_coefs)==ORPHEUS_SLOT_ID_INVALID)
         return ORPHEUS_ERR_PROCESSING;
     return ORPHEUS_OK;
 }

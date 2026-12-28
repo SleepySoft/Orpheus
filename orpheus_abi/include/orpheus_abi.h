@@ -119,6 +119,8 @@ typedef enum {
 /* 槽标志位 */
 #define ORPHEUS_SLOT_PERSISTENT        (1u << 0)
 #define ORPHEUS_SLOT_READBACK          (1u << 1)
+/* 仅置此位的组件提供末尾的 bind_tune，旧组件无需重编。 */
+#define ORPHEUS_SLOT_TUNE (1u << 8)
 #define ORPHEUS_SLOT_TUNING_CONDITIONAL (1u << 5) /* registered tuning-replay condition evaluated at prepare */
 #define ORPHEUS_SLOT_TUNING_INACTIVE    (1u << 6) /* condition false; excludes only tuning replay */
 #define ORPHEUS_SLOT_TUNING_HOT_BULK    (1u << 7) /* explicit online numeric BULK declaration, independent of persistence */
@@ -263,6 +265,7 @@ typedef struct {
     const char* unit;
     OrpheusUpdatePolicy update_policy;
     uint32_t flags;
+    void (*bind_tune)(void* state, void* address); /* 初始化时绑定一次，读写不回调 */
 } OrpheusSlotInfo;
 
 /* 注册器：Runtime 提供给组件的注册接口 */

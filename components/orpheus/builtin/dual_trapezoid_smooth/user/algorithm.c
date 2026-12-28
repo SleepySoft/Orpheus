@@ -48,7 +48,7 @@ int orpheus_builtin_dual_trapezoid_smooth_algorithm(orpheus_builtin_dual_trapezo
         || (io->fast.buffer && io->slow.buffer && overlap(io->fast.samples, io->slow.samples, bytes)))
         return ORPHEUS_ERR_INVALID_ARG;
     /* 图槽：已连接时用槽值替代 fast_alpha / slow_alpha / initial。 */
-    float fast_alpha = s->fast_alpha, slow_alpha = s->slow_alpha, initial = s->initial;
+    float fast_alpha = (*s->tune.fast_alpha), slow_alpha = (*s->tune.slow_alpha), initial = (*s->tune.initial);
     if (io->fast_alpha_slot.buffer) {
         if (!io->fast_alpha_slot.samples || io->fast_alpha_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
         fast_alpha = io->fast_alpha_slot.samples[0];

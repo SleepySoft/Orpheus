@@ -51,7 +51,7 @@ static int check_delivery(const OrpheusComponentInterface* api) {
     CHECK(api->register_slots(&state,&registry)==0 && capture.bulk==1 &&
         !strcmp(capture.slot.key,"coefs") && capture.slot.count==80 &&
         capture.slot.offset==offsetof(IirBankState,algorithm.shared) &&
-        (capture.slot.flags & ORPHEUS_SLOT_DOUBLE_BUFFERED));
+        ((capture.slot.flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE));
     capture.failure=ORPHEUS_ERR_PROCESSING;
     CHECK(api->register_slots(&state,&registry)==ORPHEUS_ERR_PROCESSING);
     capture.failure=0;

@@ -60,6 +60,7 @@ def loader():
 def test_generated_resources(loader, tmp_path, example, node, key):
     p = loader.load(ROOT / "examples" / example / "project.yaml")
     model = p.extra["models"][0]
+    p.double_bank = "on"  # 兼容开关也不能为 TUNE 创建影子。
     opts = {"resource_groups": {node: 123}}
     p.extra["model_resources"] = {model: opts}
     original = isolated_model(p, model)[0].resources
@@ -67,6 +68,7 @@ def test_generated_resources(loader, tmp_path, example, node, key):
         dict(id="samples", node=node, port="out", blocks=2),
         dict(id="first", node=node, offset=0, size=4),
         dict(id="channels", node=node, key="channels"),
+        dict(id="live", node=node, key=key),
     ]
     dest = tmp_path / "gen"
     plan = export_model(p, model, dest, ROOT)
@@ -77,15 +79,17 @@ def test_generated_resources(loader, tmp_path, example, node, key):
     by_key = {(e["kind"], e["key"]): e for e in layout["entries"] if e["node"] == node}
     tune = by_key["TUNE", key]
     assert tune["group"] == 123
+    assert not next(x for x in plan.id_map if x["node"] == node and x["key"] == key)["double_bank"]
     for e in layout["entries"]:
         if e["kind"] == "TUNE":
             base = next(b for b in layout["bases"] if b["group"] == e["group"]
                         and b["index"] == (e["id"] >> 8) & 255)
             assert base["node"] == e["node"] and base["offset"] + (e["id"] & 255) == e["offset"]
     defines = "\n".join(f'#define {name} {by_key[k, v]["symbol"]}' for name, k, v in [
-        ("PARAM", "TUNE", key), ("CHANNELS", "EXPORT", "channels"),
+        ("LIVE", "PROBE", "live"), ("PARAM", "TUNE", key), ("CHANNELS", "EXPORT", "channels"),
         ("AUDIO", "PROBE", "samples"), ("REGION", "MEMORY", ""),
         ("FIRST", "PROBE", "first"), ("NUM", "PROBE", "channels")])
+    defines += f'\n#define NODE "{node}"\n#define KEY "{key}"'
     offset = tune["size"] - 4
     host = (ROOT / "orpheus_core/tests/fixtures/resource_host.c").read_text("utf8")
     (dest / "src/main.c").write_text(defines + f"\n#define OFFSET {offset}\n" + host, encoding="utf8")

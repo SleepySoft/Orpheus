@@ -1386,6 +1386,8 @@ class CodeGenerator:
             return f'({task_guard}) && ({delivery_guard})'
 
         if ctl_links:
+            tune_fields = {(e["node"], e["key"]): e["offset"] for e in plan.resources.get("entries", [])
+                           if e["kind"] == "TUNE"}
             lines.append('/* ==== 控制链路（块边界两相快照：先全读、后全写，每链 1 块延迟，')
             lines.append('     顺序无关、闭环合法；与动态路径 Runtime::control_tick 同语义） ==== */')
             lines.append(f'static OrpheusValue g_ctl_snap[{len(ctl_links)}];  /* 控制帧快照 */')
@@ -1405,7 +1407,7 @@ class CodeGenerator:
                 if task_sequence else 'static int control_tick(const char* task) {'
             )
             lines.append('    int rc;')
-            lines.append('    /* 第一相：读 —— 全部源参数 → 快照（经组件 get_parameter） */')
+            lines.append('    /* 第一相：读 —— 全部源参数 → 快照 */')
             for i, link in enumerate(ctl_links):
                 lines.append(f'    if ({_control_task_guard(link)}) {{')
                 desc = (f'{link["src_node"]}.{link["src_param"]} [{_fmt_shape(link["shape"])}]'
@@ -1420,6 +1422,13 @@ class CodeGenerator:
                         f'g_ctl_bulk{i}, {int(link["count"])});'
                     )
                     lines.append('    if (rc != ORPHEUS_OK) return rc;')
+                    lines.append('    }')
+                    continue
+                offset = tune_fields.get((link["src_node"], link["src_param"]))
+                if offset is not None:
+                    field = {"float": "f32", "int": "i32", "bool": "b"}[link["type"]]
+                    lines.append(f'    g_ctl_snap[{i}].type = ORPHEUS_VALUE_{link["type"].upper()};')
+                    lines.append(f'    g_ctl_snap[{i}].value.{field} = tune_data.field_{offset}[0];')
                     lines.append('    }')
                     continue
                 s_src = self._sanitized_node_id(link["src_node"])
@@ -1443,7 +1452,7 @@ class CodeGenerator:
                     lines.append('    }')
                 lines.append('    }')
             lines.append('')
-            lines.append('    /* 第二相：写 —— 快照 → 全部目标（经组件 set_parameter） */')
+            lines.append('    /* 第二相：写 —— 快照 → 全部目标 */')
             for i, link in enumerate(ctl_links):
                 lines.append(f'    if ({_control_task_guard(link)}) {{')
                 if link.get("transport", "scalar") == "bulk":
@@ -1453,11 +1462,19 @@ class CodeGenerator:
                         f'g_ctl_bulk{i}, {int(link["count"])});'
                     )
                     lines.append('    if (rc != ORPHEUS_OK) return rc;')
-                    if task_sequence and link.get("delivery") == "before_call":
+                    if (task_sequence and link.get("delivery") == "before_call"
+                            and (link["dst_node"], link.get("dst_slot", link["dst_param"])) not in tune_fields):
                         lines.append(
                             f'    orpheus_control_commit_bulk_slot('
                             f'"{link["dst_node"]}", "{link.get("dst_slot", link["dst_param"])}");'
                         )
+                    lines.append('    }')
+                    continue
+                offset = tune_fields.get((link["dst_node"], link["dst_param"]))
+                if offset is not None:
+                    field = {"float": "f32", "int": "i32", "bool": "b"}[link["type"]]
+                    lines.append(f'    if (g_ctl_snap[{i}].type != ORPHEUS_VALUE_{link["type"].upper()}) return ORPHEUS_ERR_INVALID_ARG;')
+                    lines.append(f'    tune_data.field_{offset}[0] = g_ctl_snap[{i}].value.{field};')
                     lines.append('    }')
                     continue
                 s_dst = self._sanitized_node_id(link["dst_node"])
@@ -3678,6 +3695,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             'void orpheus_control_commit_bulk(void);',
             'void orpheus_control_commit_bulk_task(const char* task);',
             'void orpheus_control_commit_bulk_slot(const char* node, const char* key);',
+            'int orpheus_control_bind_tune(const char* node, const char* key, uint32_t type, size_t count, size_t bytes, void* data);',
             'int orpheus_control_read_slice(const char* node, const char* key, void* out, size_t offset, size_t size);',
             'int orpheus_control_bulk_matches(const char* node, const char* key, uint32_t type, size_t count, size_t bytes);',
             'size_t orpheus_control_bulk_count(const char* node, const char* key);',
@@ -3747,6 +3765,8 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('    size_t offset;')
         c.append('    void* state;')
         c.append('    const OrpheusComponentInterface* iface;')
+        c.append('    char* data;')
+        c.append('    void (*bind_tune)(void*, void*);')
         c.append('    void* shadow;   /* NULL = 未开启双 bank（直写 active） */')
         c.append('    uint32_t pending;')
         c.append('} OrpheusGenSlot;')
@@ -3795,6 +3815,8 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('    s->size = info->size;')
         c.append('    s->offset = info->offset;')
         c.append('    s->state = state;')
+        c.append('    s->data = (char*)state + info->offset;')
+        c.append('    s->bind_tune = (info->flags & ORPHEUS_SLOT_TUNE) ? info->bind_tune : NULL;')
         c.append('    s->shadow = orpheus_control_shadow_of(g_reg_node, info->key);')
         c.append('    if (s->shadow) memcpy(s->shadow, (const char*)state + info->offset, info->count * info->size);')
         c.append('    s->pending = 0;')
@@ -3915,13 +3937,24 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             '',
         ])
         c.extend([
+            'int orpheus_control_bind_tune(const char* node, const char* key, uint32_t type, size_t count, size_t bytes, void* data) {',
+            '    OrpheusGenSlot* s = orpheus_control_find(node, key);',
+            '    if (!s || !s->bind_tune || s->shadow || !data || !s->iface || !s->iface->get_descriptor ||',
+            '        !orpheus_control_bulk_matches(node, key, type, count, bytes)) return ORPHEUS_ERR_INVALID_ARG;',
+            '    const OrpheusComponentDescriptor* d = s->iface->get_descriptor();',
+            '    if (!d || s->offset > d->state_size || bytes > d->state_size - s->offset) return ORPHEUS_ERR_INVALID_ARG;',
+            '    memcpy(data, s->data, bytes);',
+            '    s->data = (char*)data;',
+            '    s->bind_tune(s->state, data);',
+            '    return ORPHEUS_OK;',
+            '}',
             'int orpheus_control_read_slice(const char* node, const char* key, void* out, size_t offset, size_t size) {',
             '    if (!orpheus_control_resource_readable(node, key)) return ORPHEUS_ERR_UNSUPPORTED;',
             '    OrpheusGenSlot* s = orpheus_control_find(node, key);',
             '    if (!s || !s->state || !out || !s->size || s->count > SIZE_MAX / s->size ||',
             '        (s->kind != ORPHEUS_SLOT_BULK && s->kind != ORPHEUS_SLOT_PROBE) ||',
             '        offset > s->count * s->size || size > s->count * s->size - offset) return ORPHEUS_ERR_INVALID_ARG;',
-            '    memcpy(out, (const char*)s->state + s->offset + offset, size);',
+            '    memcpy(out, s->data + offset, size);',
             '    return ORPHEUS_OK;',
             '}',
             'int orpheus_control_bulk_matches(const char* node, const char* key, uint32_t type, size_t count, size_t bytes) {',
@@ -3963,7 +3996,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('        memmove(s->shadow, data, span);')
         c.append('        s->pending = 1;')
         c.append('    } else {')
-        c.append('        memmove((char*)s->state + s->offset, data, span);')
+        c.append('        memmove(s->data, data, span);')
         c.append('    }')
         c.append('    return 0;')
         c.append('}')
@@ -3973,7 +4006,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('    OrpheusGenSlot* s = orpheus_control_find(node, key);')
         c.append('    if (!s || (s->kind != ORPHEUS_SLOT_BULK && s->kind != ORPHEUS_SLOT_PROBE) || !out) return -1;')
         c.append('    if (count > s->count) return -1;')
-        c.append('    memcpy(out, (const char*)s->state + s->offset, count * s->size);')
+        c.append('    memcpy(out, s->data, count * s->size);')
         c.append('    return 0;')
         c.append('}')
         c.append('')
@@ -4006,7 +4039,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('    for (size_t i = 0; i < g_gen_slot_count; ++i) {')
         c.append('        OrpheusGenSlot* s = &g_gen_slots[i];')
         c.append('        if (s->pending && s->shadow) {')
-        c.append('            memcpy((char*)s->state + s->offset, s->shadow, s->count * s->size);')
+        c.append('            memcpy(s->data, s->shadow, s->count * s->size);')
         c.append('            s->pending = 0;')
         c.append('        }')
         c.append('    }')
@@ -4016,7 +4049,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('void orpheus_control_commit_bulk_slot(const char* node, const char* key) {')
         c.append('    OrpheusGenSlot* s = orpheus_control_find(node, key);')
         c.append('    if (s && s->pending && s->shadow) {')
-        c.append('        memcpy((char*)s->state + s->offset, s->shadow, s->count * s->size);')
+        c.append('        memcpy(s->data, s->shadow, s->count * s->size);')
         c.append('        s->pending = 0;')
         c.append('    }')
         c.append('}')
@@ -4025,7 +4058,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('    for (size_t i = 0; i < g_gen_slot_count; ++i) {')
         c.append('        OrpheusGenSlot* s = &g_gen_slots[i];')
         c.append('        if (s->task && strcmp(s->task, task) == 0 && s->pending && s->shadow) {')
-        c.append('            memcpy((char*)s->state + s->offset, s->shadow, s->count * s->size);')
+        c.append('            memcpy(s->data, s->shadow, s->count * s->size);')
         c.append('            s->pending = 0;')
         c.append('        }')
         c.append('    }')
@@ -4063,7 +4096,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('')
         c.append('/* 标量槽与 Runtime 一致：直写必须显式授权，副作用与重启检查留在组件调用边界。 */')
         c.append('static int orpheus_control_read_slot(const OrpheusGenSlot* s, OrpheusValue* out) {')
-        c.append('    const char* addr = (const char*)s->state + s->offset;')
+        c.append('    const char* addr = s->data;')
         c.append('    out->type = (OrpheusValueType)s->type;')
         c.append('    switch (s->type) {')
         c.append('        case ORPHEUS_VALUE_FLOAT:  out->value.f32 = *(const float*)addr; break;')
@@ -4081,7 +4114,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('    if (!s->state || s->kind != ORPHEUS_SLOT_SETTING) return ORPHEUS_ERR_INVALID_ARG;')
         c.append('    if (s->count == 1 && s->update_policy != ORPHEUS_UPDATE_RESTART_REQUIRED &&')
         c.append('        (s->flags & ORPHEUS_SLOT_DIRECT_WRITE) != 0 && v.type == s->type) {')
-        c.append('        char* addr = (char*)s->state + s->offset;')
+        c.append('        char* addr = s->data;')
         c.append('        if (s->type == ORPHEUS_VALUE_FLOAT && s->size >= sizeof(float)) {')
         c.append('            memcpy(addr, &v.value.f32, sizeof(float)); return ORPHEUS_OK;')
         c.append('        }')
@@ -4183,7 +4216,7 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             '        (s->kind != ORPHEUS_SLOT_BULK && s->kind != ORPHEUS_SLOT_PROBE))',
             '        return ORPHEUS_ERR_NOT_FOUND;',
             '    memset(target, 0, sizeof(*target));',
-            '    target->active = (char*)s->state + s->offset;',
+            '    target->active = s->data;',
             '    target->shadow = s->shadow; target->task = s->task;',
             '    target->count = s->count; target->type = s->type;',
             '    target->writable = orpheus_control_host_writable(s->node, s->key) && s->kind == ORPHEUS_SLOT_BULK &&',
@@ -4222,9 +4255,9 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             '        if (!s->iface || !s->iface->get_descriptor) return ORPHEUS_ERR_UNSUPPORTED;',
             '        const OrpheusComponentDescriptor* d = s->iface->get_descriptor();',
             '        if (!d || !d->realtime_safe || s->offset > d->state_size || s->size > d->state_size - s->offset) return ORPHEUS_ERR_UNSUPPORTED;',
-            '        uintptr_t base = (uintptr_t)s->state;',
-            '        if (s->offset > UINTPTR_MAX - base || s->size > UINTPTR_MAX - (base + s->offset)) return ORPHEUS_ERR_INVALID_ARG;',
-            '        lo[i] = base + s->offset; hi[i] = lo[i] + s->size;',
+            '        uintptr_t base = (uintptr_t)s->data;',
+            '        if (s->size > UINTPTR_MAX - base) return ORPHEUS_ERR_INVALID_ARG;',
+            '        lo[i] = base; hi[i] = lo[i] + s->size;',
             '        for (size_t j = 0; j < i; ++j) {',
             '            if (lo[i] < hi[j] && lo[j] < hi[i]) return ORPHEUS_ERR_INVALID_ARG;',
             '        }',
@@ -4257,10 +4290,10 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
             '    if (!s || !s->state || !s->count || !s->size || !s->iface || !s->iface->get_descriptor) return 0;',
             '    const OrpheusComponentDescriptor* d = s->iface->get_descriptor();',
             '    if (!d || s->offset > d->state_size || s->count > (d->state_size - s->offset)/s->size) return 0;',
-            '    uintptr_t base = (uintptr_t)s->state;',
+            '    uintptr_t base = (uintptr_t)s->data;',
             '    size_t bytes = s->count*s->size;',
-            '    if (s->offset > UINTPTR_MAX-base || bytes > UINTPTR_MAX-(base+s->offset)) return 0;',
-            '    *lo=base+s->offset; *hi=*lo+bytes; return 1;',
+            '    if (bytes > UINTPTR_MAX-base) return 0;',
+            '    *lo=base; *hi=*lo+bytes; return 1;',
             '}',
             'static int orpheus_control_hot_slot(uint32_t id, OrpheusGenSlot** out) {',
             '    OrpheusGenSlot* s=orpheus_control_find_by_id(id);',
@@ -4423,13 +4456,13 @@ static int orpheus_cli_read_bulk(const OrpheusIdEntry* entry, int by_id) {
         c.append('        } else {')
         c.append('            if (s->kind == ORPHEUS_SLOT_BULK || s->count > 1) {')
         c.append('                if (s->count > ORPHEUS_MSG_MAX_PAYLOAD_WORDS || s->count * 4 > out_cap - sizeof(OrpheusMessageHeader)) { resp_flags = ORPHEUS_MSG_FLAG_ERROR; }')
-        c.append('                else { memcpy(out + sizeof(OrpheusMessageHeader), (const char*)s->state + s->offset, s->count * 4); resp_words = s->count; }')
+        c.append('                else { memcpy(out + sizeof(OrpheusMessageHeader), s->data, s->count * 4); resp_words = s->count; }')
         c.append('            } else if (out_cap - sizeof(OrpheusMessageHeader) < 4u) { resp_flags = ORPHEUS_MSG_FLAG_ERROR; }')
-        c.append('            else if (s->type == ORPHEUS_VALUE_FLOAT) { memcpy(out + sizeof(OrpheusMessageHeader), (char*)s->state + s->offset, 4); resp_words = 1; }')
-        c.append('            else if (s->type == ORPHEUS_VALUE_INT) { memcpy(out + sizeof(OrpheusMessageHeader), (char*)s->state + s->offset, 4); resp_words = 1; }')
-        c.append('            else if (s->type == ORPHEUS_VALUE_BOOL) { out[sizeof(OrpheusMessageHeader)] = *(uint8_t*)((char*)s->state + s->offset); resp_words = 1; }')
+        c.append('            else if (s->type == ORPHEUS_VALUE_FLOAT) { memcpy(out + sizeof(OrpheusMessageHeader), s->data, 4); resp_words = 1; }')
+        c.append('            else if (s->type == ORPHEUS_VALUE_INT) { memcpy(out + sizeof(OrpheusMessageHeader), s->data, 4); resp_words = 1; }')
+        c.append('            else if (s->type == ORPHEUS_VALUE_BOOL) { out[sizeof(OrpheusMessageHeader)] = *(uint8_t*)(s->data); resp_words = 1; }')
         c.append('            else if (s->type == ORPHEUS_VALUE_STRING) {')
-        c.append('                const char* text = (const char*)s->state + s->offset;')
+        c.append('                const char* text = s->data;')
         c.append('                size_t cap = s->size * s->count;')
         c.append('                size_t n = 0;')
         c.append('                while (n < cap && text[n] != 0) ++n;')

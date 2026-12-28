@@ -329,8 +329,8 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                     return ORPHEUS_SLOT_ID_INVALID;
                 }
                 /* 上下边界：整块越界与内部越界在此拒绝 */
-                size_t span = (size_t)info->count * info->size;
-                if (info->offset + span > inst->state_size) {
+                if (!info->size || info->offset > inst->state_size ||
+                    info->count > (inst->state_size - info->offset) / info->size) {
                     return ORPHEUS_SLOT_ID_INVALID;
                 }
                 if (inst->slot_index.find(info->key) != inst->slot_index.end()) {
@@ -342,6 +342,8 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                 e.kind = info->kind;
                 e.type = info->type;
                 e.offset = info->offset;
+                e.data = static_cast<char*>(inst->state) + info->offset;
+                if (info->flags & ORPHEUS_SLOT_TUNE) e.bind_tune = info->bind_tune;
                 e.size = info->size;
                 e.count = info->count;
                 e.min_f32 = info->min_f32;
@@ -369,6 +371,10 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
 
         instances_[node_id] = std::move(inst);
     }
+
+    // 在控制链和宿主缓存槽地址之前完成唯一一次标定绑定。
+    int result = init_resources();
+    if (result != ORPHEUS_OK) return result;
 
     // Size port arrays and build port id -> slot index maps
     for (auto& kv : instances_) {
@@ -673,7 +679,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                 bool enabled = db != db_enabled.end()
                     ? db->second
                     : (e.flags & ORPHEUS_SLOT_DOUBLE_BUFFERED) != 0;
-                if (enabled) shadow_total += align_up(e.count * e.size, 8);
+                if (enabled && !(e.flags & ORPHEUS_SLOT_TUNE)) shadow_total += align_up(e.count * e.size, 8);
             }
         }
     }
@@ -692,7 +698,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
             bool enabled = db != db_enabled.end()
                 ? db->second
                 : (e.flags & ORPHEUS_SLOT_DOUBLE_BUFFERED) != 0;
-            if (!enabled) continue;  // 未开启双 bank：直写 active（部署省内存）
+            if (!enabled || (e.flags & ORPHEUS_SLOT_TUNE)) continue;  // 未开启双 bank：直写 active（部署省内存）
             bulk_shadow_map_[key] = bulk_shadow_.data() + shadow_offset;
             bulk_active_map_[key] = static_cast<uint8_t*>(kv.second->state) + e.offset;
             bulk_span_map_[key] = e.count * e.size;
@@ -758,7 +764,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                 for (const auto& slot : src_instance->second->slots) {
                     if (slot.kind == ORPHEUS_SLOT_BULK && slot.key == cl.src_slot) {
                         size_t bytes = cl.count * slot.size;
-                        st.bulk_source = static_cast<const uint8_t*>(src_instance->second->state) + slot.offset;
+                        st.bulk_source = reinterpret_cast<const uint8_t*>(slot.data);
                         st.bulk_snapshot.resize(bytes);
                         break;
                     }
@@ -780,8 +786,10 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                 if (slot != dst_instance->second->slot_index.end())
                     st.bulk_target_slot = &dst_instance->second->slots[slot->second];
             }
-            st.skip = st.bulk_source == nullptr || st.bulk_target_shadow == nullptr ||
-                st.bulk_target_slot == nullptr;
+            if (st.bulk_target_slot && (st.bulk_target_slot->flags & ORPHEUS_SLOT_TUNE) &&
+                st.bulk_target_slot->count * st.bulk_target_slot->size == st.bulk_snapshot.size())
+                st.bulk_target_active = reinterpret_cast<uint8_t*>(st.bulk_target_slot->data);
+            st.skip = !st.bulk_source || !st.bulk_target_active || !st.bulk_target_slot;
         } else if (cl.type == "string") {
             st.str_buf.assign(256, '\0');  // 预分配上限，超长截断
         }
@@ -795,7 +803,7 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
     }
 
     device_outputs_.clear();
-    int result = build_chain(global_chain_, plan_.execution_order);
+    result = build_chain(global_chain_, plan_.execution_order);
     if (result != ORPHEUS_OK) return result;
     task_chains_.clear();
     for (const auto& task : plan_.tasks) {
@@ -803,8 +811,6 @@ int Runtime::load_plan(const Plan& plan, const std::string& component_dir) {
                              &task.periods, &task.phases);
         if (result != ORPHEUS_OK) return result;
     }
-    result = init_resources();
-    if (result != ORPHEUS_OK) return result;
     ready_ = true;
     return ORPHEUS_OK;
 }
@@ -973,7 +979,7 @@ int Runtime::set_parameter(const std::string& node_id, const std::string& param_
             e.update_policy != ORPHEUS_UPDATE_RESTART_REQUIRED &&
             (e.flags & ORPHEUS_SLOT_DIRECT_WRITE) != 0 &&
             value.type == e.type && e.offset + e.size <= inst.state_size) {
-            char* p = static_cast<char*>(inst.state) + e.offset;
+            char* p = e.data;
             if (e.type == ORPHEUS_VALUE_FLOAT && e.size >= sizeof(float)) {
                 std::memcpy(p, &value.value.f32, sizeof(float));
                 return ORPHEUS_OK;
@@ -1011,7 +1017,7 @@ int Runtime::get_parameter(const std::string& node_id, const std::string& param_
             (e.kind == ORPHEUS_SLOT_PROBE ||
              (e.kind == ORPHEUS_SLOT_SETTING && (e.flags & ORPHEUS_SLOT_DIRECT_WRITE) != 0)) &&
             e.offset + e.size <= inst.state_size) {
-            const char* p = static_cast<const char*>(inst.state) + e.offset;
+            const char* p = e.data;
             if (e.type == ORPHEUS_VALUE_FLOAT && e.size >= sizeof(float)) {
                 value->type = ORPHEUS_VALUE_FLOAT;
                 std::memcpy(&value->value.f32, p, sizeof(float));
@@ -1058,7 +1064,7 @@ int Runtime::write_bulk(const std::string& node_id, const std::string& key,
     auto sm = bulk_shadow_map_.find(node_id + "\x1f" + key);
     if (sm == bulk_shadow_map_.end()) {
         /* 未开启双 bank：直写 active（部署时内存受限路径） */
-        std::memmove(static_cast<char*>(inst.state) + e.offset, data, span);
+        std::memmove(e.data, data, span);
         return ORPHEUS_OK;
     }
     std::memmove(sm->second, data, span);
@@ -1085,7 +1091,7 @@ int Runtime::get_bulk(const std::string& node_id, const std::string& key,
     if (count > e.count) return -1;                  /* 内部边界 */
     size_t span = count * e.size;
     if (inst.state == nullptr || e.offset + span > inst.state_size) return -1; /* 上下边界 */
-    std::memcpy(out, static_cast<const char*>(inst.state) + e.offset, span);   /* 仅拷贝 */
+    std::memcpy(out, e.data, span);   /* 仅拷贝 */
     return ORPHEUS_OK;
 }
 
@@ -1428,7 +1434,7 @@ int Runtime::resolve(uint32_t id, OrpheusResolvedData* out) const {
     out->byte_size = slot.count * slot.size;
     out->module_id = ORPHEUS_ID_MODULE(id);
     out->slot = ORPHEUS_ID_SLOT(id);
-    out->base = static_cast<char*>(inst.state) + slot.offset;
+    out->base = slot.data;
     out->offset = slot.offset;
     out->node = e->node.c_str();
     out->key = e->key.c_str();
@@ -1707,7 +1713,7 @@ int Runtime::read_persistent_id_quiescent(uint32_t id, OrpheusValue* value) cons
     if (slot.count != 1 || d.count != 1 || d.type != slot.type || d.byte_size != slot.size ||
         !inst.state || slot.offset > inst.state_size || slot.size > inst.state_size - slot.offset)
         return ORPHEUS_ERR_INVALID_ARG;
-    const char* p = static_cast<const char*>(inst.state) + slot.offset;
+    const char* p = slot.data;
     OrpheusValue candidate{};
     candidate.type = slot.type;
     if (slot.type == ORPHEUS_VALUE_FLOAT) {
@@ -1799,6 +1805,10 @@ int Runtime::control_tick_for_task(const std::string* task_id, const std::string
         if (l.cfg->transport == "bulk") {
             if (!bulk_values_valid(*l.bulk_target_slot, l.bulk_snapshot.data(), l.cfg->count))
                 return ORPHEUS_ERR_INVALID_ARG;
+            if (!l.bulk_target_shadow) {
+                std::memcpy(l.bulk_target_active, l.bulk_snapshot.data(), l.bulk_snapshot.size());
+                continue;
+            }
             std::memcpy(l.bulk_target_shadow, l.bulk_snapshot.data(), l.bulk_snapshot.size());
             if (before_node != nullptr) {
                 std::memcpy(l.bulk_target_active, l.bulk_target_shadow,

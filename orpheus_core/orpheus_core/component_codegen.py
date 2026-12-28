@@ -219,6 +219,15 @@ def _audio_payload_tasks(definition):
                                if p["type"] == "audio" and "block_size" in p)))
 
 
+def _tune_fields(definition):
+    resources = {r["id"]: r for r in definition.get("bulk_bindings", [])}
+    for p in definition["parameters"]:
+        if p.get("tune"):
+            key = p["id"]
+            r = resources.get(key, p)
+            yield key, _TYPES[r["type"]][0], r.get("storage", key)
+
+
 def _render_parameter_shell(definition):
     """生成参数事务和生命周期适配；绝不复制含用户资源指针的 AlgorithmState。"""
     symbols = definition["algorithm_symbols"]
@@ -232,6 +241,9 @@ def _render_parameter_shell(definition):
               "    (void)s; memset(p, 0, sizeof(*p));"]
     for p in params:
         key = p["id"]
+        if p.get("tune") and p["type"] != "string" and not _is_array(p):
+            lines.append(f"    p->{key}=*s->tune.{key};")
+            continue
         lines.append(f"    memcpy(p->{key}, s->{key}, sizeof(p->{key}));" if p["type"] == "string" or _is_array(p)
                      else f"    p->{key}=s->{key};")
     if _uses_config_frames(definition):
@@ -240,6 +252,9 @@ def _render_parameter_shell(definition):
               "    (void)s; (void)p;"]
     for p in params:
         key = p["id"]
+        if p.get("tune") and p["type"] != "string" and not _is_array(p):
+            lines.append(f"    *s->tune.{key}=p->{key};")
+            continue
         lines.append(f"    memcpy(s->{key}, p->{key}, sizeof(s->{key}));" if p["type"] == "string" or _is_array(p)
                      else f"    s->{key}=p->{key};")
     if _uses_config_frames(definition):
@@ -446,8 +461,9 @@ def _render_parameter_shell(definition):
             lines += [f"    if (strcmp(key, {_quote(p['id'])})==0) return ORPHEUS_ERR_UNSUPPORTED;"]
             continue
         _, enum, field = _TYPES[p["type"]]
+        member = f"*s->tune.{p['id']}" if p.get("tune") and p["type"] != "string" else f"s->{p['id']}"
         lines += [f"    if (strcmp(key, {_quote(p['id'])})==0) {{",
-                  f"        value->type=ORPHEUS_VALUE_{enum}; value->value.{field}=s->{p['id']}; return ORPHEUS_OK;", "    }"]
+                  f"        value->type=ORPHEUS_VALUE_{enum}; value->value.{field}={member}; return ORPHEUS_OK;", "    }"]
     lines += ["    return ORPHEUS_ERR_NOT_FOUND;", "}"]
     lines += [
         f"static int configure_parameters({values}* p, const OrpheusConfig* config) {{",
@@ -519,7 +535,10 @@ def _render_parameter_shell(definition):
               f"    {values} candidate; int result=configure_parameters(&candidate, config);",
               "    if (result!=ORPHEUS_OK) return result;",
               f"    {state}* s=({state}*)config->state_block;",
-              "    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);",
+              *(["    memset(s, 0, sizeof(*s));",
+                 *(f"    {prefix}_bind_{key}(s, &s->{storage});" for key, _, storage in _tune_fields(definition)),
+                 "    commit_parameters(s, &candidate);"] if any(_tune_fields(definition)) else
+                ["    memset(s, 0, sizeof(*s)); commit_parameters(s, &candidate);"]),
               *(f"    s->_orpheus_task_{field}=config->{field};" for field in task_fields),
               "    s->_orpheus_alive=true; *state=s; return ORPHEUS_OK;", "}",
               "static int destroy(void* state) {",
@@ -549,6 +568,10 @@ def _render_parameter_shell(definition):
         if resource:
             enum = _TYPES[resource["type"]][1]
         flags = []
+        if p.get("tune"):
+            flags.append("ORPHEUS_SLOT_TUNE")
+            if not resource:
+                flags.append("ORPHEUS_SLOT_DIRECT_WRITE")
         if p.get("readback", True) or (resource and resource.get("update_policy") in
                 {"immediate", "block_boundary", "smoothed", "transactional"} and
                 resource["access"] == "read_write"):
@@ -559,7 +582,7 @@ def _render_parameter_shell(definition):
             flags.append("ORPHEUS_SLOT_PERSISTENT")
         if p.get("affects_signature"):
             flags.append("ORPHEUS_SLOT_AFFECTS_SIGNATURE")
-        if resource and resource["double_bank"]:
+        if resource and resource["double_bank"] and not p.get("tune"):
             flags.append("ORPHEUS_SLOT_DOUBLE_BUFFERED")
         if p.get("replay_when"):
             parameters = {param["id"]: param for param in params}
@@ -577,6 +600,8 @@ def _render_parameter_shell(definition):
             suffix = "i32" if kind == "int" else "f32"
             extra = "".join(f", .{label}_{suffix}={_number(v, kind)}"
                             for label, v in zip(("min", "max"), bounds))
+        if p.get("tune"):
+            extra += f", .bind_tune={prefix}_bind_{p['id']}"
         if resource:
             key = p["id"]
             slot_kind = p.get("kind", "bulk") if _is_array(p) else "bulk"
@@ -717,6 +742,12 @@ def _render(definition):
     if "get_parameter" in hooks:
         state_header.extend(f"    char _orpheus_readback_{p['id']}[{p.get('capacity', 256)}];"
                             for p in params if p["type"] == "string")
+    tune = list(_tune_fields(definition))
+    if tune:
+        state_header.append("    /* 初始化后这些指针直接指向所属实例的连续标定区。 */")
+        state_header.append("    struct {")
+        state_header.extend(f"        {ctype}* {key};" for key, ctype, _ in tune)
+        state_header.append("    } tune;")
     state_alignment = definition.get("memory", {}).get("alignment", 1)
     # 对齐布尔成员，避免声明值低于 AlgorithmState 自然对齐时 C/C++ 拒绝降级。
     state_header += ["#if defined(__cplusplus)",
@@ -726,6 +757,9 @@ def _render(definition):
                      f"    {private} algorithm;", f"}} {state};", "",
                      "#if defined(__cplusplus)", 'extern "C" {', "#endif",
                      f"int {function}({state}* state, {io}* io, const OrpheusProcessContext* ctx);"]
+    for key, ctype, _ in tune:
+        state_header += [f"static inline void {prefix}_bind_{key}(void* state, void* address) {{",
+                         f"    (({state}*)state)->tune.{key}=({ctype}*)address;", "}"]
     signatures = _lifecycle_signatures(state, f"{prefix}_Parameters")
     if hooks:
         state_header += [

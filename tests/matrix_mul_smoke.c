@@ -35,7 +35,7 @@ static int shape(const OrpheusComponentInterface* api, unsigned rows, unsigned c
     CHECK(api->register_slots(handle,&registry)==0 && capture.count==3);
     CHECK(capture.matrix.count==rows*cols && capture.matrix.type==ORPHEUS_VALUE_FLOAT &&
         capture.matrix.offset==offsetof(orpheus_builtin_matrix_mul_State,algorithm.matrix) &&
-        (capture.matrix.flags & ORPHEUS_SLOT_DOUBLE_BUFFERED));
+        ((capture.matrix.flags & (ORPHEUS_SLOT_TUNE | ORPHEUS_SLOT_DOUBLE_BUFFERED)) == ORPHEUS_SLOT_TUNE));
     OrpheusBuffer in={.data=input,.format=ORPHEUS_FORMAT_F32,.channels=cols,
         .frame_count=frames,.frame_capacity=frames,.interleaved=true};
     OrpheusBuffer out=in;out.channels=rows;out.data=output;

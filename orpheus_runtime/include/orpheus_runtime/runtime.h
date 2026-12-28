@@ -32,6 +32,8 @@ struct SlotEntry {
     std::string unit;
     OrpheusUpdatePolicy update_policy = ORPHEUS_UPDATE_IMMEDIATE;
     uint32_t flags = 0;
+    char* data = nullptr;
+    void (*bind_tune)(void*, void*) = nullptr;
 };
 
 struct DeviceOutputSnapshot {

@@ -102,7 +102,7 @@ int orpheus_builtin_gain_algorithm(orpheus_builtin_gain_State* state,
         for (uint32_t n = 0; n < ctx->frame_count; ++n)
             for (uint32_t c = 0; c < channels; ++c)
                 io->out.samples[n * channels + c] =
-                    io->in.samples[n * channels + c] * state->algorithm.per_channel_gains[c];
+                    io->in.samples[n * channels + c] * state->tune.gains[c];
     } else if (state->gain_mode == 1) {
         for (uint32_t n = 0; n < ctx->frame_count; ++n) {
             float gain = state->gain_linear;

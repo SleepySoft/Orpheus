@@ -52,7 +52,7 @@ interfaces:
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
       0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
     range: [0, 192000]
-    bulk: {double_bank: true, auto_register: false, update_policy: block_boundary}
+    bulk: {double_bank: false, auto_register: false, update_policy: block_boundary}
     bindable: true
     control_source: true
     readback: true

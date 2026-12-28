@@ -40,7 +40,8 @@ int orpheus_builtin_noise_slew_algorithm(orpheus_builtin_noise_slew_State* s,
     uintptr_t x = (uintptr_t)io->in.samples, y = (uintptr_t)io->out.samples;
     if (x != y && (x >= y ? x - y < bytes : y - x < bytes)) return ORPHEUS_ERR_INVALID_ARG;
     /* 图槽：已连接时用槽值替代 rise_rate / fall_rate（按采样率折算为每样本增量）。 */
-    float rise_delta = s->algorithm.rise_delta, fall_delta = s->algorithm.fall_delta;
+    float rise_delta = per_sample(*s->tune.rise_rate, s->algorithm.sample_rate);
+    float fall_delta = per_sample(*s->tune.fall_rate, s->algorithm.sample_rate);
     if (io->rise_rate_slot.buffer) {
         if (!io->rise_rate_slot.samples || io->rise_rate_slot.buffer->frame_count != 1) return ORPHEUS_ERR_INVALID_ARG;
         const float v = io->rise_rate_slot.samples[0];

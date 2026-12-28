@@ -62,7 +62,7 @@ interfaces:
       sample_format: f32
       capacity: 64
       storage: algorithm.delays_samples
-      double_bank: true
+      double_bank: false
       auto_register: false
   delay_samples_slot: {name: 公共延迟样本数（-1使用逐通道配置）槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true}
   delay_samples:
@@ -107,5 +107,5 @@ interfaces:
     range: [0, 192000]
     bulk:
       update_policy: block_boundary
-      double_bank: true
+      double_bank: false
       auto_register: false

@@ -620,6 +620,21 @@ def test_public_parameter_direction_is_enforced():
 # ---- 生成路径（代码生成） ----
 
 
+def test_control_tick_writes_tune_storage(compiler, registry, tmp_path):
+    from orpheus_core.generator import CodeGenerator
+
+    project = make_project({
+        "lvl": Node(id="lvl", component="orpheus.builtin.level_detect", params={"channels": 2}),
+        "gain": Node(id="gain", component="orpheus.builtin.loudness_gain_control"),
+    }, [ctl("lvl:level", "gain:level")])
+    plan = compiler.compile(project)
+    level = next(e for e in plan.resources["entries"] if e["node"] == "gain" and e["key"] == "level")
+    CodeGenerator(registry, ROOT).generate(plan, tmp_path / "gen")
+    graph = (tmp_path / "gen/src/orpheus_graph.c").read_text(encoding="utf8")
+    assert f'tune_data.field_{level["offset"]}[0] = g_ctl_snap[0].value.f32;' in graph
+    assert 'g_iface_gain->set_parameter(g_state_gain, "level"' not in graph
+
+
 def test_codegen_control_tick_emission(compiler, registry, tmp_path):
     """生成路径：标量与 BULK 链都产出两相快照 control_tick。"""
     add_stub_component(registry, "orpheus.builtin._test_arrsrc", [
@@ -644,6 +659,12 @@ def test_codegen_control_tick_emission(compiler, registry, tmp_path):
         },
         [ctl("lvl:level", "g:gain_db"), ctl("asrc:vec", "adst:vec")],
     )
+    # 生成目标解析会核对源文件存在性；此用例只检查控制代码文本。
+    for name in ("_test_arrsrc", "_test_arrdst"):
+        stub = registry.get("orpheus.builtin." + name)
+        stub.root_dir = tmp_path / name
+        (stub.root_dir / "src").mkdir(parents=True)
+        (stub.root_dir / "src" / (name + ".c")).write_text("/* 测试桩 */\n", encoding="utf8")
     plan = compiler.compile(project)
     assert len(plan.control_links) == 2
 

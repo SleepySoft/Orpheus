@@ -52,7 +52,7 @@ interfaces:
     kind: bulk
     shape: [param:num_rampers]
     update_policy: restart_required
-    bulk: {sample_format: f32, capacity: 32, storage: algorithm.coefficients, double_bank: true, update_policy: block_boundary}
+    bulk: {sample_format: f32, capacity: 32, storage: algorithm.coefficients, double_bank: false, update_policy: block_boundary}
   remaining_blocks:
     export: true
     name: 各组剩余块数
