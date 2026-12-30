@@ -1,0 +1,14 @@
+version: 0.1.0
+metadata:
+  name: 19 · EHC 单阶闭环教学
+  description: 公开标准正交解调与复权值梯度控制：环境可编辑转速、主次级路径及闭环延迟。
+models:
+- example.s19.ehc
+imports:
+- models/ehc.component.yaml
+active_environment: 850 RPM 匹配次路
+environment_files:
+  850 RPM 匹配次路: environments/matched_850.yaml
+  3000 RPM 匹配次路: environments/matched_3000.yaml
+  850 RPM 关闭学习: environments/disabled_850.yaml
+  850 RPM 次路180度失配: environments/mismatch_850.yaml

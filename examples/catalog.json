@@ -534,6 +534,18 @@
           "mode": "host"
         }
       ]
+    },
+    {
+      "id": "19_ehc_learning",
+      "name": "EHC 单阶闭环教学",
+      "cases": [
+        {
+          "family": "19_ehc_learning",
+          "file": "project.yaml",
+          "title": "19 · EHC 单阶闭环教学",
+          "mode": "offline"
+        }
+      ]
     }
   ]
 }

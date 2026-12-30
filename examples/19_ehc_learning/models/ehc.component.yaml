@@ -1,0 +1,137 @@
+id: example.s19.ehc
+name: EHC 单阶复权值学习
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  rpm:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 24
+    channels: 1
+    sample_format: f32
+    maps_to: reference:in
+    model_port:
+      name: RPM 数值流
+  mic:
+    direction: input
+    type: audio
+    sample_rate: 48000
+    block_size: 24
+    channels: 1
+    sample_format: f32
+    maps_to: demod:signal
+    model_port:
+      name: MIC 残差
+  tick:
+    direction: input
+    type: trigger
+    maps_to: entry:in
+    model_port:
+      name: 同拍供数与执行
+      drive:
+        mode: active
+        kind: periodic
+        reference_rate: 48000
+        period_frames: 24
+      requires:
+      - rpm
+      - mic
+  spk:
+    direction: output
+    type: audio
+    sample_rate: 48000
+    block_size: 24
+    channels: 1
+    sample_format: f32
+    maps_to: synth:out
+    model_port:
+      name: SPK 反噪声
+  estimated_delay:
+    name: 估计总次路延迟
+    type: int
+    update_policy: block_boundary
+    maps_to: weights:estimated_delay_samples
+  learning:
+    name: 学习使能
+    type: bool
+    update_policy: block_boundary
+    maps_to: weights:learning_enabled
+graph:
+  nodes:
+  - id: reference
+    component: orpheus.builtin.quadrature_oscillator
+    label: RPM → 阶次参考 R
+    params:
+      frequency_scale: 0.016666666666666666
+      harmonic_order: 2
+    position:
+      x: 350
+      y: 80
+  - id: demod
+    component: orpheus.builtin.iq_demodulator
+    label: MIC × conj(R) → 低通基带 B
+    params:
+      cutoff_hz: 3.0
+    position:
+      x: 720
+      y: -100
+  - id: slow
+    component: orpheus.builtin.trigger_divider
+    label: 每8个快拍释放学习
+    params:
+      factor: 8
+      phase: 7
+    position:
+      x: 700
+      y: 340
+  - id: weights
+    component: orpheus.builtin.harmonic_weight_lms
+    label: W：复梯度慢更新 / 快拍读旧
+    params:
+      step_size: 0.018
+      estimated_gain: 0.5
+      estimated_delay_samples: 36
+      retention: 1.0
+      weight_limit: 0.8
+      learning_enabled: true
+    position:
+      x: 1150
+      y: -80
+  - id: entry
+    component: orpheus.builtin.trigger_divider
+    label: 快拍：先读 W 再推进 R
+    params:
+      factor: 1
+      phase: 0
+    position:
+      x: 0
+      y: 70
+  - id: synth
+    component: orpheus.builtin.iq_synthesizer
+    label: U × R → SPK 反噪声
+    params: {}
+    position:
+      x: 1550
+      y: 145
+  connections:
+  - from: entry:out
+    to: weights:read
+  - from: entry:out
+    to: reference:run
+  - from: weights:out
+    to: synth:weight
+  - from: reference:frequency
+    to: weights:frequency
+  - from: reference:out
+    to: demod:reference
+  - from: demod:out
+    to: weights:baseband
+  - from: reference:out
+    to: synth:reference
+  - from: reference:tick
+    to: slow:in
+  - from: slow:out
+    to: weights:learn

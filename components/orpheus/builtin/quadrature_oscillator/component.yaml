@@ -1,0 +1,22 @@
+id: orpheus.builtin.quadrature_oscillator
+name: 正交参考振荡器
+category: 数学与数组
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 输入数值乘频率比例及阶次得到Hz；连续积分相位，依次发布末频率、cos/sin参考块及完成触发。
+algorithm: {lifecycle: [prepare, reset]}
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: 1, process: false}
+  run: {direction: input, type: trigger, process: true}
+  frequency: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, drive_port_no: 1}
+  out: {direction: output, type: audio, sample_format: f32, channels: 2, drive_port_no: 2}
+  tick: {direction: output, type: trigger, drive_port_no: 3}
+  frequency_scale: {export: true, name: 输入单位到Hz的比例, type: float, default: 1.0, range: [0.0, 1000.0], update_policy: restart_required}
+  harmonic_order: {export: true, name: 阶次倍率, type: int, default: 1, range: [1, 64], update_policy: restart_required}
+  initial_phase_deg: {export: true, name: 初始相位, type: float, default: 0.0, range: [-360.0, 360.0], unit: deg, update_policy: restart_required}
+  frequency_hz: {export: true, name: 当前末样本频率, type: float, default: 0.0, unit: Hz, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+  phase_rad: {export: true, name: 下一样本相位, type: float, default: 0.0, unit: rad, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+memory: {alignment: 8}
+execution: {sample_rate_independent: false, realtime_safe: true, supports_inplace: false, emission_order: {ports: [frequency, out, tick], may_skip: false}}

@@ -40,3 +40,5 @@
 17. [StereoClarity Pro](17_stereo_clarity_pro/README.md)
 
 18. [分频与任务释放](18_task_release/README.md) (Dry / Original / Pro)
+
+19. [EHC 单阶闭环教学](19_ehc_learning/README.md)：参考生成、IQ 解调、复数权值学习、合成；可编辑环境与真实因果闭环。

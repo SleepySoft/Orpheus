@@ -1,0 +1,19 @@
+id: orpheus.builtin.iq_demodulator
+name: 正交解调低通
+category: 数学与数组
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 单路实信号乘同拍 cos/sin 共轭参考，逐样本一阶低通，发布复数基带实部和虚部。
+algorithm: {lifecycle: [prepare, reset]}
+interfaces:
+  signal: {direction: input, type: audio, sample_format: f32, channels: 1, process: false}
+  reference: {direction: input, type: audio, sample_format: f32, channels: 2, process: true}
+  out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 2, drive_port_no: 1}
+  cutoff_hz: {export: true, name: 基带低通截止, type: float, default: 3.0, range: [0.1, 2000.0], unit: Hz, update_policy: block_boundary, readback: true}
+  baseband_re: {export: true, name: 基带实部, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+  baseband_im: {export: true, name: 基带虚部, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+  alpha: {export: true, name: 每样本平滑系数, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+memory: {alignment: 8}
+execution: {sample_rate_independent: false, realtime_safe: true, supports_inplace: false}

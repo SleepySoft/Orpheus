@@ -21,8 +21,12 @@ int orpheus_builtin_host_tone_prepare(orpheus_builtin_host_tone_State* s, const 
 }
 int orpheus_builtin_host_tone_set_parameter(orpheus_builtin_host_tone_State* s,
     const char* key, const OrpheusValue* value) {
-    (void)value;
-    return !strcmp(key, "ready") ? ORPHEUS_OK : ORPHEUS_ERR_UNSUPPORTED;
+    /* 生成壳校验并提交声明中的块边界参数；这里无需重置振荡器相位。 */
+    if (!strcmp(key, "ready")) return ORPHEUS_OK;
+    if (!strcmp(key, "amplitude") || !strcmp(key, "offset"))
+        return value->type == ORPHEUS_VALUE_FLOAT && isfinite(value->value.f32)
+            ? ORPHEUS_OK : ORPHEUS_ERR_INVALID_ARG;
+    return ORPHEUS_ERR_UNSUPPORTED;
 }
 int orpheus_builtin_host_tone_algorithm(orpheus_builtin_host_tone_State* s,
     orpheus_builtin_host_tone_IO* io, const OrpheusProcessContext* ctx) {

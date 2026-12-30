@@ -1,0 +1,300 @@
+sample_rate: 48000
+block_size: 24
+flow_mode: task_sequence
+target: win
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 48kHz / 24帧 · 单根
+    params:
+      period_frames: 24
+      duration_s: 6.0
+    position:
+      x: 0
+      y: 300
+  - id: rpm
+    component: orpheus.builtin.host_tone
+    label: 可编辑 RPM / 宿主供数
+    params:
+      channels: 1
+      frequency: 1.0
+      amplitude: 0.0
+      offset: 850.0
+    position:
+      x: 330
+      y: -120
+  - id: disturbance_reference
+    component: orpheus.builtin.quadrature_oscillator
+    label: 虚拟发动机阶次 · 独立相位35°
+    params:
+      frequency_scale: 0.016666666666666666
+      harmonic_order: 2
+      initial_phase_deg: 35.0
+    position:
+      x: 700
+      y: -380
+  - id: cosine
+    component: orpheus.builtin.channel_router
+    label: 取 cos 通道
+    params:
+      channels_in: 2
+      channels_out: 1
+      indices: '0'
+    position:
+      x: 1040
+      y: -380
+  - id: disturbance_gain
+    component: orpheus.builtin.linear_gain
+    label: 扰动振幅
+    params:
+      channels: 1
+      gain: 0.15
+    position:
+      x: 1380
+      y: -380
+  - id: primary_path
+    component: orpheus.builtin.fir_bank
+    label: P：虚拟主路径 FIR
+    params:
+      channels: 1
+      num_taps: 3
+      coefs: 0.8,0.15,0.05
+    position:
+      x: 1720
+      y: -380
+  - id: dry_rms
+    component: orpheus.builtin.probe_rms
+    label: 未抵消扰动 RMS
+    params:
+      channels: 1
+    position:
+      x: 2060
+      y: -380
+  - id: dry_rec
+    component: orpheus.builtin.wav_out
+    label: 记录 d
+    params:
+      channels: 1
+      sample_rate: 48000
+      file_path: outputs/disturbance.wav
+    position:
+      x: 2400
+      y: -520
+  - id: latch
+    component: orpheus.builtin.audio_block_latch
+    label: 上一块 SPK（延迟24样本）
+    params:
+      channels: 1
+      frames: 24
+    position:
+      x: 330
+      y: 620
+  - id: secondary_delay
+    component: orpheus.builtin.delay_line
+    label: 真实 S：附加延迟样本
+    params:
+      channels: 1
+      max_delay_samples: 2400
+      delay_samples: 12
+    position:
+      x: 700
+      y: 620
+  - id: secondary_gain
+    component: orpheus.builtin.linear_gain
+    label: 真实 S：线性增益
+    params:
+      channels: 1
+      gain: 0.5
+    position:
+      x: 1040
+      y: 620
+  - id: mic_mix
+    component: orpheus.builtin.mixer
+    label: e = d + S·上一块SPK
+    params:
+      channels: 1
+      gain0: 0.0
+      gain1: 0.0
+    position:
+      x: 2400
+      y: 0
+  - id: mic_rms
+    component: orpheus.builtin.probe_rms
+    label: 残差 RMS
+    params:
+      channels: 1
+    position:
+      x: 2740
+      y: 0
+  - id: mic_spectrum
+    component: orpheus.builtin.probe_spectrum
+    label: 残差频谱
+    params:
+      channels: 1
+      window_size: 4096
+    position:
+      x: 3080
+      y: -300
+  - id: mic_rec
+    component: orpheus.builtin.wav_out
+    label: 记录 e
+    params:
+      channels: 1
+      sample_rate: 48000
+      file_path: outputs/residual.wav
+    position:
+      x: 3420
+      y: -300
+  - id: anc
+    component: example.s19.ehc
+    label: 独立 EHC 教学模型
+    params:
+      learning: false
+    position:
+      x: 3780
+      y: 180
+  - id: spk_rms
+    component: orpheus.builtin.probe_rms
+    label: 反噪声 RMS
+    params:
+      channels: 1
+    position:
+      x: 4150
+      y: 180
+  - id: spk_rec
+    component: orpheus.builtin.wav_out
+    label: 记录 y
+    params:
+      channels: 1
+      sample_rate: 48000
+      file_path: outputs/speaker.wav
+    position:
+      x: 4490
+      y: -40
+  - id: snapshot
+    component: orpheus.builtin.audio_bulk_snapshot
+    label: 保存本块 SPK
+    params:
+      channels: 1
+      elements: 24
+    position:
+      x: 4490
+      y: 500
+  - id: invoke
+    component: orpheus.builtin.trigger_divider
+    label: 本拍输入就绪 → 模型（同步返回）
+    params:
+      factor: 1
+      phase: 0
+    position:
+      x: 3420
+      y: 480
+  - id: pair
+    component: orpheus.builtin.interleave
+    label: 同拍配对 RPM、MIC
+    params:
+      channels: 2
+    position:
+      x: 3080
+      y: 0
+  - id: split_pair
+    component: orpheus.builtin.deinterleave
+    label: 双输入同拍交付（不改变数值）
+    params:
+      channels: 2
+    position:
+      x: 3420
+      y: 0
+  connections:
+  - from: clock:out
+    to: rpm:tick
+  - from: rpm:out
+    to: disturbance_reference:in
+  - from: rpm:out
+    to: pair:in0
+    propagate_drive: false
+  - from: clock:out
+    to: disturbance_reference:run
+  - from: disturbance_reference:out
+    to: cosine:in
+  - from: cosine:out
+    to: disturbance_gain:in
+  - from: disturbance_gain:out
+    to: primary_path:in
+  - from: primary_path:out
+    to: dry_rms:in
+  - from: dry_rms:out
+    to: dry_rec:in
+  - from: dry_rms:out
+    to: mic_mix:in0
+    propagate_drive: false
+  - from: clock:out
+    to: latch:read
+  - from: latch:out
+    to: secondary_delay:in
+  - from: secondary_delay:out
+    to: secondary_gain:in
+  - from: secondary_gain:out
+    to: mic_mix:in1
+  - from: mic_mix:out
+    to: mic_rms:in
+  - from: mic_rms:out
+    to: mic_spectrum:in
+  - from: mic_spectrum:out
+    to: mic_rec:in
+  - from: mic_rms:out
+    to: pair:in1
+  - from: pair:out
+    to: split_pair:in
+  - from: split_pair:out0
+    to: anc:rpm
+  - from: split_pair:out1
+    to: anc:mic
+  - from: anc:spk
+    to: spk_rms:in
+  - from: spk_rms:out
+    to: spk_rec:in
+  - from: snapshot:out
+    to: latch:in
+  - from: clock:out
+    to: invoke:in
+  - from: invoke:out
+    to: anc:tick
+  - from: spk_rms:out
+    to: snapshot:in
+  - from: clock:out
+    to: latch:commit
+workbench:
+  blocks: 12000
+  tracks:
+  - name: 主路径扰动 d
+    port: dry_rms:out
+    channel: 0
+  - name: MIC 残差 e
+    port: mic_rms:out
+    channel: 0
+  - name: SPK 反噪声 y
+    port: anc:spk
+    channel: 0
+  probes:
+  - name: 目标频率
+    port: anc/reference:frequency_hz
+  - name: B 实部
+    port: anc/demod:baseband_re
+  - name: B 虚部
+    port: anc/demod:baseband_im
+  - name: W 实部
+    port: anc/weights:weight_re
+  - name: W 虚部
+    port: anc/weights:weight_im
+  - name: U 实部
+    port: anc/synth:applied_re
+  - name: U 虚部
+    port: anc/synth:applied_im
+  - name: 慢拍次数
+    port: anc/weights:learning_ticks
+  - name: 有效学习率
+    port: anc/weights:effective_mu
+  - name: 残差RMS
+    port: mic_rms:rms

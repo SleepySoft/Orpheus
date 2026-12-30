@@ -43,7 +43,7 @@ python scripts/update_builtin_component_index.py
 
 <!-- BEGIN GENERATED BUILTIN CATALOG -->
 
-当前 **131 个内置组件**：67 个常用、63 个高级、1 个隐藏兼容项。
+当前 **135 个内置组件**：67 个常用、67 个高级、1 个隐藏兼容项。
 可见与可新建还取决于目标平台；此页不包含项目定制组件与归档实现。
 
 ### 节拍与触发（6）
@@ -189,7 +189,7 @@ python scripts/update_builtin_component_index.py
 | [双端噪声与失真估计](noise_detector_ab/README.md) | `noise_detector_ab` | ref仅供数据，in驱动显式FFT批次的互功率谱与相干估计；逐窗统计噪声占比，直通后交付，JSON仅非实时生成 | — | 未列入 | 高级 / 无平台限制 |
 | [NLMS残差分析](noise_detector_nlms/README.md) | `noise_detector_nlms` | ref仅供数据/in驱动NLMS学习线性路径，直通被测信号并报告残差/ERLE；残差含模型失配和未收敛误差，不等同标准THD+N | — | 未列入 | 高级 / 无平台限制 |
 
-### 数学与数组（16）
+### 数学与数组（19）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
@@ -209,6 +209,9 @@ python scripts/update_builtin_component_index.py
 | [互补系数展开](complementary_coefficients/README.md) | `complementary_coefficients` | 对每行N通道系数x输出[x, total-x]，前N通道原位型复制，后N通道执行一次float32减法 | — | 原图 | 高级 / 无平台限制 |
 | [音频帧取样](audio_sample/README.md) | `audio_sample` | 取交错音频中指定帧的各通道为独立f32标量，不平均、不保存历史、不改变节拍 | — | 原图 | 高级 / 无平台限制 |
 | [数组逐元素相减](bulk_subtract/README.md) | `bulk_subtract` | 同shape的两份f32 BULK逐点执行a-b，结果舍入为f32，不裁剪、不融合到下游算术 | — | 原图 | 高级 / 无平台限制 |
+| [正交解调低通](iq_demodulator/README.md) | `iq_demodulator` | 单路实信号乘同拍 cos/sin 共轭参考，逐样本一阶低通，发布复数基带实部和虚部 | — | 未列入 | 高级 / 无平台限制 |
+| [I/Q 复幅值合成](iq_synthesizer/README.md) | `iq_synthesizer` | 同拍旧复幅值 U 已提交后，参考 cos/sin 驱动实际输出 Re(U·R)，不学习、不更新系数 | — | 未列入 | 高级 / 无平台限制 |
+| [正交参考振荡器](quadrature_oscillator/README.md) | `quadrature_oscillator` | 输入数值乘频率比例及阶次得到Hz；连续积分相位，依次发布末频率、cos/sin参考块及完成触发 | — | 未列入 | 高级 / 无平台限制 |
 
 ### 控制与平滑（9）
 
@@ -239,12 +242,13 @@ python scripts/update_builtin_component_index.py
 | [音频拆块器](block_split/README.md) | `block_split` | 同采样率大块转小块 | — | 未列入 | 高级 / 无平台限制 |
 | [同拍音频就绪检查](audio_checkpoint/README.md) | `audio_checkpoint` | 音频到达时仅存块，检查触发到达时核对代次与帧位置 | — | 未列入 | 高级 / 无平台限制 |
 
-### 自适应与降噪（2）
+### 自适应与降噪（3）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
 | [归一化最小均方](nlms/README.md) | `nlms` | 逐通道外部误差NLMS；ref每次到达计算旧权重输出，再用外部误差err更新；未接err时不更新也不泄漏 | — | 未列入 | 常用 / 无平台限制 |
 | [FxLMS自适应FIR核心](adaptive_fir/README.md) | `adaptive_fir` | x每次到达以原始参考计算输出、以deriv更新权重；err为目标麦d，内部计算误差d-secondary_gain*y | — | 未列入 | 高级 / 无平台限制 |
+| [谐波复权值学习](harmonic_weight_lms/README.md) | `harmonic_weight_lms` | 快拍read发布旧复权值；独立learn触发读取当前I/Q基带及频率，以可调次级路径复频响归一化梯度更新下一拍权值 | — | 未列入 | 高级 / 无平台限制 |
 
 ### 工程与平台（4）
 

@@ -1,0 +1,227 @@
+id: orpheus.builtin.harmonic_weight_lms
+name: 谐波复权值学习
+category: 自适应与降噪
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 快拍read发布旧复权值；独立learn触发读取当前I/Q基带及频率，以可调次级路径复频响归一化梯度更新下一拍权值。
+algorithm:
+  lifecycle:
+  - prepare
+  - reset
+interfaces:
+  read:
+    direction: input
+    type: trigger
+    process: true
+  baseband:
+    direction: input
+    type: bulk
+    sample_format: f32
+    channels: 1
+    block_size: 2
+    process: false
+    timing: latest
+  frequency:
+    direction: input
+    type: bulk
+    sample_format: f32
+    channels: 1
+    block_size: 1
+    process: false
+    timing: latest
+  learn:
+    direction: input
+    type: trigger
+    process: true
+  out:
+    direction: output
+    type: bulk
+    sample_format: f32
+    channels: 1
+    block_size: 2
+    drive_port_no: 1
+  step_size:
+    export: true
+    name: 归一化学习率
+    type: float
+    default: 0.018
+    range:
+    - 0.0
+    - 2.0
+    update_policy: block_boundary
+    readback: true
+  retention:
+    export: true
+    name: 慢拍权值保留率
+    type: float
+    default: 1.0
+    range:
+    - 0.0
+    - 1.0
+    update_policy: block_boundary
+    readback: true
+  estimated_gain:
+    export: true
+    name: 估计次级路径线性增益
+    type: float
+    default: 0.5
+    range:
+    - -10.0
+    - 10.0
+    update_policy: block_boundary
+    readback: true
+  estimated_delay_samples:
+    export: true
+    name: 估计总次级路径延迟
+    type: int
+    default: 36
+    range:
+    - 0
+    - 192000
+    update_policy: block_boundary
+    readback: true
+  epsilon:
+    export: true
+    name: 归一化正则项
+    type: float
+    default: 1.0e-06
+    range:
+    - 1.0e-12
+    - 1.0
+    update_policy: block_boundary
+    readback: true
+  weight_limit:
+    export: true
+    name: 复权值模长上限
+    type: float
+    default: 0.8
+    range:
+    - 0.0
+    - 100.0
+    update_policy: block_boundary
+    readback: true
+  learning_enabled:
+    export: true
+    name: 学习使能
+    type: bool
+    default: true
+    update_policy: block_boundary
+    readback: true
+  weight_re:
+    export: true
+    name: W实部
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  weight_im:
+    export: true
+    name: W虚部
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  weight_norm:
+    export: true
+    name: 权值模长
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  gradient_re:
+    export: true
+    name: 归一化梯度实部
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  gradient_im:
+    export: true
+    name: 归一化梯度虚部
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  path_re:
+    export: true
+    name: 估计频响实部
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  path_im:
+    export: true
+    name: 估计频响虚部
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  effective_mu:
+    export: true
+    name: 本次有效步长
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  updates:
+    export: true
+    name: 权值更新次数
+    type: int
+    default: 0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  learning_ticks:
+    export: true
+    name: 慢拍调用次数
+    type: int
+    default: 0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  limit_hits:
+    export: true
+    name: 权值限幅次数
+    type: int
+    default: 0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+memory:
+  alignment: 8
+execution:
+  sample_rate_independent: false
+  realtime_safe: true
+  supports_inplace: false
