@@ -3,6 +3,13 @@
   "htmlLang": "en",
   "order": 1,
   "messages": {
+    "环境组件与通用组件": "Environment and general components",
+    "环境与平台组件": "Environment and platform components",
+    "算法与功能组件": "Algorithm and functional components",
+    "模型实例": "Model instances",
+    "当前组件只读": "Current component is read-only",
+    "组件与当前画布的归属或部署约束不兼容": "Component is not compatible with this graph's role or deployment constraints",
+    "请保留模型实例和部署桥，选择普通外围组件进行封装": "Keep model instances and deployment bridges in place; select ordinary surrounding components to wrap",
     "当前页节点": "Nodes in current graph",
     "搜索节点": "Search nodes",
     "搜索节点、组件或 ID": "Search nodes, components or IDs",

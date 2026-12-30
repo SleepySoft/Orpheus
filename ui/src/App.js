@@ -421,9 +421,9 @@ function Editor() {
   }, [activeView, current]);
   const activeSubId = activeView === 'main' ? null : subIdOf(activeView);
   const activeSub = activeSubId ? subsMeta.find((s) => s.id === activeSubId) : null;
-  const policy = useMemo(() => placementPolicy(doc, subsMeta, activeView, catalogById),
-    [doc, subsMeta, activeView, catalogById]);
-  const stale = useMemo(() => policy.environment ? staleBindings(subsMeta, view, policy.ids) : [],
+  const policy = useMemo(() => placementPolicy(doc, subsMeta, activeView, catalogById, views),
+    [doc, subsMeta, activeView, catalogById, views]);
+  const stale = useMemo(() => policy.environmentContext ? staleBindings(subsMeta, view, policy.ids) : [],
     [policy, subsMeta, view]);
   const interfaceDocument = useMemo(() => doc ? viewsToDoc(views, subsMeta, doc) : null,
     [views, subsMeta, doc]);
@@ -1192,7 +1192,7 @@ function Editor() {
       const comp = catalogById[componentId];
       if (!comp) return;
       if (activeSub?.read_only || !policy.allows(componentId)) {
-        setStatus(policy.environment ? '环境图只能放置环境组件和模型实例' : '模型图不能放置环境组件');
+        setStatus(activeSub?.read_only ? $t('当前组件只读') : $t('组件与当前画布的归属或部署约束不兼容'));
         return;
       }
       if (comp.bridge_config && activeView !== 'main') {
@@ -1207,7 +1207,7 @@ function Editor() {
       const id = uniqueNodeId(view.nodes, short);
       const params = defaultParams(comp);
       if ((['orpheus.builtin.task_source', 'orpheus.builtin.buffer_source'].includes(componentId)
-        || (policy.environment && isSubRef(componentId))) && flowMode !== 'task_sequence') {
+        || (policy.environmentContext && isSubRef(componentId) && policy.ids.has(subIdOf(componentId)))) && flowMode !== 'task_sequence') {
         setDoc((previous) => ({ ...previous, flow_mode: 'task_sequence' }));
         setStatus($t('已启用显式驱动：按接口的驱动入口和编号出口连线'));
       }
@@ -1741,26 +1741,27 @@ function Editor() {
   }, [subsMeta]);
 
   const createSub = useCallback((asModel = false, requestedId) => {
-    const id = requestedId || promptSubId(asModel === true || policy.environment);
+    const id = requestedId || promptSubId(asModel === true);
     if (!id) return;
     setSubsMeta((prev) => [...prev, { id, name: id, description: '', ports: [], public_parameters: [] }]);
-    if (asModel === true || policy.environment) setDoc(d => ({ ...d, models: [...(d.models || []), id] }));
+    if (asModel === true) setDoc(d => ({ ...d, models: [...(d.models || []), id] }));
     setSelectedId(null);
     setSelectedIds([]);
     setViews((prev) => ({ ...prev, [subViewKey(id)]: EMPTY_VIEW }));
     setOpenTabs((tabs) => [...tabs, subViewKey(id)]);
     setActiveView(subViewKey(id));
     setDirty(true);
-  }, [promptSubId, policy.environment]);
+  }, [promptSubId]);
 
   const wrapSelection = useCallback(() => {
-    if (policy.environment) {
-      setStatus('请在模型图内封装算法组件');
-      return;
-    }
     const S = new Set(selectedIds.filter((id) => view.nodes.some((n) => n.id === id)));
     if (S.size === 0) {
       setStatus($t('请先在当前视图中选择要包装的节点'));
+      return;
+    }
+    if (policy.environmentContext && view.nodes.some(n => S.has(n.id) &&
+        (catalogById[n.data.component]?.bridge_config || (isSubRef(n.data.component) && policy.ids.has(subIdOf(n.data.component)))))) {
+      setStatus($t('请保留模型实例和部署桥，选择普通外围组件进行封装'));
       return;
     }
     if (activeView === 'main' && Object.keys(doc?.graph_parameter_slots || {}).some((address) => S.has(address.split(':')[0]))) {
@@ -1858,7 +1859,7 @@ function Editor() {
     activateView(subViewKey(subId), [...viewPath, { viewKey: subViewKey(subId), nodeId: instanceId }]);
     setDirty(true);
     setStatus($t("已包装为子组件 {0}（{1} 个端口）", [subId, ports.length]));
-  }, [selectedIds, view, activeView, doc?.graph_parameter_slots, promptSubId, activateView, viewPath, policy.environment]);
+  }, [selectedIds, view, activeView, doc?.graph_parameter_slots, promptSubId, activateView, viewPath, policy, catalogById]);
 
   const deleteSub = useCallback(
     (subComponentId, confirmed = false) => {
@@ -2744,7 +2745,7 @@ function Editor() {
             ? { kind: 'audio', id: portTraceFocus.port } : null,
         },
       };
-      if (policy.environment && isSubRef(node.data.component)) {
+      if (policy.environmentContext && isSubRef(node.data.component) && policy.ids.has(subIdOf(node.data.component))) {
         const allowed = new Set((catalogById[node.data.component]?.ports || []).filter(p => p.model_port).map(p => p.id));
         decorated.data.ports = decorated.data.ports.filter(p => allowed.has(p.id));
         decorated.data.parameters = [];
@@ -2752,7 +2753,7 @@ function Editor() {
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;
     });
-  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath, timingNodes, portTraceFocus, current, policy.environment]);
+  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath, timingNodes, portTraceFocus, current, policy]);
 
   const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
     ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
@@ -3157,8 +3158,9 @@ function Editor() {
                 open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
                 connect={onConnect} disconnect={edge => onEdgesChange([{ type: 'remove', id: edge.id }])}/>}
               <Palette key={current} readOnly={!canEdit || activeSub?.read_only}
-                graphKind={policy.separated ? (policy.environment ? 'environment' : 'model') : null}
-                onCreateSource={current && !policy.environment ? async () => {
+                graphKind={policy.separated ? (policy.environmentContext ? 'environment' : 'model') : null}
+                modelIds={policy.ids}
+                onCreateSource={current ? async () => {
                   if (await doSave()) setSourceComponentProject(current);
                 } : null}
                 components={catalog.filter(c => policy.allows(c.id))}

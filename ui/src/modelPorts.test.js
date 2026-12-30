@@ -23,13 +23,30 @@ test('只有同源音频完成显式绑定后才能用本次发布驱动模型',
   expect(validateTriggerConnection(nodes, link, [{ ...link, targetHandle: 'other' }])).toBeTruthy();
 });
 
-test('按画布区分可放置组件，模型在环境里只作为实例引用', () => {
-  const catalog = { mic: { graph_role: 'environment' }, gain: { graph_role: 'algorithm' } };
-  const env = placementPolicy(doc, [sub], 'main', catalog);
-  const model = placementPolicy(doc, [sub], 'sub:demo.amp', catalog);
-  expect(['mic', 'gain', 'sub:demo.amp', 'sub:other'].map(env.allows)).toEqual([true, false, true, false]);
-  expect(['mic', 'gain', 'sub:demo.amp', 'sub:other'].map(model.allows)).toEqual([false, true, false, true]);
-  expect(placementPolicy({ models: [] }, [], 'main', catalog).allows('gain')).toBe(false);
+test('环境允许普通组件与复合组件，模型仍禁止环境组件及间接环境依赖', () => {
+  const catalog = { mic: { graph_role: 'environment' }, gain: { graph_role: 'algorithm' },
+    bridge: { graph_role: 'environment', bridge_config: {} } };
+  const ordinary = { id: 'demo.shared', ports: [] };
+  const envOnly = { id: 'demo.source', ports: [] };
+  const nested = { id: 'demo.outer', ports: [] };
+  const subs = [sub, ordinary, envOnly, nested];
+  const views = {
+    'sub:demo.amp': { nodes: [{ data: { component: 'sub:demo.shared' } }] },
+    'sub:demo.shared': { nodes: [{ data: { component: 'gain' } }] },
+    'sub:demo.source': { nodes: [{ data: { component: 'mic' } }] },
+    'sub:demo.outer': { nodes: [{ data: { component: 'sub:demo.source' } }] },
+  };
+  const env = placementPolicy(doc, subs, 'main', catalog, views);
+  const model = placementPolicy(doc, subs, 'sub:demo.amp', catalog, views);
+  const choices = ['mic', 'gain', 'sub:demo.amp', 'sub:demo.shared', 'sub:demo.source', 'sub:demo.outer'];
+  expect(choices.map(env.allows)).toEqual([true, true, true, true, true, true]);
+  expect(choices.map(model.allows)).toEqual([false, true, false, true, false, false]);
+  expect(placementPolicy(doc, subs, 'sub:demo.shared', catalog, views).allows('mic')).toBe(false);
+  const envChild = placementPolicy(doc, subs, 'sub:demo.outer', catalog, views);
+  expect(envChild.allows('mic')).toBe(true);
+  expect(envChild.allows('bridge')).toBe(false);
+  expect(envChild.allows('sub:demo.outer')).toBe(false);
+  expect(placementPolicy({ models: [] }, [], 'main', catalog).allows('gain')).toBe(true);
   expect(placementPolicy({}, [], 'main', catalog).allows('gain')).toBe(true);
 });
 

@@ -223,7 +223,7 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
             }
           }}>删除环境</button></div>)}
         </>}
-        <p>环境图只连接环境组件和模型实例。先接音频输入，再接驱动。模型变化后，原接线保留到你主动修改。</p>
+        <p>环境图可连接环境组件、通用组件、普通复合组件及模型实例。先接音频输入，再接驱动。模型实例仅公开模型端口；模型变化后，原接线保留到你主动修改。</p>
         {obsolete.map(d => <div className="mp-row mp-stale" key={d.from}>已失配 · {d.from} → {d.to}
           {editable && <button onClick={() => setDeliveries(deliveries.filter(v => v !== d))}>移除旧交付</button>}</div>)}
         {stale.map(edge => <div className="mp-row mp-stale" key={edge.id}>

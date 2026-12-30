@@ -182,3 +182,27 @@ test('按源家族分类，但不凭组件类别推断调试能力', () => {
   expect(section('硬件音频入口').parentElement.textContent).toContain('嵌入音频');
   expect(section('硬件音频入口').parentElement.textContent).toContain('生成宿主录制回放');
 });
+
+
+test('环境与平台组件置顶，模型实例和普通复合分组独立，通用分类排序不变', () => {
+  render({ graphKind: 'environment', modelIds: new Set(['amp']), subsMeta: [
+    { id: 'amp', name: '模型' }, { id: 'shared', name: '复用组件' },
+  ], components: [
+    { id: 'filt', category: '滤波与均衡', name: '滤波', graph_role: 'algorithm' },
+    { id: 'gain', category: '增益与动态', name: '增益', graph_role: 'algorithm' },
+    { id: 'device', category: '输入与输出', name: '设备', graph_role: 'environment', order: 1 },
+    { id: 'bridge', category: '工程与平台', name: '访问桥', graph_role: 'environment', palette_level: 'advanced' },
+    { id: 'local', category: '输入与输出', name: '环境定制', graph_role: 'environment', project_local: true, order: 2 },
+  ] });
+  const headers = container.querySelectorAll('.palette-list > .palette-category > .palette-category-header');
+  expect(headers[0]).toBe(section('环境与平台组件'));
+  expect(headers[1]).toBe(section('模型实例'));
+  expect(headers[2]).toBe(section('工程子组件'));
+  expect(ids()).toEqual(['device', 'local', 'gain', 'filt']);
+  act(() => section('模型实例').click());
+  act(() => section('工程子组件').click());
+  expect(ids()).toEqual(['device', 'local', 'sub:amp', 'sub:shared', 'gain', 'filt']);
+  act(() => container.querySelector('input[type="checkbox"]').click());
+  expect(ids()).toEqual(['device', 'local', 'bridge', 'sub:amp', 'sub:shared', 'gain', 'filt']);
+  expect(ids().filter(id => id === 'local')).toHaveLength(1);
+});

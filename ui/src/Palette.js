@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { subCatalogEntry, subViewKey } from './graphUtils';
+import { subCatalogEntry, subIdOf, subViewKey } from './graphUtils';
 import { fuzzyMatch } from './fuzzy';
 import { componentTone, componentOriginLabel } from './componentAppearance';
 import { t as $t } from './i18n';
@@ -67,9 +67,9 @@ function countItems(node) {
 }
 
 /** Left-hand palette: project subcomponents + category tree of global components. */
-export default function Palette({ components, subsMeta, graphKind, onDeleteSub, onDeleteComponent, onPromoteComponent, onShowResources, onCreateSource, readOnly = false }) {
+export default function Palette({ components, subsMeta, graphKind, modelIds = new Set(), onDeleteSub, onDeleteComponent, onPromoteComponent, onShowResources, onCreateSource, readOnly = false }) {
   const catalogById = useMemo(() => Object.fromEntries(components.map((component) => [component.id, component])), [components]);
-  const [collapsed, setCollapsed] = useState({ '@project-subs': true, '@project-custom': true });
+  const [collapsed, setCollapsed] = useState({ '@model-subs': true, '@project-subs': true, '@project-custom': true });
   const [searchCollapsed, setSearchCollapsed] = useState({});
   const [query, setQuery] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -82,6 +82,7 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
     const subIds = new Set(projectSubs.map(({ item }) => item.id));
     return components.filter((component) => !component.ui_hidden && !subIds.has(subViewKey(component.id)));
   }, [components, projectSubs]);
+  const isEnvironment = (component) => graphKind === 'environment' && component.graph_role === 'environment';
   const projectCustom = useMemo(
     () => visibleComponents.filter((component) => component.project_local || component.user_owned).sort(leafSort),
     [visibleComponents]
@@ -95,11 +96,16 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
   const matches = (item) => !searching
     || fuzzyMatch(query, item.name, item.id, familyOf(item) || item.category || '', item.description || '');
   const subs = projectSubs.filter(({ item }) => matches(item));
-  const custom = projectCustom.filter(matches).map((item) => ({ item, deletable: false }));
+  const matchedCustom = projectCustom.filter(matches);
+  const custom = matchedCustom.filter(item => !isEnvironment(item)).map((item) => ({ item, deletable: false }));
+  const models = graphKind === 'environment' ? subs.filter(({ item }) => modelIds.has(subIdOf(item.id))) : [];
+  const ordinarySubs = graphKind === 'environment' ? subs.filter(({ item }) => !modelIds.has(subIdOf(item.id))) : subs;
   const publicItems = publicComponents.filter((item) =>
     (searching || showAdvanced || item.palette_level !== 'advanced') && matches(item));
-  const tree = buildTree(publicItems);
-  const resultCount = subs.length + custom.length + publicItems.length;
+  const environmentItems = [...publicItems, ...matchedCustom].filter(isEnvironment);
+  const environmentTree = buildTree(environmentItems);
+  const tree = buildTree(publicItems.filter(item => !isEnvironment(item)));
+  const resultCount = subs.length + matchedCustom.length + publicItems.length;
   const folded = searching ? searchCollapsed : collapsed;
 
   const onDragStart = (event, componentId) => {
@@ -252,7 +258,7 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
   return (
     <div className="palette">
       <div className="palette-heading">
-        {graphKind && <h3>{graphKind === 'environment' ? '环境组件' : '算法与功能组件'}</h3>}
+        {graphKind && <h3>{graphKind === 'environment' ? $t('环境组件与通用组件') : $t('算法与功能组件')}</h3>}
         {onCreateSource && <button disabled={readOnly} onClick={onCreateSource}>{$t("＋ 新建源码组件")}</button>}
       </div>
       <input
@@ -270,7 +276,17 @@ export default function Palette({ components, subsMeta, graphKind, onDeleteSub, 
           </label>
         )}
         {searching && <div className="palette-category-header static">{$t("搜索结果（")}{resultCount}{$t("）")}</div>}
-        {renderProjectSection(graphKind === 'environment' ? '模型实例' : $t('工程子组件'), '@project-subs', subs)}
+        {environmentItems.length > 0 && <div className="palette-category" key="@environment">
+          <button type="button" className="palette-category-header section"
+            aria-label={$t('环境与平台组件')} aria-expanded={!folded['@environment']}
+            onClick={() => toggle('@environment')}>
+            <span className="palette-caret">{folded['@environment'] ? '▶' : '▼'}</span>
+            {$t('环境与平台组件')}<span className="palette-count">{environmentItems.length}</span>
+          </button>
+          {!folded['@environment'] && renderNode(environmentTree, '@environment', 0)}
+        </div>}
+        {renderProjectSection($t('模型实例'), '@model-subs', models)}
+        {renderProjectSection($t('工程子组件'), '@project-subs', ordinarySubs)}
         {renderProjectSection($t('工程定制组件'), '@project-custom', custom)}
         {tree.children.size > 0 && renderNode(tree, '', 0)}
         {searching && resultCount === 0 && <p className="muted">{$t("无匹配组件")}</p>}

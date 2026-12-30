@@ -1,6 +1,6 @@
 const { test, expect } = require('./editor-test');
 
-test('空白模型工程分开提供环境与算法组件库', async ({ page, request }) => {
+test('空白模型工程环境组件置顶且允许通用组件，模型仍限制环境组件', async ({ page, request }) => {
   const name = 'e2e_model_new_' + Date.now();
   const url = '/api/projects/' + name;
   page.setDefaultTimeout(12000);
@@ -9,18 +9,36 @@ test('空白模型工程分开提供环境与算法组件库', async ({ page, re
     expect(created.ok(), await created.text()).toBeTruthy();
     await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
     await page.goto('/');
-    await expect(page.locator('.palette h3')).toHaveText('环境组件');
+    await expect(page.locator('.palette h3')).toHaveText('环境组件与通用组件');
     const search = page.locator('.palette-search');
     const library = page.locator('.palette-item-id');
     await search.fill('orpheus.builtin.device_in');
     await expect(library.getByText('orpheus.builtin.device_in', { exact: true })).toHaveCount(1);
     await search.fill('orpheus.builtin.gain');
-    await expect(library.getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(0);
+    await expect(library.getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(1);
+    await search.clear();
+    await expect(page.locator('.palette-list > .palette-category > .palette-category-header').first()).toHaveAttribute('aria-label', '环境与平台组件');
+    await search.fill('orpheus.builtin.gain');
+    await page.locator('.palette-item').filter({ has: library.getByText('orpheus.builtin.gain', { exact: true }) })
+      .dragTo(page.locator('.canvas'), { targetPosition: { x: 200, y: 160 } });
+    await expect(page.locator('.react-flow__node[data-id="gain"]')).toHaveCount(1);
+    await search.fill('orpheus.builtin.device_in');
+    await page.locator('.palette-item').filter({ has: library.getByText('orpheus.builtin.device_in', { exact: true }) })
+      .dragTo(page.locator('.canvas'), { targetPosition: { x: 420, y: 300 } });
+    const device = page.locator('.react-flow__node[data-id="device_in"]');
+    await expect(device).toHaveCount(1);
+    await device.click();
+    await page.keyboard.press('Control+c');
+    await search.fill('orpheus.builtin.gain');
     await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await page.getByRole('button', { name: '新建模型' }).click();
     await page.getByLabel('模型 ID').fill('demo.new_model');
     await page.getByRole('button', { name: '新建', exact: true }).click();
     await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
+    await page.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('Control+v');
+    await expect(page.locator('.react-flow__node[data-id="device_in"]')).toHaveCount(0);
+    await expect(page.locator('.editor-statusbar')).toContainText('无法粘贴');
     await page.setViewportSize({ width: 1280, height: 800 });
     const panel = page.locator('.side-panel-left');
     await expect(panel.locator('.side-tabs button').first()).toHaveText('工程导航');
@@ -70,6 +88,56 @@ test('空白模型工程分开提供环境与算法组件库', async ({ page, re
   }
 });
 
+test('普通复合定义可在环境和模型间复用且保留公开端口', async ({ page, request }) => {
+  const name = 'e2e_env_reuse_' + Date.now();
+  const url = '/api/projects/' + name;
+  try {
+    const created = await request.post('/api/projects', { data: { name, from_example: 'model_ports' } });
+    expect(created.ok(), await created.text()).toBeTruthy();
+    const doc = await (await request.get(url)).json();
+    doc.subcomponents.push({ id: 'demo.shared_filter', name: '普通复合组件', ports: [
+      { id: 'in', direction: 'input', maps_to: 'inner:in' },
+      { id: 'out', direction: 'output', maps_to: 'inner:out' },
+    ], graph: { nodes: [{ id: 'inner', component: 'orpheus.builtin.gain', params: { channels: 2 } }], connections: [] } });
+    doc.subcomponents.push({ id: 'demo.environment_source', name: '环境专用复合组件', ports: [
+      { id: 'out', direction: 'output', maps_to: 'source:out' },
+    ], graph: { nodes: [{ id: 'source', component: 'orpheus.builtin.device_in', params: { channels: 2 } }], connections: [] } });
+    const saved = await request.put(url, { data: doc });
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+    await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
+    await page.goto('/');
+    await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+    const search = page.locator('.palette-search');
+    const item = id => page.locator('.palette-item').filter({ hasText: 'sub:' + id });
+    await search.fill('demo.environment_source');
+    await expect(item('demo.environment_source')).toHaveCount(1);
+    await search.fill('demo.shared_filter');
+    await expect(item('demo.shared_filter')).toHaveCount(1);
+    await item('demo.shared_filter').dragTo(page.locator('.canvas'), { targetPosition: { x: 280, y: 380 } });
+    const instance = page.locator('.react-flow__node').filter({ hasText: '普通复合组件' });
+    await expect(instance).toHaveCount(1);
+    await expect(instance.locator('[data-handleid="in"]')).toBeVisible();
+    await expect(instance.locator('[data-handleid="out"]')).toBeVisible();
+    await instance.click();
+    await page.keyboard.press('Control+c');
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
+    await page.getByRole('button', { name: '打开模型 双声道增益', exact: true }).click();
+    await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
+    await search.fill('demo.environment_source');
+    await expect(item('demo.environment_source')).toHaveCount(0);
+    await search.fill('demo.shared_filter');
+    await expect(item('demo.shared_filter')).toHaveCount(1);
+    await page.locator('.react-flow__pane').click({ position: { x: 20, y: 20 } });
+    await page.keyboard.press('Control+v');
+    await expect(instance).toHaveCount(1);
+    await expect(instance.locator('[data-handleid="in"]')).toBeVisible();
+    await expect(instance.locator('[data-handleid="out"]')).toBeVisible();
+  } finally {
+    await page.close();
+    await request.delete(url);
+  }
+});
+
 test('模型端口编辑、环境切换、检查和独立导出', async ({ page, request }) => {
   page.setDefaultTimeout(12000);
   const name = 'e2e_ports_' + Date.now();
@@ -89,10 +157,10 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     expect(created.ok(), await created.text()).toBeTruthy();
     await page.goto('/');
     await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
-    await expect(page.locator('.palette h3')).toHaveText('环境组件');
+    await expect(page.locator('.palette h3')).toHaveText('环境组件与通用组件');
     const search = page.locator('.palette-search');
     await search.fill('orpheus.builtin.gain');
-    await expect(page.locator('.palette-item-id').getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(0);
+    await expect(page.locator('.palette-item-id').getByText('orpheus.builtin.gain', { exact: true })).toHaveCount(1);
     await search.fill('');
     await open();
     await button('检查当前环境').click();

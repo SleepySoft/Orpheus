@@ -1,5 +1,6 @@
 """区分模型定义、环境实例及其可用组件。只检查当前要执行的图。"""
 from .compiler import CompileError
+from .project import PortRef
 
 
 def component_role(manifest):
@@ -24,20 +25,24 @@ def check_graph_roles(project, registry, *, standalone=False):
         return project.subcomponents
     definitions = {s.id: s for s in project.subcomponents}
     used = set()
-    instances = {}
+    visited = set()
 
-    def visit(graph, owner=None):
+    def visit(graph, owner=None, *, in_model=False):
+        # 普通复合定义可以同时出现在环境和模型：不能因先校验环境实例而跳过模型校验。
+        instances = {}
         for node in graph.nodes.values():
             key = node.component.removeprefix("sub:")
             sub = definitions.get(key)
             if sub:
-                if owner is None:
-                    if key not in models:
-                        raise CompileError(f"环境中的 {node.id} 是普通复合组件，只能放置环境组件或模型实例")
+                is_model = key in models
+                if not in_model and is_model:
                     instances[node.id] = sub
-                if key not in used:
-                    used.add(key)
-                    visit(sub.graph, key)
+                child_in_model = in_model or is_model
+                used.add(key)
+                context = (key, child_in_model)
+                if context not in visited:
+                    visited.add(context)
+                    visit(sub.graph, sub, in_model=child_in_model)
                 continue
             # 独立导出的外层是生成器构造的调用骨架，不是用户编辑的环境。
             if standalone and owner is None:
@@ -45,21 +50,35 @@ def check_graph_roles(project, registry, *, standalone=False):
             info = registry.get(node.component) if registry else None
             if info is None:
                 raise CompileError(f"组件不存在：{node.component}（节点 {node.id}）")
-            role = component_role(info.manifest)
-            if owner is None and role != "environment":
-                raise CompileError(f"环境中的 {node.id} 是算法或功能组件，请放入模型图")
-            if owner is not None and role == "environment":
-                raise CompileError(f"模型 {owner} 中的 {node.id} 是环境组件，请放入环境图")
+            if in_model and component_role(info.manifest) == "environment":
+                raise CompileError(f"模型 {owner.id} 中的 {node.id} 是环境组件，请放入环境图")
 
-    visit(project.graph)
-    if not standalone:
-        for edge in [*project.graph.connections, *project.drive_connections, *project.control_connections]:
-            for ref, direction in ((edge.from_ref, "output"), (edge.to_ref, "input")):
-                sub = instances.get(ref.node_id)
-                if sub and not any(p.id == ref.port_id and p.direction == direction
-                                   and p.model_port is not None for p in sub.ports):
-                    raise CompileError(f"环境绑定 {ref} 已失效，模型 {sub.id} 没有对应的模型端口，请重新接线")
+        if in_model or (standalone and owner is None):
+            return
+
+        def check_ref(ref, direction):
+            sub = instances.get(ref.node_id)
+            if sub and not any(p.id == ref.port_id and p.direction == direction
+                               and p.model_port is not None for p in sub.ports):
+                raise CompileError(f"环境绑定 {ref} 已失效，模型 {sub.id} 没有对应的模型端口，请重新接线")
+
+        edges = [*graph.connections, *graph.drive_connections]
+        if owner is None:
+            edges.extend([*project.drive_connections, *project.control_connections])
+        for edge in edges:
+            check_ref(edge.from_ref, "output")
+            check_ref(edge.to_ref, "input")
+        if owner is not None:
+            # 环境复合组件的公开映射也不能成为穿透模型私有接口的后门。
+            for port in [*owner.ports, *owner.public_parameters]:
+                try:
+                    ref = PortRef.parse(port.maps_to)
+                except ValueError:
+                    continue  # 由复合组件契约验证给出原有的格式错误
+                check_ref(ref, port.direction)
         for name, sub in instances.items():
             if not any(p.model_port is not None for p in sub.ports):
                 raise CompileError(f"环境中的模型实例 {name} 尚未声明模型端口")
+
+    visit(project.graph)
     return [sub for sub in project.subcomponents if sub.id in used]

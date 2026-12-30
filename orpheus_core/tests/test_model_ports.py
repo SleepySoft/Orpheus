@@ -9,7 +9,7 @@ import yaml
 
 from orpheus_core.compiler import CompileError, GraphCompiler
 from orpheus_core.model_export import export_model
-from orpheus_core.project import ProjectLoader
+from orpheus_core.project import Connection, Graph, Node, PortRef, ProjectLoader, Subcomponent, SubPort
 from orpheus_core.registry import Registry
 from orpheus_core.subgraph import flatten_project
 from test_generated_double_bank import _build
@@ -108,11 +108,23 @@ def test_environment_may_keep_old_wires_and_model_exports_independently(loader, 
     assert saved.extra["environments"][0]["settings"]["graph"]["connections"][-1]["from"] == "amp:out"
 
 
+def _gain_in_environment(project, component="orpheus.builtin.gain"):
+    project.graph.nodes["env_gain"] = Node("env_gain", component, params={"channels": 2})
+    edge = next(c for c in project.graph.connections if str(c.to_ref) == "amp:in")
+    edge.to_ref = PortRef("env_gain", "in")
+    project.graph.connections.append(Connection(PortRef("env_gain", "out"), PortRef("amp", "in")))
+
+
+def _ordinary_gain(id, child="orpheus.builtin.gain"):
+    return Subcomponent(id=id, graph=Graph(nodes={"inner": Node("inner", child, params={"channels": 2})}),
+                        ports=[SubPort("in", "input", "inner:in"), SubPort("out", "output", "inner:out")])
+
+
 def test_role_validation_inside_model_and_environment(loader, tmp_path):
     p = loader.load(EXAMPLE)
-    p.graph.nodes["tone"].component = "orpheus.builtin.gain"
-    with pytest.raises(CompileError, match="tone.*算法或功能组件"):
-        compile_env(p)
+    _gain_in_environment(p)
+    plan = compile_env(p)
+    assert plan.node_configs["env_gain"]["component"] == "orpheus.builtin.gain"
     export_model(p, "demo.amp", tmp_path / "ok", ROOT)
     p = loader.load(EXAMPLE)
     p.subcomponents[0].graph.nodes["gain"].component = "orpheus.builtin.device_out"
@@ -120,6 +132,63 @@ def test_role_validation_inside_model_and_environment(loader, tmp_path):
         compile_env(p)
     with pytest.raises(CompileError, match="gain.*环境组件"):
         export_model(p, "demo.amp", tmp_path / "invalid", ROOT)
+
+
+def test_shared_ordinary_composite_can_compile_in_both_contexts(loader):
+    p = loader.load(EXAMPLE)
+    p.subcomponents.extend([_ordinary_gain("demo.shared"), _ordinary_gain("demo.group", "demo.shared")])
+    _gain_in_environment(p, "demo.group")
+    model = next(s for s in p.subcomponents if s.id == "demo.amp")
+    model.graph.nodes["gain"].component = "demo.group"
+    model.graph.nodes["gain"].params = {}
+    plan = compile_env(p)
+    assert {"env_gain__inner__inner", "amp__gain__inner__inner"} <= plan.node_configs.keys()
+
+
+def test_environment_only_composite_keeps_platform_and_recursive_model_checks(loader):
+    p = loader.load(EXAMPLE)
+    tone = p.graph.nodes["tone"]
+    env_source = Subcomponent(id="demo.source", graph=Graph(nodes={"inner":
+        Node("inner", tone.component, params=tone.params)}), ports=[
+        SubPort("tick", "input", "inner:tick"), SubPort("out", "output", "inner:out")])
+    p.subcomponents.append(env_source)
+    outer = Subcomponent(id="demo.outer", graph=Graph(nodes={"inner": Node("inner", env_source.id)}), ports=[
+        SubPort("tick", "input", "inner:tick"), SubPort("out", "output", "inner:out")])
+    p.subcomponents.append(outer)
+    tone.component, tone.params = outer.id, {}
+    plan = compile_env(p)
+    assert plan.node_configs["tone__inner__inner"]["component"] == "orpheus.builtin.host_tone"
+    # 允许环境复合组件并不绕过目标平台限制。
+    with pytest.raises(CompileError, match="平台|dsp|win"):
+        GraphCompiler(p.registry).compile(flatten_project(p), target="dsp")
+    # 环境 tone 在 model amp 前访问相同的多层定义；模型上下文必须独立检查。
+    model = next(s for s in p.subcomponents if s.id == "demo.amp")
+    model.graph.nodes["gain"].component = outer.id
+    with pytest.raises(CompileError, match="demo.source.*inner.*环境组件"):
+        compile_env(p)
+
+
+@pytest.mark.parametrize("violation", [None, "wire", "mapping"])
+def test_environment_composite_model_boundary_cannot_expose_private_port(loader, violation):
+    p = loader.load(EXAMPLE)
+    model = next(s for s in p.subcomponents if s.id == "demo.amp")
+    model.ports.append(SubPort("private_out", "output", "gain:out"))
+    outer = Subcomponent(id="demo.adapter", graph=Graph(nodes={"inner": Node("inner", model.id)}), ports=[
+        SubPort("in", "input", "inner:in"), SubPort("tick", "input", "inner:tick"),
+        SubPort("out", "output", "inner:out")])
+    if violation == "wire":
+        outer.graph.nodes["unused"] = Node("unused", "orpheus.builtin.null_sink", params={"channels": 2})
+        outer.graph.connections.append(Connection(PortRef("inner", "private_out"), PortRef("unused", "in")))
+    elif violation == "mapping":
+        outer.ports[-1].maps_to = "inner:private_out"
+    p.subcomponents.append(outer)
+    p.graph.nodes["amp"].component = outer.id
+    if violation:
+        with pytest.raises(CompileError, match="inner:private_out.*模型端口"):
+            compile_env(p)
+    else:
+        plan = compile_env(p)
+        assert "amp__inner__gain" in plan.node_configs
 
 
 def test_model_can_be_an_unreferenced_draft(loader):
