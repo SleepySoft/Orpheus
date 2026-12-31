@@ -75,9 +75,63 @@ def test_ehc_live_control_ids_match_shell_registration():
         assert ids[node, key]["id"] >> 28 == 0
     assert ids["anc__weights", "weight_norm"]["kind"] == "PROBE"
     assert ids["mic_waveform", "waveform"]["kind"] == "PROBE"
+    from orpheus_core.tuning_import import inspect_model
+    binding = inspect_model(project, project.registry or registry, backend="dynamic", compiled_plan=plan)
+    original_identity = dict(plan.bridge_identity)
+    plan.execution_environment = "Renamed display environment"
+    renamed = inspect_model(project, project.registry or registry, backend="dynamic", compiled_plan=plan)
+    assert renamed.compatibility == binding.compatibility
+    assert plan.bridge_identity == original_identity
     for cname in ("scalar_source", "harmonic_weight_lms", "linear_gain", "iq_demodulator",
                   "projected_nlms_weights", "white_noise"):
         check_generated(registry.get("orpheus.builtin." + cname).manifest_path)
+
+
+def test_server_compile_reports_selected_environment_not_native_identity(tmp_path):
+    # Public examples, isolated manager/project files. No native build needed.
+    dest = tmp_path / "public"
+    shutil.copytree(ROOT / "components", dest / "components",
+                    ignore=shutil.ignore_patterns("build", "__pycache__"))
+    example = dest / "examples/19_ehc_learning"
+    shutil.copytree(EXAMPLE, example, ignore=shutil.ignore_patterns("*.plan.json", "__pycache__"))
+
+    def ok(response):
+        assert response.is_success, response.text
+        return response.json()
+
+    doc = yaml.safe_load((EXAMPLE / "project.yaml").read_text(encoding="utf8"))
+    matched = next(n for n, p in doc["environment_files"].items() if p.endswith("matched_3000.yaml"))
+    realtime = next(n for n, p in doc["environment_files"].items() if p.endswith("realtime_850.yaml"))
+    with EditorClient(create_app(dest)) as client:
+        for i, (name, seconds) in enumerate(((matched, 6), (realtime, 300))):
+            (example / "project.yaml").write_text(
+                yaml.safe_dump({**doc, "active_environment": name}, allow_unicode=True, sort_keys=False),
+                encoding="utf8",
+            )
+            project = f"environment_{i}"
+            ok(client.post("/api/projects", json={"name": project, "from_example": "19_ehc_learning"}))
+            assert ok(client.get(f"/api/projects/{project}"))["active_environment"] == name
+            for backend in ("dynamic", "generated"):
+                response = ok(client.post(f"/api/projects/{project}/compile", params={"backend": backend}))
+                plan = json.loads(Path(response["plan_path"]).read_text(encoding="utf8"))
+                assert response["execution_environment"] == plan["execution_environment"] == name
+                assert plan["duration_frames"] == seconds * 48000
+
+        # Legacy graph without Environment must report null rather than invent
+        # a display name. Create directly in this isolated root.
+        legacy = dest / "workspace/legacy"
+        legacy.mkdir()
+        (legacy / "project.yaml").write_text(yaml.safe_dump({
+            "version": "0.1.0", "sample_rate": 48000, "block_size": 24,
+            "flow_mode": "task_sequence",
+            "graph": {"nodes": [
+                {"id": "source", "component": "orpheus.builtin.signal_gen", "params": {"channels": 1}},
+                {"id": "sink", "component": "orpheus.builtin.null_sink", "params": {"channels": 1}},
+            ], "connections": [{"from": "source:out", "to": "sink:in"}]},
+        }), encoding="utf8")
+        response = ok(client.post("/api/projects/legacy/compile", params={"backend": "dynamic"}))
+        assert response["execution_environment"] is None
+        assert json.loads(Path(response["plan_path"]).read_text(encoding="utf8"))["execution_environment"] is None
 
 
 @pytest.mark.skipif(os.environ.get("ORPHEUS_EHC_LIVE_TEST") != "1",
@@ -123,6 +177,9 @@ def test_ehc_real_paced_live_api(tmp_path):
         initial = ok(client.post(base + "/run", params={"pace": True}))
         assert initial["mode"] == "offline_live"
         execution = initial["execution"]
+        active = _live_doc()["active_environment"]
+        assert compiled["execution_environment"] == plan["execution_environment"] == active
+        assert execution["environment"] == active
         assert execution["mode"] == "offline_live" and execution["planned_frames"] == 14_400_000
         assert execution["sample_rate"] == 48000 and execution["planned_seconds"] == 300
         assert execution["duration_source"] == "plan" and execution["time_cap_seconds"] == 300.5
@@ -134,6 +191,7 @@ def test_ehc_real_paced_live_api(tmp_path):
             s = ok(client.get(base + "/rt/status"))
             assert s["running"] and s["bridge_ready"], (s["exit_code"], s["logs"][-10:])
             assert s["log_end_seq"] - s["log_start_seq"] == len(s["logs"])
+            assert s["execution"]["environment"] == active
             assert s["execution"]["planned_seconds"] == 300
             assert s["execution"]["elapsed_seconds"] >= 0 and s["execution"]["ended_at"] is None
             return s
@@ -241,3 +299,33 @@ def test_ehc_real_paced_live_api(tmp_path):
         assert ending["stop_reason"] == ending["stop_requested"] == "time_cap"
         assert 1 <= ending["elapsed_seconds"] < 6
         assert ending["ended_at"] is not None
+
+        # A second named Environment compiled/launched in the same public
+        # isolated server must report its own selection, not the previous
+        # session's name. This also covers the legacy WAV-recording graph.
+        matched_doc = _live_doc()
+        matched = next(name for name, path in matched_doc["environment_files"].items()
+                       if path.endswith("matched_3000.yaml"))
+        matched_doc["active_environment"] = matched
+        (example / "project.yaml").write_text(yaml.safe_dump(matched_doc, allow_unicode=True, sort_keys=False),
+                                              encoding="utf8")
+        ok(client.post("/api/projects", json={"name": "matched", "from_example": "19_ehc_learning"}))
+        base = "/api/projects/matched"
+        job = ok(client.post(base + "/jobs", json={"operation": "run", "pace": True}))["job_id"]
+        deadline = time.monotonic() + 180
+        while True:
+            state = ok(client.get("/api/jobs/" + job))
+            if state["state"] != "running":
+                break
+            assert time.monotonic() < deadline
+            time.sleep(.25)
+        assert state["state"] == "done", state
+        other = state["result"]["execution"]
+        try:
+            assert other["environment"] == matched and other["planned_seconds"] == 6
+            live = ok(client.get(base + "/rt/status"))
+            assert live["running"] and live["execution"]["environment"] == matched
+        finally:
+            stop = ok(client.post(base + "/rt/stop"))
+            assert stop["exit_code"] == 0 and stop["execution"]["environment"] == matched
+        print("matched actual JOB environment", other["environment"], flush=True)

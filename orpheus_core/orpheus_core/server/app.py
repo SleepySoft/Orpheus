@@ -344,13 +344,20 @@ def create_app(project_root: Path, *,
         target：目标平台覆盖（None=工程 target 字段/auto）。平台解析（alter 组
         激活、平台交集校验）在 GraphCompiler.compile 内部完成。"""
         try:
-            project = inline_project(rec.project, manager.workspace) if local_inline else rec.project
+            source_project = rec.project
+            # Freeze the selected environment with the project being compiled,
+            # before any local lowering or asynchronous build/launch. It is
+            # host diagnostic metadata, not part of the native plan identity.
+            active = source_project.extra.get("active_environment")
+            execution_environment = active if isinstance(active, str) and active else None
+            project = inline_project(source_project, manager.workspace) if local_inline else source_project
             project_registry = project.registry or registry
             flat = flatten_project(project)
             plan = GraphCompiler(project_registry).compile(flat, target=target, backend=backend)
+            plan.execution_environment = execution_environment
         except CompileError as exc:
             raise HTTPException(status_code=400, detail=f"compile error: {exc}") from exc
-        compat = project is not rec.project
+        compat = project is not source_project
         if compat:
             plan.warnings.append(LOCAL_INLINE_WARNING)
         plan_path = rec.path.with_suffix(".inline-run.plan.json" if compat else ".plan.json")
@@ -403,7 +410,8 @@ def create_app(project_root: Path, *,
                 frames = (plan.duration_frames or plan.sample_rate * 10) if paced else None
                 configure(mode="offline_live" if paced else "realtime",
                           planned_frames=frames, sample_rate=plan.sample_rate,
-                          duration_source=duration_source, time_cap_seconds=auto_stop_after)
+                          duration_source=duration_source, time_cap_seconds=auto_stop_after,
+                          environment=getattr(plan, "execution_environment", None))
             session.execution_note = LOCAL_INLINE_WARNING if LOCAL_INLINE_WARNING in plan.warnings else None
             session.uses_audio_device = device
             session.uses_local_component_build = Path(argv[0]).resolve().is_relative_to((root / "build").resolve())
@@ -1269,7 +1277,7 @@ def create_app(project_root: Path, *,
                         except RuntimeError as exc:
                             raise HTTPException(status_code=409, detail=str(exc)) from exc
                         result = {"status": "started", "pid": session.proc.pid,
-                                 "log_path": "logs/dynamic-local.log"}
+                                 "log_path": "logs/dynamic-local.log", **session_execution(session)}
                 _job_post(job_id, state="done", result=result)
             except HTTPException as exc:
                 _job_post(job_id, state="error", error=exc.detail)
@@ -1664,6 +1672,7 @@ def create_app(project_root: Path, *,
         return {
             "status": "ok",
             "plan_path": str(plan_path),
+            "execution_environment": getattr(plan, "execution_environment", None),
             "nodes": len(plan.nodes),
             "execution_order": plan.execution_order,
             "flow_mode": plan.flow_mode,
@@ -1857,6 +1866,7 @@ def create_app(project_root: Path, *,
         )
         return {
             "mode": "offline",
+            "execution_environment": getattr(plan, "execution_environment", None),
             "status": "ok" if result.returncode == 0 else "error",
             **({"observation": observation_summary(project_dir, *observation_files)} if observation_files else {}),
             "tuning": tuning_status,
@@ -1926,6 +1936,7 @@ def create_app(project_root: Path, *,
                 "status": "started",
                 "pid": session.proc.pid,
                 "generated": True,
+                **session_execution(session),
                 "log_path": "logs/generated-device.log",
                 "ignored_nodes": plan.ignored_nodes,
                 "warnings": plan.warnings,
@@ -1975,6 +1986,7 @@ def create_app(project_root: Path, *,
         )
         return {
             "mode": "generated",
+            "execution_environment": getattr(plan, "execution_environment", None),
             "probes": batch_probes,
             "faults": fault_snapshot["faults"],
             "fault_supported": fault_snapshot["fault_supported"],
@@ -2197,7 +2209,7 @@ def create_app(project_root: Path, *,
         except RuntimeError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
         return {"status": "started", "pid": session.proc.pid,
-            "log_path": "logs/dynamic-local.log"}
+            "log_path": "logs/dynamic-local.log", **session_execution(session)}
 
     def _rt_start_serial(name: str, rec, req: RtStartRequest) -> dict[str, Any]:
         """串口目标：对运行生成代码的远程设备开控制会话（不需要本地编译/rt_host）。"""
