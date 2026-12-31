@@ -83,3 +83,15 @@ test('explicit complex time stream shows real/imaginary samples, not two speaker
  expect(markup).toContain('[0] Re');expect(markup).toContain('[0] Im');expect(markup).toContain('分量（线性）');
  expect(markup).not.toContain('声道 1 波形');
 });
+
+
+test('legacy audio transport carrying halfcomplex FFT appears as raw indexed spectral values',()=>{
+ const signature={type:'audio',sample_format:'f32',logical_type:'complex<f32>',semantic:'tensor',shape:[1,3,2],
+   logical_layout:'halfcomplex',channels:2,frames:4,axes:['batch','bin','channel']};
+ const selected={id:'split',inputs:[],outputs:['fast'],signatures:{fast:signature}};
+ const e=publish(1,'fast',[1,2,3,4,5,6,7,8]);Object.assign(e.inspection.outputs[0],{channels:2,valid_frames:4});
+ const markup=renderToStaticMarkup(<DebugWaveforms node={selected} events={[e]} stop={e} links={[]} dbfs/>);
+ expect(markup).toContain('[0,1,0] Im');expect(markup).toContain('[0,2,0] Re');
+ expect(markup).toContain('complex&lt;f32&gt;');
+ expect(markup).not.toContain('role="img"');
+});

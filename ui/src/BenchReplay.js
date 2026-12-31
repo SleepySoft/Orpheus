@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { bulkDescriptor, hasLogicalPort, physicalElementLabel } from './interfaceModel';
+import { bulkDescriptor, hasLogicalPort, physicalElementLabel, hasWholeBlockPort } from './interfaceModel';
 import { projectFileUrl } from './api';
 import './BenchReplay.css';
 
@@ -44,9 +44,11 @@ export function mergeRecordedTrack(track, selection = [], trackMetadata, frozenS
   const shape = track.shape ?? captured?.shape;
   const unit = track.unit ?? captured?.unit;
   const logical_type = track.logical_type ?? captured?.logical_type;
+  const logical_layout = track.logical_layout ?? captured?.logical_layout;
+  const axes = track.axes ?? captured?.axes;
   const signal_type = track.signal_type || captured?.signal_type || (semantic || shape || unit || logical_type ? 'bulk'
     : ['input', 'output'].includes(track.kind) ? 'audio' : track.kind === 'task' ? 'counter' : 'bulk');
-  return { ...track, signal_type, semantic, shape, unit, ...(logical_type ? {logical_type} : {}), selection: target };
+  return { ...track, signal_type, semantic, shape, unit, ...(logical_type ? {logical_type} : {}), ...(logical_layout ? {logical_layout} : {}), ...(axes ? {axes} : {}), selection: target };
 }
 
 export function recordingTrackDescriptor(track,result) {
@@ -59,6 +61,9 @@ export function recordingTrackDescriptor(track,result) {
 // time, never as PCM channels/frames or a time series within one publication.
 export function replayValues(track, row, index) {
   if (track.signal_type !== 'audio') return [row.values[index]];
+  if (hasWholeBlockPort(track)) {
+    return [row.values[track.interleaved ? index : (index%track.channels)*row.frames+Math.floor(index/track.channels)]];
+  }
   return Array.from({ length: row.frames }, (_, i) =>
     row.values[track.interleaved ? i * track.channels + index : index * row.frames + i]);
 }
@@ -82,7 +87,7 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
     return { byTick: new Map(points), peak };
   }, [track, channel]);
   const current = series.byTick.get(tick);
-  const audio = track.signal_type === 'audio';
+  const audio = track.signal_type === 'audio' && !hasWholeBlockPort(track);
   const scalar = !audio;
   const count = audio ? track.channels : track.channels * track.frame_capacity;
   const descriptor = (!audio || hasLogicalPort(track)) && bulkDescriptor({ ...track, frames: track.frame_capacity });
@@ -112,7 +117,7 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
   return <div className={'bench-row' + (scalar ? ' bench-counter' : '')}>
     <div title={track.node + ':' + track.name}><b>{label}</b>
       {count > 1 && (audio ? <select aria-label={label + ' 通道'} value={channel} onChange={e => select(Number(e.target.value))}>
-        {Array.from({ length: track.channels }, (_, i) => <option key={i} value={i}>{descriptor?.complex ? indexLabel(i) : 'CH ' + (i + 1)}</option>)}
+        {Array.from({ length: track.channels }, (_, i) => <option key={i} value={i}>{descriptor ? indexLabel(i) : 'CH ' + (i + 1)}</option>)}
       </select> : <label>元素 {indexLabel(channel)} <input aria-label={label + ' 元素索引'} type="number" min="0" max={count - 1}
         value={channel} onChange={e => select(Math.max(0, Math.min(count - 1, Math.floor(Number(e.target.value)) || 0)))}/></label>)}
       {descriptor && track.kind !== 'task' && <small>{descriptor.text}</small>}

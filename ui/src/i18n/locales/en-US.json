@@ -3,6 +3,14 @@
   "htmlLang": "en",
   "order": 1,
   "messages": {
+    "半复数频谱": "Half-complex spectrum",
+    "复数数组": "Complex array",
+    "复数数据块": "Complex data block",
+    "数据块": "Data block",
+    "布尔": "Boolean",
+    "整数": "Integer",
+    "逻辑布局不匹配": "Logical layout mismatch",
+
     "上升沿": "Rising edge",
     "下降沿": "Falling edge",
     "仅暂停波形显示，模型继续运行": "Freeze waveform display only; model keeps running",

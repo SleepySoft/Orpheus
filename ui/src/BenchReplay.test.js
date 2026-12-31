@@ -83,3 +83,15 @@ test('unverified capture metadata cannot silently fall back to a frozen complex 
  expect(recordingTrackDescriptor(raw,{...result,metadata_status:'unverified'}).logical_type).toBeUndefined();
  expect(recordingTrackDescriptor(raw,{...result,metadata_status:'verified',track_metadata:selection}).logical_type).toBe('complex<f32>');
 });
+
+
+test('captured whole-block spectra replay raw elements, not an audio timeline',()=>{
+ const raw={node:'fft',kind:'output',name:'out',channels:2,signal_type:'audio'};
+ const capture={...raw,logical_type:'complex<f32>',logical_layout:'halfcomplex',semantic:'tensor',shape:[1,3,2],axes:['batch','bin','channel']};
+ const track=mergeRecordedTrack(raw,[],[capture]);
+ expect(track).toMatchObject({logical_layout:'halfcomplex',axes:['batch','bin','channel']});
+ const row={frames:4,values:[0,1,2,3,4,5,6,7]};
+ expect(replayValues({...track,interleaved:true},row,3)).toEqual([3]);
+ expect(replayValues({...track,interleaved:false},row,3)).toEqual([5]);
+ expect(mergeRecordedTrack(raw,[capture],[]).logical_layout).toBeUndefined();
+});

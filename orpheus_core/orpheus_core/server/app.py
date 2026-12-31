@@ -1780,7 +1780,9 @@ def create_app(project_root: Path, *,
         targets = observation_targets(plan)
         for target in targets:
             target['live_supported'] = (target['kind'] == 'output' and target['signal_type'] == 'audio'
-                                        and target['dtype'] == 'f32' and 'publication' in target['modes'])
+                                        and target['dtype'] == 'f32' and 'publication' in target['modes']
+                                        and target.get('logical_type') != 'complex<f32>'
+                                        and not target.get('logical_layout'))
             if target['live_supported']:
                 target['rate'] = plan.node_configs[target['node']]['port_signatures'][target['name']]['sample_rate']
                 target['sample_rate'] = target['rate']

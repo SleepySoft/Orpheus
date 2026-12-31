@@ -5,7 +5,7 @@ import ParamPanel from './ParamPanel';
 import OrpheusNode from './OrpheusNode';
 import SubPortsPanel from './SubPortsPanel';
 import ParamBrowser from './ParamBrowser';
-import { interfaceState, initialInterfaceUi, updateInterfaceUi, portSignature, bindingStatus, canEditParameter, canEditDesignParameter, isInitializationParameter, validateTriggerConnection, componentDataPoints } from './interfaceModel';
+import { bulkDescriptor, physicalElementLabel, interfaceState, initialInterfaceUi, updateInterfaceUi, portSignature, bindingStatus, canEditParameter, canEditDesignParameter, isInitializationParameter, validateTriggerConnection, componentDataPoints } from './interfaceModel';
 import { docToViews, docToViewsAsync, viewsToDoc, subCatalogEntry, copyFlowSelection, pasteFlowSelection, resolvePorts } from './graphUtils';
 
 jest.mock('./nodeWidgets', () => ({ NODE_WIDGETS: {} }));
@@ -566,4 +566,23 @@ test('connection checks explicit logical contracts without rejecting an untyped 
  expect(check(complex,{id:'in',type:'audio',sample_format:'f32',channels:2})).toBeNull();
  expect(check(complex,{...complex,id:'in'})).toBeNull();
  expect(check({...complex,unit:'V'},{...complex,id:'in',unit:'A'})).toContain('逻辑数据声明不匹配');
+});
+
+
+test('fixed spectral blocks preserve logical dimensions and physical RI indexing',()=>{
+ const hc={type:'audio',sample_format:'f32',channels:3,frames:16,logical_type:'complex<f32>',
+    semantic:'tensor',shape:[2,5,3],logical_layout:'halfcomplex',axes:['batch','bin','channel']};
+ const desc=bulkDescriptor(hc,{});
+ expect(desc).toMatchObject({shape:[2,5,3],storageCount:48,count:30,logicalComplex:true,complex:false,wholeBlock:true});
+ expect(desc.summary).toContain('2\u00d75\u00d73');
+ expect(desc.summary).not.toContain('16');
+ expect(physicalElementLabel(0,desc)).toBe('[0,0,0] Re');
+ expect(physicalElementLabel(3,desc)).toBe('[0,1,0] Re');
+ expect(physicalElementLabel(21,desc)).toBe('[0,1,0] Im');
+ expect(physicalElementLabel(24,desc)).toBe('[1,0,0] Re');
+ const ri=bulkDescriptor({...hc,type:'bulk',logical_layout:'ri_split_channels',frames:20},{});
+ expect(physicalElementLabel(3,ri)).toBe('[0,0,0] Im');
+ expect(physicalElementLabel(6,ri)).toBe('[0,1,0] Re');
+ expect(bulkDescriptor({...hc,shape:[2,'rfft_bins:param:fft_size',3]}, {params:{fft_size:8}}).shape).toEqual([2,5,3]);
+ expect(bulkDescriptor({type:'bulk',logical_type:'bool',semantic:'scalar',shape:[],channels:1,frames:1},{}).summary).toContain('\u5e03\u5c14');
 });

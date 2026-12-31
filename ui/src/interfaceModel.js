@@ -101,6 +101,11 @@ export function configuredPortValue(port, field, data) {
 // declaration. Never parse a partial expression as a resolved dimension.
 export function bulkDimension(expr, data = {}) {
   if (typeof expr === 'number') return Number.isSafeInteger(expr) && expr > 0 ? expr : undefined;
+  const bins = typeof expr === 'string' && /^rfft_bins:(param:[A-Za-z][A-Za-z0-9_]*)$/.exec(expr);
+  if (bins) {
+    const n = bulkDimension(bins[1], data);
+    return Number.isSafeInteger(n) && n >= 2 && n % 2 === 0 ? n / 2 + 1 : undefined;
+  }
   if (typeof expr !== 'string' || !/^(?:[1-9]\d*|param:[A-Za-z][A-Za-z0-9_]*)(?:\*(?:[1-9]\d*|param:[A-Za-z][A-Za-z0-9_]*))*$/.test(expr)) return undefined;
   const factors = expr.split('*').map(part => Number(resolveExprValue(part, data.params, data)));
   const value = factors.reduce((a, b) => a * b, 1);
@@ -110,24 +115,44 @@ export function bulkDimension(expr, data = {}) {
 // Declared logical elements and physical f32 words are distinct. For AUDIO
 // shape describes a single sampling instant; for BULK the entire payload.
 export const isComplexPort = port => port?.logical_type === 'complex<f32>';
+export const hasWholeBlockPort = port => ['row_major_block','halfcomplex','ri_split_channels'].includes(port?.logical_layout);
 export const hasLogicalPort = port => !!(port?.logical_type || port?.semantic || Array.isArray(port?.shape));
 export function logicalIndexLabel(index, shape) {
-  return shape?.length === 2 ? '[' + Math.floor(index / shape[1]) + ',' + index % shape[1] + ']' : '[' + index + ']';
+  if (!shape?.length) return '[' + index + ']';
+  let rest=index, coords=[];
+  for (let i=shape.length-1;i>=0;i--) {
+    coords.unshift(rest % shape[i]); rest=Math.floor(rest/shape[i]);
+  }
+  return '[' + coords.join(',') + ']';
 }
 export function physicalElementLabel(index, descriptor) {
-  return descriptor?.complex ? logicalIndexLabel(Math.floor(index / 2), descriptor.shape) + (index % 2 ? ' Im' : ' Re')
-    : logicalIndexLabel(index, descriptor?.shape);
+  const shape=descriptor?.shape;
+  if (descriptor?.layout==='halfcomplex' && shape?.length===3) {
+    const [batches,bins,ch]=shape, n=2*(bins-1);
+    const frame=Math.floor(index/ch), k=frame%n, imaginary=k>n/2;
+    return '['+Math.floor(frame/n)+','+(imaginary?n-k:k)+','+(index%ch)+']'+(imaginary?' Im':' Re');
+  }
+  if (descriptor?.layout==='ri_split_channels' && shape?.length>=2) {
+    const ch=shape[shape.length-1], pair=Math.floor(index/(2*ch));
+    return logicalIndexLabel(pair*ch+index%ch,shape)+(Math.floor(index/ch)%2?' Im':' Re');
+  }
+  return descriptor?.complex ? logicalIndexLabel(Math.floor(index / 2), shape) + (index % 2 ? ' Im' : ' Re')
+    : logicalIndexLabel(index, shape);
 }
 export function bulkDescriptor(port, data = {}) {
   const channels = bulkDimension(port.channels, data);
   const frames = bulkDimension(port.frames ?? port.block_size, data);
-  const streaming = port.type === 'audio' || port.signal_type === 'audio';
+  const layout=port.logical_layout;
+  const wholeBlock=hasWholeBlockPort(port);
+  const streaming = !wholeBlock && (port.type === 'audio' || port.signal_type === 'audio');
   const storageCount = streaming ? channels : Number.isInteger(channels) && Number.isInteger(frames) ? channels * frames : undefined;
-  const complex = isComplexPort(port);
-  const wordsPerElement = complex ? 2 : 1;
-  const count = storageCount !== undefined && storageCount % wordsPerElement === 0 ? storageCount / wordsPerElement : undefined;
+  const logicalComplex = isComplexPort(port);
+  const complex = logicalComplex && !['halfcomplex','ri_split_channels'].includes(layout);
+  const wordsPerElement = logicalComplex ? 2 : 1;
+  let count = storageCount !== undefined && storageCount % wordsPerElement === 0 ? storageCount / wordsPerElement : undefined;
   const dimensions = Array.isArray(port.shape) ? port.shape.map(dim => bulkDimension(dim, data)) : null;
   const shape = dimensions?.every(Number.isSafeInteger) ? dimensions : null;
+  if (wholeBlock && shape) count=shape.reduce((a,b)=>a*b,1);
   const semantic = port.semantic || (count === 1 ? 'scalar' : undefined);
   const label = semantic === 'scalar' ? $t('标量') : semantic === 'vector' ? $t('向量')
     : semantic === 'matrix' ? $t('矩阵') : $t('数据数组');
@@ -139,19 +164,25 @@ export function bulkDescriptor(port, data = {}) {
     configuredPortValue(port, 'sample_rate', data) ? configuredPortValue(port, 'sample_rate', data) + 'Hz' : ''].filter(Boolean).join(' · ') : '';
   // Canvas text is mathematical first; physical storage and rate remain in details.
   // For sampled values, shape is the per-sample shape, not the time axis.
-  const logicalLabel = complex
+  const baseLogicalLabel = logicalComplex
     ? (streaming
       ? semantic === 'scalar' ? $t('复数流') : semantic === 'vector' ? $t('复数向量流') : $t('复数矩阵流')
       : semantic === 'scalar' ? $t('复数标量') : semantic === 'vector' ? $t('复数向量') : $t('复数矩阵'))
     : streaming
       ? semantic === 'scalar' ? $t('标量流') : semantic === 'vector' ? $t('向量流') : $t('矩阵流')
       : label;
+  const logicalLabel = layout === 'halfcomplex' ? $t('\u534a\u590d\u6570\u9891\u8c31') :
+    layout === 'ri_split_channels' ? (semantic==='matrix'?$t('\u590d\u6570\u77e9\u9635'):$t('\u590d\u6570\u6570\u7ec4')) :
+    (layout === 'row_major_block' || semantic === 'tensor') ? (logicalComplex?$t('\u590d\u6570\u6570\u636e\u5757'):$t('\u6570\u636e\u5757')) :
+    port.logical_type === 'bool' ? $t('\u5e03\u5c14') + (semantic==='scalar'?'': ' '+label) :
+    port.logical_type === 'i32' ? $t('\u6574\u6570') + (semantic==='scalar'?'': ' '+label) : baseLogicalLabel;
   const compactSize = semantic === 'scalar' ? '' : shape?.length ? shape.join('×')
     : hasLogicalPort(port) ? $t('尺寸待定') : size;
   const compactTime = streaming ? frames === undefined ? $t('块长待定') : $t('{0}帧', [frames]) : '';
   const summary = [logicalLabel, compactSize, compactTime, port.unit].filter(Boolean).join(' · ');
-  return { semantic, shape, count, storageCount, complex, label: logicalLabel, summary,
-    text: [logicalLabel, size, format, time, port.unit, physical].filter(Boolean).join(' · ') };
+  const layoutDetail = wholeBlock ? [layout, storageCount===undefined?'':storageCount+' '+(port.sample_format||port.dtype||'f32')].filter(Boolean).join(' / ') : '';
+  return { semantic, shape, count, storageCount, complex, logicalComplex, wholeBlock, layout, axes:port.axes, label: logicalLabel, summary,
+    text: [logicalLabel, size, format, time, port.unit, physical, layoutDetail, port.axes?.join('/')].filter(Boolean).join(' · ') };
 }
 
 export function portSignature(port, data, brief = false) {
@@ -209,6 +240,7 @@ export function validateTriggerConnection(nodes, connection, edges = []) {
   if (source?.type === target?.type && ['audio','bulk'].includes(source?.type)) {
     const effective = (p,data) => p.logical_type ?? (p.semantic ? configuredPortValue(p,'sample_format',data) : undefined);
     const a=effective(source,sourceData), b=effective(target,targetData);
+    if (a!=null && b!=null && source.logical_layout!==target.logical_layout) return $t('\u903b\u8f91\u5e03\u5c40\u4e0d\u5339\u914d');
     if (a!=null && b!=null && a!==b) return $t('逻辑类型不匹配：{0} → {1}',[a,b]);
     for (const key of ['semantic','unit']) {
       if(source[key]!=null&&target[key]!=null&&source[key]!==target[key])

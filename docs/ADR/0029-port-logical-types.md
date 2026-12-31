@@ -83,4 +83,4 @@ This extension preserves all transport fields, native buffers, scheduling and Da
 - Fixed declarations require matching semantic/shape/logical_type/logical_layout when both sides are known. Unknown legacy inputs remain compatible, with no claim of a known logical layout. Generic buffer operations and parameter-dependent output modes remain untyped unless their actual behavior establishes a truthfully parameterized contract.
 - Whole-block and complex packets are not presented as PCM or permitted in live audio recording. Offline inspection preserves actual raw words and records the capture-time logical metadata. Model/environment PCM and state APIs do not gain new cross-model storage encodings; unsupported layouts and non-f32 model state are explicitly rejected.
 
-Private or arbitrary split-plane-column-major layouts are not covered by the three fixed logical_layout encodings. Keep them untyped unless a separately tested contract exists.
+Arbitrary split-plane-column-major layouts are not covered by the three fixed logical_layout encodings. Keep them untyped unless a separately tested contract exists.

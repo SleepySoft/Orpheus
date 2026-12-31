@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { BlockPayload } from './DebugBlock';
 import { inspectPorts, parentPublication } from './audioDebugModel';
 import { axisTicks, projectValue } from './plot/plotScales';
-import { bulkDescriptor, hasLogicalPort, logicalIndexLabel, physicalElementLabel, isComplexPort } from './interfaceModel';
+import { bulkDescriptor, hasLogicalPort, logicalIndexLabel, physicalElementLabel, hasWholeBlockPort } from './interfaceModel';
 import { t as $t } from './i18n';
 
 const DB_FLOOR = -120;
@@ -43,7 +43,7 @@ export function nodeWaveforms(node, links, events, stop) {
   const row = (name, event, port, source) => ({
     name, event, source, signature:node.signatures?.[name], port: inspectPorts(event, 'outputs').find((data) => data.port === port),
   });
-  const audio = (ports) => ports.filter((name) => node.signatures?.[name]?.type === 'audio');
+  const audio = (ports) => ports.filter((name) => node.signatures?.[name]?.type === 'audio' && !hasWholeBlockPort(node.signatures?.[name]));
   const inputs = audio(node.inputs).flatMap((name) => {
     const incoming = links.filter((link) => link.target === node.id && link.inlet === name);
     if (!incoming.length) return [];
@@ -80,7 +80,7 @@ export function nodeDataPorts(node, events, stop) {
   const activeCall = onCall || entry?.call_id;
   const names = (side) => (node[side] || []).filter((name) => {
     const type = node.signatures?.[name]?.type;
-    return type === 'bulk' || type === 'trigger';
+    return type === 'bulk' || type === 'trigger' || hasWholeBlockPort(node.signatures?.[name]);
   });
   const describe = (name, direction) => {
     const signature = node.signatures[name];
@@ -170,7 +170,7 @@ function DeltaReadout({ previous, port, event, audio = false, descriptor }) {
           {comparison.changed > 0 ? $t(" · 最大 |Δ| {0}", [numeric(comparison.max)]) : ''}
           {comparison.retained !== comparison.total ? $t(" · 仅对照前 {0} / {1} 项", [comparison.retained, comparison.total]) : ''}</p>}
         {!audio && comparison.changes.map(({ index, before, after, delta }) => <div key={index}>
-          {comparison.total !== 1 ? logicalIndexLabel(index, descriptor?.shape)+' ' : ''}<code>{comparison.complex?complexText(before):numeric(before)} → {comparison.complex?complexText(after):numeric(after)}</code>
+          {comparison.total !== 1 ? (descriptor?.wholeBlock && !descriptor?.complex ? physicalElementLabel(index,descriptor) : logicalIndexLabel(index, descriptor?.shape))+' ' : ''}<code>{comparison.complex?complexText(before):numeric(before)} → {comparison.complex?complexText(after):numeric(after)}</code>
           {' · Δ '}<code>{comparison.complex?complexText(delta):(delta>0?'+':'')+numeric(delta)}</code>
         </div>)}
       </>}
@@ -218,7 +218,7 @@ function ObservedSlots({ stop, node, events }) {
   </section>;
 }
 
-function DataPayload({ block, page, setPage, expanded, semantic, shape, complex }) {
+function DataPayload({ block, page, setPage, expanded, semantic, shape, complex, descriptor }) {
   const { samples = [], channels: width, valid_frames: rows } = block;
   const count = width * rows / (complex?2:1);
   const elements = complex ? Array.from({length:Math.ceil(samples.length/2)},(_,i)=>samples.slice(2*i,2*i+2)) : samples;
@@ -232,7 +232,7 @@ function DataPayload({ block, page, setPage, expanded, semantic, shape, complex 
       ? <output className="dbg-scalar" aria-label={$t("标量值")}>{display(elements[0])}</output>
       : <ol className="dbg-data-values" aria-label={$t("数组元素（索引从 0 开始）")}>
         {values.map((value, i) => <li key={offset + i}>
-          <span>{logicalIndexLabel(offset+i,shape)}</span> <code>{display(value)}</code>
+          <span>{descriptor?.wholeBlock && !complex ? physicalElementLabel(offset+i,descriptor) : logicalIndexLabel(offset+i,shape)}</span> <code>{display(value)}</code>
         </li>)}
       </ol>}
     {samples.length !== width*rows && <small className="dbg-muted">{$t("已保留")} {complex?Math.floor(samples.length/2):samples.length} / {count} {$t("个元素")}</small>}
@@ -269,13 +269,13 @@ function DataPort({ row, reader, events, stop }) {
   return <div className={'dbg-data-port' + (current ? ' dbg-active-delivery' : '')} aria-label={$t("{0}数据 {1}", [direction === 'input' ? $t('输入') : $t('输出'), name])}>
     <div className="dbg-flex">
       <strong>{name}</strong>{current && <small>{$t("本步")}</small>}
-      <small>{descriptor.complex?descriptor.text:<>{label}{format ? ` · ${format}` : ''}{!trigger && descriptor.semantic !== 'scalar' && count > 0 ? $t(" · {0} 项", [count]) : ''}
+      <small>{(descriptor.complex||descriptor.wholeBlock)?descriptor.text:<>{label}{format ? ` · ${format}` : ''}{!trigger && descriptor.semantic !== 'scalar' && count > 0 ? $t(" · {0} 项", [count]) : ''}
         {!trigger && descriptor.shape?.length > 0 ? ' [' + descriptor.shape.join('×') + ']' : ''}{!trigger && signature.unit ? ' · ' + signature.unit : ''}</>}</small>
     </div>
     {trigger ? <small>{fired ? $t('已触发 · 无数值载荷') : $t('未观察到触发')}</small>
       : port && (port.samples?.length || port.snapshot_status === 'saved') ? <>
         <BlockPayload event={event} port={port} direction={direction} reader={expanded || count <= 8 ? reader : null}>
-          {(block) => <DataPayload {...{ block, page, setPage, expanded }} semantic={descriptor.semantic} shape={descriptor.shape} complex={descriptor.complex}/>}
+          {(block) => <DataPayload {...{ block, page, setPage, expanded }} semantic={descriptor.semantic} shape={descriptor.shape} complex={descriptor.complex} descriptor={descriptor}/>}
         </BlockPayload>
         {count > 8 && <button type="button" aria-expanded={expanded} onClick={() => {
           setPage(0);
@@ -297,8 +297,8 @@ function DataPort({ row, reader, events, stop }) {
 function Channels({ block, expanded, dbfs, descriptor }) {
   const { samples, channels, format, valid_frames: frames } = block;
   if (!samples?.length) return <p className="dbg-muted">{$t("无可用样本")}</p>;
-  dbfs = dbfs && !descriptor?.complex;
-  const fullScale = descriptor?.complex?1:fullScaleFor(format);
+  dbfs = dbfs && !descriptor;
+  const fullScale = descriptor?1:fullScaleFor(format);
   const peak = dbfs ? 1 : samples.reduce((max, value) =>
     Number.isFinite(value) ? Math.max(max, Math.abs(value) / fullScale) : max, 1);
   const { domain: yDomain, clipped } = dbfs ? dbViewport(samples, format) : { domain: [-peak, peak], clipped: false };
@@ -327,10 +327,10 @@ function Channels({ block, expanded, dbfs, descriptor }) {
     {samples.length !== frames * channels && <small className="dbg-muted">{$t("仅保留部分样本")}</small>}
     {clipped && <p className="dbg-muted">{$t("低于")} {yDomain[0]} {$t("dBFS 的样本绘在底边")}</p>}
     {paths.map((path, i) => <div className="dbg-channel" key={i}>
-      <span>{descriptor?.complex?physicalElementLabel(i, descriptor):$t('声道')+' '+(i+1)}</span>
-      {path ? <svg role="img" aria-label={descriptor?.complex?physicalElementLabel(i,descriptor)+' '+$t('波形'):$t('声道 {0} 波形',[i+1])} viewBox="0 0 420 148">
+      <span>{descriptor?physicalElementLabel(i, descriptor):$t('声道')+' '+(i+1)}</span>
+      {path ? <svg role="img" aria-label={descriptor?physicalElementLabel(i,descriptor)+' '+$t('波形'):$t('声道 {0} 波形',[i+1])} viewBox="0 0 420 148">
         <title>{dbfs ? $t('采样点从 1 开始；幅值以 dBFS 表示，静音按 −120 dBFS 计')
-          : descriptor?.complex?$t('真实存储分量，非 PCM 声压或满幅'): $t('采样点从 1 开始；保留 PCM 样本正负，±1 表示满幅')}</title>
+          : descriptor?$t('真实存储分量，非 PCM 声压或满幅'): $t('采样点从 1 开始；保留 PCM 样本正负，±1 表示满幅')}</title>
         <g className="dbg-grid">
           {xTicks.map((point) => <line key={point} x1={x(point)} x2={x(point)} y1={PLOT.top} y2={PLOT.bottom} />)}
           {yTicks.map((db) => <line key={db} x1={PLOT.left} x2={PLOT.right} y1={y(db)} y2={y(db)} />)}
@@ -344,7 +344,7 @@ function Channels({ block, expanded, dbfs, descriptor }) {
         <g className="dbg-ticks" textAnchor="end" dominantBaseline="middle">
           {yTicks.map((db) => <text key={db} x={PLOT.left - 6} y={y(db)}>{db}</text>)}
           <text transform={`translate(14 ${(PLOT.top + PLOT.bottom) / 2}) rotate(-90)`} textAnchor="middle">
-            {dbfs ? $t('幅值（dBFS）') : descriptor?.complex?$t('分量（线性）'):$t('PCM（线性）')}
+            {dbfs ? $t('幅值（dBFS）') : descriptor?$t('分量（线性）'):$t('PCM（线性）')}
           </text>
         </g>
         <path className="dbg-signal" d={path} />
@@ -360,9 +360,9 @@ function Ports({ title, rows, data, reader, expanded, dbfs, events, stop, featur
     {rows.map(({ name, source, port, event, signature, direction = 'output' }) => <div key={name}>
       <strong>{name}</strong>{hasLogicalPort(signature)&&<small> · {bulkDescriptor(signature).text}</small>}{source && <small title={$t("上游发布")}>{' ← ' + source}</small>}
       {port ? <BlockPayload event={event} port={port} reader={reader} direction={direction}>
-        {(block) => <Channels block={block} expanded={expanded} dbfs={dbfs} descriptor={isComplexPort(signature)?bulkDescriptor(signature):undefined} />}
+        {(block) => <Channels block={block} expanded={expanded} dbfs={dbfs} descriptor={hasLogicalPort(signature)?bulkDescriptor(signature):undefined} />}
       </BlockPayload> : <p className="dbg-muted">{$t("本拍无发布记录")}</p>}
-      {port && <DeltaReadout previous={previousPort(events, event, port.port, direction)} port={port} event={event} audio descriptor={isComplexPort(signature)?bulkDescriptor(signature):undefined} />}
+      {port && <DeltaReadout previous={previousPort(events, event, port.port, direction)} port={port} event={event} audio descriptor={hasLogicalPort(signature)?bulkDescriptor(signature):undefined} />}
     </div>)}
     {data.map((row) => <DataPort key={row.name} {...{ row, reader, events, stop }} />)}
   </section>;

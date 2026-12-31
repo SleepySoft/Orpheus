@@ -57,6 +57,8 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
     channels: port?.channels || (bulk ? 1 : 2), sample_rate: meta?.drive?.reference_rate || port?.sample_rate || doc.sample_rate || 48000,
     block_size: meta?.drive?.period_frames || port?.block_size || (bulk ? 1 : doc.block_size || 128),
     logical_type:port?.logical_type,
+    logical_layout:port?.logical_layout,
+    axes:port?.axes,
     shape:port?.shape,
     semantic: port?.semantic || (bulk ? ((port?.channels || 1) * (port?.block_size || 1) > 1 ? 'vector' : 'scalar') : undefined),
     shapeText: port?.shape?.join('×') || (port?.channels && port.block_size ? String(port.channels * port.block_size) : ''),
@@ -73,7 +75,7 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
   const duplicate = !port && [...sub.ports, ...(sub.public_parameters || [])].some(p => p.id === d.id);
   const typedAudio = audio && (d.logical_type || Array.isArray(d.shape));
   const badAudioShape=typedAudio && Array.isArray(d.shape) && d.shape.every(Number.isSafeInteger) && Number.isSafeInteger(d.channels) && d.shape.reduce((a,b)=>a*b,1)*(d.logical_type==='complex<f32>'?2:1)!==d.channels;
-  const oversized = audio && (d.channels * d.block_size > 8192 || badAudioShape);
+  const oversized = audio && (d.channels * d.block_size > 8192 || badAudioShape || !!d.logical_layout);
   const bulkValues = bulk ? bulkDraftValues(d) : null;
   const drivers = sub.ports.filter(p => p.direction === 'input' && p.model_port?.drive);
   const invalidBulk = bulk && (!bulkValues || direction === 'input' && (drivers.length > 1 || d.owner) && !drivers.some(p => p.id === d.owner));
@@ -98,9 +100,9 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
           const count = channels * frames;
           const semantic = item?.port.semantic || (count === 1 ? 'scalar' : 'vector');
           patch({ maps_to: e.target.value, ...(Number.isInteger(channels) ? { channels } : {}),
-            ...(item && audio ? { logical_type:item.port.logical_type, semantic:item.port.semantic,
+            ...(item && audio ? { logical_type:item.port.logical_type, logical_layout:item.port.logical_layout, axes:item.port.axes, semantic:item.port.semantic,
               shape:shape??undefined, unit:item.port.unit||'' } : {}),
-            ...(item && bulk ? {logical_type:item.port.logical_type} : {}),
+            ...(item && bulk ? {logical_type:item.port.logical_type, logical_layout:item.port.logical_layout, axes:item.port.axes} : {}),
             ...(bulk && extents && count <= 1024 ? { block_size: frames, semantic, unit: item.port.unit || '',
               shapeText: (shape || (count === 1 ? [] : [count])).join('×'),
               initialText: JSON.stringify(semantic === 'scalar' ? 0 : Array(count).fill(0)) } : {}) });
@@ -112,6 +114,8 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
         {bulk && <>
           <label>数据格式<span>{d.logical_type||'f32'} · 非 PCM · {direction === 'input' ? 'latest' : '同步发布'}</span></label>
           {d.logical_type==='complex<f32>'&&<p role="alert">当前模型状态端口仅支持实数 f32，不能绑定复数 BULK。</p>}
+          {((d.logical_type && !['complex<f32>','f32'].includes(d.logical_type)) || d.logical_layout)&&
+            <p role="alert">模型状态端口暂不支持此逻辑格式或布局。</p>}
           <label>数据语义<select value={d.semantic} onChange={e => {
             const semantic = e.target.value;
             patch({ semantic, ...(semantic === 'scalar' ? { channels: 1, block_size: 1, shapeText: '', initialText: '0' } : {}) });
@@ -135,6 +139,7 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
             <small>最新状态输入，供数不会触发模型。环境必须绑定来源；初值用于独立模型供数。</small>
           </>}
         </>}
+        {audio && d.logical_layout && <p role="alert">模型 PCM 端口暂不支持整块数据布局。</p>}
         {audio && <><label>样本格式<span>{d.logical_type||'f32'} · {d.logical_type==='complex<f32>'?'相邻 Re/Im 存储':'交错排列'}</span></label>{number('channels', typedAudio?'存储宽度':'通道数', 64)}
           {typedAudio&&<small>逻辑形状 {d.shape?.length?'['+d.shape.join('×')+']':'标量'}，每个采样瞬间。</small>}
           {badAudioShape&&<p role="alert">存储宽度与逻辑形状不一致。</p>}</>}

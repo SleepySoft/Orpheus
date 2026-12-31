@@ -1,4 +1,4 @@
-import { bulkDescriptor, isComplexPort, physicalElementLabel } from './interfaceModel';
+import { bulkDescriptor, isComplexPort, physicalElementLabel, hasWholeBlockPort } from './interfaceModel';
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import * as api from './api';
 import './DebugRecording.css';
@@ -122,7 +122,7 @@ export default function DebugRecording({ project, s, send, disabled, close }) {
 
   const options = (s.nodes || []).flatMap(({ id, signatures, outputs }) => (outputs || []).filter((port) => {
     const sig = signatures?.[port];
-    return sig?.type === 'audio' && sig.sample_format === 'f32' && sig.channels * sig.frames <= 32768
+    return sig?.type === 'audio' && !hasWholeBlockPort(sig) && sig.sample_format === 'f32' && sig.channels * sig.frames <= 32768
       && !tracks.some((track) => track.node === id && track.port === port);
   }).map((port) => ({ key: endpoint(id, port), label: `${id}:${port}`+(isComplexPort(signatures?.[port])?' · '+bulkDescriptor(signatures[port]).text:'') })));
   const selected = options.some((item) => item.key === choice) ? choice : options[0]?.key;

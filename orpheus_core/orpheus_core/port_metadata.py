@@ -1,8 +1,8 @@
 """Optional logical type/shape metadata on numerical payloads.
 
-Transport is unchanged. Audio shape counts logical values at one sample
-instant, BULK shape counts the whole payload. Complex f32 occupies adjacent
-Re/Im words per element, in frame-major and row-major order respectively.
+Transport is unchanged. In the default layout audio shape is per-sample;
+BULK describes the whole payload and complex elements have adjacent Re/Im.
+Explicit logical layouts describe fixed whole blocks and spectral encodings.
 """
 from __future__ import annotations
 

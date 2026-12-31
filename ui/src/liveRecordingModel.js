@@ -3,7 +3,7 @@
 import { findScopeTrigger, scopeWindowCount } from './waveformScope';
 
 export const liveTrackKey = target => JSON.stringify([target.node, target.kind, target.name]);
-export const liveEligible = target => target.kind === 'output' && target.signal_type === 'audio' && target.dtype === 'f32' && target.logical_type !== 'complex<f32>' && target.live_supported === true
+export const liveEligible = target => target.kind === 'output' && target.signal_type === 'audio' && target.dtype === 'f32' && target.logical_type !== 'complex<f32>' && !target.logical_layout && target.live_supported === true
   && target.modes?.includes('publication');
 export function defaultLiveTracks(catalog) {
   const eligible = (catalog?.targets || []).filter(liveEligible);
