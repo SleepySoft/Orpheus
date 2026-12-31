@@ -60,7 +60,7 @@ test('空白模型工程环境组件置顶且允许通用组件，模型仍限�
     await search.fill('orpheus.builtin.gain');
     await expect(list.locator('.palette-item-id').getByText('orpheus.builtin.gain', { exact: true })).toBeInViewport();
     await panel.getByRole('button', { name: '添加模型端口' }).click();
-    await expect(page.locator('.mp-kinds button')).toHaveCount(5);
+    await expect(page.locator('.mp-kinds button')).toHaveCount(7);
     await page.getByRole('button', { name: '＋ 音频输入' }).dragTo(page.locator('.canvas'), {
       targetPosition: { x: 160, y: 150 },
     });
@@ -392,6 +392,73 @@ test('任务释放在环境选择交付，在模型查看分频和目标', async
     await tree.getByRole('button', { name: 'release_B', exact: true }).click();
     await expect(page.getByLabel('目标驱动')).toHaveValue('B');
     await expect(page.getByLabel('来源驱动')).toHaveValue('A');
+  } finally {
+    await page.close();
+    await request.delete(url);
+  }
+});
+
+
+test('模型数据端口编辑保留 RPM 初值、标量语义与非 PCM 输出', async ({ page, request }) => {
+  const name = 'e2e_bulk_boundary_' + Date.now();
+  const url = '/api/projects/' + name;
+  page.setDefaultTimeout(20000);
+  try {
+    expect((await request.post('/api/projects', { data: { name, from_example: '19_ehc_learning' } })).ok()).toBeTruthy();
+    await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
+    await page.goto('/');
+    await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
+    const button = text => page.getByRole('button', { name: text, exact: true });
+    await button('工程导航').click();
+    await page.getByRole('button', { name: /打开模型 EHC/ }).click();
+    const rpm = page.locator('[data-id="@port/rpm"]');
+    await expect(rpm).toContainText('数据输入');
+    await expect(rpm).toContainText('标量 · f32 · rpm');
+    await rpm.click();
+    const inspector = page.locator('.mp-inspector');
+    await expect(inspector.getByLabel('初始值')).toHaveValue('850');
+    await expect(inspector.getByLabel('采样率 (Hz)')).toHaveCount(0);
+    await inspector.getByLabel('初始值').fill('1200');
+    await inspector.getByRole('button', { name: '保存端口' }).click();
+    await page.getByRole('button', { name: '组件库', exact: true }).click();
+    await button('添加模型端口').click();
+    await button('＋ 数据输出').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByLabel('端口 ID').fill('frequency_monitor');
+    await dialog.getByLabel('内部接点').selectOption('reference:frequency');
+    await dialog.getByLabel('单位（可选）').fill('Hz');
+    await expect(dialog.getByLabel('采样率 (Hz)')).toHaveCount(0);
+    await dialog.getByRole('button', { name: '保存端口' }).click();
+    const output = page.locator('[data-id="@port/frequency_monitor"]');
+    await expect(output).toContainText('标量 · f32 · Hz');
+    await button('添加模型端口').click();
+    await button('＋ 数据输出').click();
+    await dialog.getByLabel('端口 ID').fill('weights_monitor');
+    await dialog.getByLabel('内部接点').selectOption('weights:out');
+    await expect(dialog.getByLabel('数据语义')).toHaveValue('vector');
+    await dialog.getByLabel('数据语义').selectOption('matrix');
+    await dialog.getByLabel('逻辑形状').fill('2×3');
+    await expect(dialog.getByRole('button', { name: '保存端口' })).toBeDisabled();
+    await dialog.getByLabel('逻辑形状').fill('1×2');
+    await dialog.getByRole('button', { name: '保存端口' }).click();
+    await expect(page.locator('[data-id="@port/weights_monitor"]')).toContainText('矩阵 · [1×2] · f32');
+    const saving = page.waitForResponse(r => r.url().endsWith(url) && r.request().method() === 'PUT');
+    await page.keyboard.press('Control+s');
+    const saved = await saving;
+    expect(saved.ok(), await saved.text()).toBeTruthy();
+    const doc = await (await request.get(url)).json();
+    const ports = doc.subcomponents.find(s => s.ports.some(p => p.id === 'rpm')).ports;
+    expect(ports.find(p => p.id === 'rpm')).toMatchObject({ type: 'bulk', timing: 'latest', process: false,
+      semantic: 'scalar', shape: [], unit: 'rpm', model_port: { initial: 1200 } });
+    expect(ports.find(p => p.id === 'frequency_monitor')).toMatchObject({ type: 'bulk', semantic: 'scalar',
+      shape: [], unit: 'Hz', maps_to: 'reference:frequency' });
+    expect(ports.find(p => p.id === 'rpm')).not.toHaveProperty('sample_rate');
+    expect(ports.find(p => p.id === 'frequency_monitor')).not.toHaveProperty('sample_rate');
+    expect(ports.find(p => p.id === 'frequency_monitor')).not.toHaveProperty('timing');
+    expect(ports.find(p => p.id === 'weights_monitor')).toMatchObject({ type: 'bulk', semantic: 'matrix', shape: [1,2], channels: 1, block_size: 2 });
+    await page.reload();
+    await expect(page.locator('[data-id="@port/frequency_monitor"]')).toContainText('标量 · f32 · Hz');
+    await expect(page.locator('[data-id="@port/weights_monitor"]')).toContainText('矩阵 · [1×2] · f32');
   } finally {
     await page.close();
     await request.delete(url);

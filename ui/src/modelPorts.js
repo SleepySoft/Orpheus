@@ -1,3 +1,4 @@
+import { bulkDescriptor } from './interfaceModel';
 import { isSubRef, subIdOf, subViewKey } from './graphUtils';
 
 export function modelDefinitions(doc, subs) {
@@ -107,11 +108,13 @@ export function switchEnvironment(doc, name, mode = 'switch') {
 
 export const modelKinds = [
   ['audio', 'input', '音频输入'], ['audio', 'output', '音频输出'],
+  ['bulk', 'input', '数据输入'], ['bulk', 'output', '数据输出'],
   ['trigger', 'input', '驱动输入'], ['trigger', 'output', '驱动输出'], ['trigger', 'output', '任务释放', true],
 ];
 export const kindLabel = p => (p.model_port?.release || p.release) ? '任务释放' : modelKinds.find(([t, d]) => t === p.type && d === p.direction)?.[2];
 export const modelNodeId = id => '@port/' + id;
 export const portSpec = p => p.type === 'audio' ? [p.channels + ' ch', p.sample_rate + ' Hz', p.block_size + ' 帧'].join(' · ')
+  : p.type === 'bulk' ? bulkDescriptor(p).text
   : p.model_port.release ? p.model_port.release.source + ' → ' + p.model_port.release.target
   : p.model_port.drive ? (p.model_port.drive.mode === 'triggered' ? '需触发型 · ' : '主动型 · ') + (p.model_port.drive.kind === 'event' ? '事件' : '周期') + ' · ' + p.model_port.drive.period_frames + ' 帧' : '纯触发';
 export function portProjection(sub, nodes, editable) {
@@ -139,7 +142,7 @@ export function portProjection(sub, nodes, editable) {
     if (!nodes.some(n => n.id === node)) return;
     const [source, sourceHandle, target, targetHandle] = input ? [id, p.id, node, handle] : [node, handle, id, p.id];
     result.edges.push({ id: 'wire' + id, source, sourceHandle, target, targetHandle, selectable: false,
-      deletable: false, updatable: false, style: { stroke: p.type === 'audio' ? '#2db4a7' : '#af88ee', strokeWidth: 2 } });
+      deletable: false, updatable: false, style: { stroke: p.type === 'audio' ? '#2db4a7' : p.type === 'bulk' ? '#c67725' : '#af88ee', strokeWidth: 2 } });
   });
   return result;
 }
@@ -163,6 +166,20 @@ export function endpointOptions(nodes, direction, type, exclude) {
     .map(port => ({ id: node.id + ':' + port.id, node, port })));
 }
 
+export function bulkDraftValues(draft) {
+  const count = draft.channels * draft.block_size;
+  const shape = draft.semantic === 'scalar' ? [] : String(draft.shapeText || '').trim().split(/[×x,，\s]+/).map(Number);
+  const rank = { scalar: 0, vector: 1, matrix: 2 }[draft.semantic];
+  if (![draft.channels, draft.block_size].every(n => Number.isInteger(n) && n > 0) || draft.channels > 128 || draft.block_size > 1024 || !Number.isInteger(count) || count < 1 || count > 1024 || shape.length !== rank
+    || shape.some(n => !Number.isInteger(n) || n < 1) || shape.reduce((a, b) => a * b, 1) !== count) return null;
+  if (draft.direction !== 'input') return { shape };
+  let initial;
+  try { initial = JSON.parse(draft.initialText); } catch (_) { return null; }
+  const valid = x => typeof x === 'number' && Number.isFinite(x) && Math.abs(x) <= 3.4028234663852886e38;
+  if (rank === 0 ? !valid(initial) : !Array.isArray(initial) || initial.length !== count || !initial.every(valid)) return null;
+  return { shape, initial };
+}
+
 export function savedPort(port, draft) {
   const { id, name, type, direction, maps_to, channels, sample_rate, block_size, requires, kind, position } = draft;
   const model_port = { ...port?.model_port, name, position };
@@ -171,6 +188,27 @@ export function savedPort(port, draft) {
     model_port.requires = requires;
   }
   if (draft.release) model_port.release = { ...port?.model_port?.release, ...draft.snapshots, source: draft.source, target: draft.target };
-  return { ...port, id, type, direction, maps_to, model_port,
+  const result = { ...port, id, type, direction, maps_to, model_port,
     ...(type === 'audio' ? { channels, sample_rate, block_size, sample_format: 'f32' } : {}) };
+  if (type === 'bulk') {
+    delete result.sample_rate;
+    delete result.semantic; delete result.shape; delete result.unit;
+    Object.assign(result, { channels, block_size, sample_format: 'f32' });
+    if (direction === 'input') {
+      result.process = false;
+      result.timing = 'latest';
+      model_port.initial = draft.initial ?? 0;
+      if (draft.owner) model_port.owner = draft.owner; else delete model_port.owner;
+    } else {
+      delete result.timing; delete result.process;
+      delete model_port.initial;
+      delete model_port.owner;
+    }
+    if (draft.semantic) {
+      result.semantic = draft.semantic;
+      result.shape = draft.shape;
+    }
+    if (draft.unit?.trim()) result.unit = draft.unit.trim();
+  }
+  return result;
 }

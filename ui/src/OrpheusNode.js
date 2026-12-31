@@ -113,6 +113,7 @@ export default function OrpheusNode({ id, data, selected }) {
       : data.portResolution?.status === 'error' ? $t('解析失败')
         : p.resolution?.status === 'conflict' ? $t('约束冲突')
           : p.type === 'trigger' ? $t('触发 · 无 PCM')
+            : p.type === 'bulk' ? portSignature(p, data, true)
             : resolved ? $t("{0}ch · {1}帧 · {2}", [p.channels, p.frames, p.sample_format]) : $t('接口校验中');
     const status = data.portResolution?.status;
     const classicAudio = canvasStyle.id === 'classic' && p.type === 'audio';
@@ -277,8 +278,9 @@ const BodyWidget = NODE_WIDGETS[data.component];
           {$t("驱动")} {p.drive_port_no}{p.drive_divide !== undefined ? $t(" · 设计 1/{0}", [p.drive_divide]) : ''}
         </small>
       )}
-      {minimal ? p.type === 'audio' && Number.isInteger(p.channels) && p.channels > 1
-        && <span className="minimal-ch">{p.channels}ch</span> : channelBadge(p)}
+      {minimal ? (p.type === 'bulk' ? <span className="minimal-ch">{portSignature(p, data, true)}</span>
+        : p.type === 'audio' && Number.isInteger(p.channels) && p.channels > 1
+          && <span className="minimal-ch">{p.channels}ch</span>) : channelBadge(p)}
       {p.host_binding && <small>{bindingStatus(p, data)}</small>}
       {!isInput && (
         <Handle

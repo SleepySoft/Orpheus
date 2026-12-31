@@ -4,10 +4,15 @@ import * as api from './api';
 import { t as $t } from './i18n';
 import './TuningDataDialog.css';
 import './ObservationDialog.css';
+import { bulkDescriptor } from './interfaceModel';
 import BenchReplay from './BenchReplay';
 
 export const targetKey = target => JSON.stringify([target.node, target.kind, target.name]);
 const kindLabel = kind => ({ input: '输入端口', output: '输出端口', slot: '数据 ID', task: '任务' }[kind] || kind);
+export const observationSignalText = target => target.signal_type === 'audio'
+  ? [target.signal_type, target.dtype, target.channels + 'ch × ' + target.frames + ' 帧'].join(' · ')
+  : target.signal_type === 'counter' ? '执行次数 · ' + target.dtype
+    : bulkDescriptor({ ...target, type: 'bulk', semantic: target.semantic || (target.signal_type === 'scalar' ? 'scalar' : undefined) }).text;
 const modeLabel = mode => mode === 'publication' ? '每次实际发布' : '主块末快照';
 const details = error => {
   const message = api.errorDetail(error);
@@ -98,7 +103,7 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
   const blocks = catalog?.tick && durationNumber ? Math.round(durationNumber * catalog.sample_rate / catalog.tick) : 0;
   const save = () => {
     const point = t => ({ name: t.label || t.node + ':' + t.name,
-      port: t.reference || t.node + ':' + t.name, kind: t.kind, channel: t.channel || 0,
+      port: t.reference || t.node + ':' + t.name, kind: t.kind, channel: t.signal_type === 'audio' ? t.channel || 0 : 0,
       mode: t.mode, every: Number(t.every) });
     saveProfile({ blocks, tracks: chosen.filter(t => ['input', 'output'].includes(t.kind)).map(point),
       tasks: chosen.filter(t => t.kind === 'task').map(t => t.reference),
@@ -148,7 +153,7 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
           <div className="observation-targets">
             {visible.map(target => <div className="observation-target" key={targetKey(target)}>
               <div><b>{target.node}:{target.name}</b>
-                <small>{$t(kindLabel(target.kind))} · {target.signal_type} · {target.dtype} · {target.channels}×{target.frames}</small>
+                <small>{$t(kindLabel(target.kind))} · {observationSignalText(target)}</small>
               </div>
               <button type="button" disabled={locked || selectedSet.has(targetKey(target)) || chosen.length >= 32}
                 aria-label={$t('加入 {0}', [target.node + ':' + target.name])} onClick={() => add(target)}>
@@ -161,7 +166,7 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
           <small>{$t('发布：记录真实交付前的缓冲与发布序号。快照：主块执行完成后读取，可能仍是历史值，不表示新发布。')}</small>
           {chosen.map(item => <div className="observation-selected" key={targetKey(item)}>
             <b>{item.node}:{item.name}</b>
-            {environment && item.channels > 1 && <label>默认通道 <input type="number" min="1" max={item.channels}
+            {environment && item.signal_type === 'audio' && item.channels > 1 && <label>默认通道 <input type="number" min="1" max={item.channels}
               disabled={locked} value={(item.channel || 0) + 1} onChange={e => change(item, {
                 channel: Math.max(0, Math.min(item.channels - 1, Number(e.target.value) - 1)),
               })}/></label>}

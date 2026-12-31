@@ -44,3 +44,17 @@ test('bounded scalar history preserves missed observations as gaps', () => {
   expect(markup).toContain('<code>—</code>');
   expect(markup).not.toContain('<code>90</code>');
 });
+
+
+test('debug values name matrix shape and show logical row and column positions', () => {
+  const matrix = { type: 'bulk', sample_format: 'f32', channels: 3, frames: 2, semantic: 'matrix', shape: [2,3], unit: 'Pa' };
+  const selected = { id: 'split', inputs: [], outputs: ['fast'], signatures: { fast: matrix } };
+  const event = publish(1, 'fast', [1,2,3,4,5,6]);
+  Object.assign(event.inspection.outputs[0], { channels: 3, valid_frames: 2 });
+  const markup = renderToStaticMarkup(<DebugWaveforms node={selected} events={[event]} stop={event} links={[]} />);
+  expect(markup).toContain('矩阵');
+  expect(markup).toContain('[2×3]');
+  expect(markup).toContain('[1,2]');
+  expect(markup).toContain('Pa');
+  expect(markup).not.toContain('CH ');
+});

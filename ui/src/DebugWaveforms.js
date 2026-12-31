@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { BlockPayload } from './DebugBlock';
 import { inspectPorts, parentPublication } from './audioDebugModel';
 import { axisTicks, projectValue } from './plot/plotScales';
+import { bulkDescriptor } from './interfaceModel';
 import { t as $t } from './i18n';
 
 const DB_FLOOR = -120;
@@ -164,7 +165,7 @@ function CurrentTransfer({ node, events, stop }) {
   const parent = input && parentPublication(events, stop);
   const signature = node.signatures?.[port];
   const type = signature?.type === 'audio' ? $t('音频') : signature?.type === 'trigger' ? $t('触发 · 无数值载荷')
-    : signature?.type === 'bulk' ? (signature.channels === 1 && signature.frames === 1 ? $t('标量') : $t('数组'))
+    : signature?.type === 'bulk' ? bulkDescriptor(signature).text
       : signature?.type;
   return <section className="dbg-card dbg-current-transfer" aria-label={$t("本步实际传递")}>
     <strong>{input ? $t('本步接收') : $t('本步发布')} · {port}</strong>
@@ -197,7 +198,7 @@ function ObservedSlots({ stop, node, events }) {
   </section>;
 }
 
-function DataPayload({ block, page, setPage, expanded }) {
+function DataPayload({ block, page, setPage, expanded, semantic, shape }) {
   const { samples = [], channels: width, valid_frames: rows } = block;
   const count = width * rows;
   if (!samples.length) return <small className="dbg-muted">{$t("无已记录数据")}</small>;
@@ -205,11 +206,11 @@ function DataPayload({ block, page, setPage, expanded }) {
   const offset = expanded ? Math.min(page * size, Math.floor((samples.length - 1) / size) * size) : 0;
   const values = samples.slice(offset, offset + size);
   return <>
-    {count === 1
+    {semantic === 'scalar' || (!semantic && count === 1)
       ? <output className="dbg-scalar" aria-label={$t("标量值")}>{samples[0] === null ? $t('非有限值') : String(samples[0])}</output>
       : <ol className="dbg-data-values" aria-label={$t("数组元素（索引从 0 开始）")}>
         {values.map((value, i) => <li key={offset + i}>
-          <span>[{offset + i}]</span> <code>{value === null ? $t('非有限值') : String(value)}</code>
+          <span>{semantic === 'matrix' && shape?.length === 2 ? '[' + Math.floor((offset + i) / shape[1]) + ',' + (offset + i) % shape[1] + ']' : '[' + (offset + i) + ']'}</span> <code>{value === null ? $t('非有限值') : String(value)}</code>
         </li>)}
       </ol>}
     {samples.length !== count && <small className="dbg-muted">{$t("已保留")} {samples.length} / {count} {$t("个元素")}</small>}
@@ -230,7 +231,8 @@ function DataPort({ row, reader, events, stop }) {
   const width = port?.channels || signature.channels || 0;
   const rows = port?.valid_frames || signature.frames || 0;
   const count = width * rows;
-  const label = trigger ? $t('触发') : count === 1 ? $t('标量') : $t('数组');
+  const descriptor = bulkDescriptor({ ...signature, channels: width, frames: rows });
+  const label = trigger ? $t('触发') : descriptor.label;
   const format = !trigger && ((port?.format !== 'unsupported' && port?.format) || signature.sample_format);
   const missing = port?.status === 'unbound' ? $t('未绑定数据')
     : port?.status === 'not_watched' ? $t('未纳入当前观测')
@@ -238,19 +240,19 @@ function DataPort({ row, reader, events, stop }) {
         : port?.status === 'budget' ? $t('记录预算已满，未保留数据')
           : event?.inspection?.truncated ? $t('本次观测不完整，未保留此值')
     : direction === 'input' ? $t('未记录本次绑定值') : $t('本拍无发布记录');
-  const history = !trigger && count === 1 && port?.samples?.length ? portHistory(events, event, name, direction, 5) : [];
+  const history = !trigger && descriptor.semantic === 'scalar' && port?.samples?.length ? portHistory(events, event, name, direction, 5) : [];
   const current = stop?.seq === event?.seq && (direction === 'input' ? stop?.kind === 'ENTER' && (stop.inspection?.driver?.port || stop.port) === name
     : stop?.kind === 'PUBLISH' && stop.port === name);
   return <div className={'dbg-data-port' + (current ? ' dbg-active-delivery' : '')} aria-label={$t("{0}数据 {1}", [direction === 'input' ? $t('输入') : $t('输出'), name])}>
     <div className="dbg-flex">
       <strong>{name}</strong>{current && <small>{$t("本步")}</small>}
-      <small>{label}{format ? ` · ${format}` : ''}{!trigger && count > 1 ? $t(" · {0} 项", [count]) : ''}
-        {!trigger && width > 1 && rows > 1 ? `${$t('（')}${rows} × ${width}${$t('）')}` : ''}</small>
+      <small>{label}{format ? ` · ${format}` : ''}{!trigger && descriptor.semantic !== 'scalar' && count > 0 ? $t(" · {0} 项", [count]) : ''}
+        {!trigger && descriptor.shape?.length > 0 ? ' [' + descriptor.shape.join('×') + ']' : ''}{!trigger && signature.unit ? ' · ' + signature.unit : ''}</small>
     </div>
     {trigger ? <small>{fired ? $t('已触发 · 无数值载荷') : $t('未观察到触发')}</small>
       : port && (port.samples?.length || port.snapshot_status === 'saved') ? <>
         <BlockPayload event={event} port={port} direction={direction} reader={expanded || count <= 8 ? reader : null}>
-          {(block) => <DataPayload {...{ block, page, setPage, expanded }} />}
+          {(block) => <DataPayload {...{ block, page, setPage, expanded }} semantic={descriptor.semantic} shape={descriptor.shape}/>}
         </BlockPayload>
         {count > 8 && <button type="button" aria-expanded={expanded} onClick={() => {
           setPage(0);

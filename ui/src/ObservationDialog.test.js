@@ -1,6 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import ObservationDialog from './ObservationDialog';
+import ObservationDialog, { observationSignalText } from './ObservationDialog';
 import * as api from './api';
 
 jest.mock('./api', () => ({
@@ -55,4 +55,11 @@ test('strict internal target and registered array slot can be selected and sent 
   ] }));
   expect(d().textContent).toContain('15000');
   expect(d().querySelector('a[href="/file/outputs/trace.jsonl"]')).not.toBeNull();
+});
+
+
+test('observation targets use logical BULK descriptors and distinguish audio channels', () => {
+  expect(observationSignalText({ signal_type: 'bulk', semantic:'scalar', shape: [], unit:'rpm', channels:1, frames:1, dtype:'f32' })).toBe('标量 · f32 · rpm');
+  expect(observationSignalText({ signal_type: 'bulk', semantic:'matrix', shape: [2,3], channels:3, frames:2, dtype:'f32' })).toBe('矩阵 · [2×3] · f32');
+  expect(observationSignalText({ signal_type: 'audio', channels:2, frames:24, dtype:'f32' })).toBe('audio · f32 · 2ch × 24 帧');
 });

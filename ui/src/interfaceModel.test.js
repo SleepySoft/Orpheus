@@ -517,3 +517,17 @@ test('disconnecting the final wire from a single input composite never hides its
   expect(container.querySelector('[data-handle="in"]')).not.toBeNull();
   expect(container.querySelector('[data-handle="out1"]')).not.toBeNull();
 });
+
+
+test('bulk signatures show declared logical shape and unit instead of PCM storage', () => {
+  const rpm = { id: 'rpm', type: 'bulk', channels: 1, block_size: 1, semantic: 'scalar',
+    shape: [], sample_format: 'f32', unit: 'rpm' };
+  const matrix = { id: 'w', type: 'bulk', channels: 3, frames: 2, semantic: 'matrix',
+    shape: [2,3], sample_format: 'f32', resolution: { status: 'resolved' } };
+  expect(portSignature(rpm, {})).toBe('标量 · f32 · rpm');
+  expect(portSignature(matrix, {})).toBe('矩阵 · [2×3] · f32');
+  expect(portSignature({ ...matrix, semantic: undefined, shape: undefined }, {})).toBe('数据数组 · 6 项 · f32');
+  expect(portSignature({ ...matrix, shape: ['param:r', 3] }, { params: { r: 2 } })).toBe('矩阵 · [2×3] · f32');
+  expect(portSignature({ ...matrix, shape: ['2*param:r', 3] }, { params: { r: 1 } })).toBe('矩阵 · [2×3] · f32');
+  expect(portSignature({ ...matrix, shape: ['2*param:r', 3] }, {})).toBe('矩阵 · 6 项 · f32');
+});

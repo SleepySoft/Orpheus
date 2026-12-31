@@ -1,4 +1,4 @@
-import { parseRecording } from './BenchReplay';
+import { mergeRecordedTrack, parseRecording, replayValues } from './BenchReplay';
 import { savedPort } from './modelPorts';
 
 test('首个真实任务执行定位到原根拍，空拍、无效值和重复发布各自保留语义', () => {
@@ -36,4 +36,24 @@ test('修改任务释放保留快照声明，也可单独取消回传', () => {
   const draft = { release: true, source: 'A', target: 'B', snapshots: { request, response: undefined } };
   expect(JSON.parse(JSON.stringify(savedPort(port, draft))).model_port.release)
     .toEqual({ source: 'A', target: 'B', request });
+});
+
+
+test('replay data elements are indexed across the entire payload, not PCM frames or channels', () => {
+  const row = { values: [1,2,3,4,5,6], frames: 2 };
+  const track = { channels: 3, frame_capacity: 2, interleaved: true };
+  expect(replayValues({ ...track, signal_type: 'audio' }, row, 2)).toEqual([3,6]);
+  expect(replayValues({ ...track, signal_type: 'bulk', semantic: 'matrix', shape: [2,3] }, row, 4)).toEqual([5]);
+});
+
+
+test('legacy recordings remain PCM unless exact target metadata identifies a BULK payload', () => {
+  const audio = { node: 'speaker', kind: 'output', name: 'out' };
+  const bulk = { node: 'osc', kind: 'output', name: 'rpm', signal_type: 'bulk', semantic: 'scalar', shape: [], unit: 'rpm' };
+  const selection = [bulk, { ...audio, signal_type: 'audio' }];
+  expect(mergeRecordedTrack(audio, [bulk]).signal_type).toBe('audio');
+  expect(mergeRecordedTrack(audio, selection).signal_type).toBe('audio');
+  const recorded = { node: 'osc', kind: 'output', name: 'rpm' };
+  expect(mergeRecordedTrack(recorded, selection)).toMatchObject({ semantic:'scalar', shape:[], signal_type:'bulk', unit:'rpm', selection:bulk });
+  expect(mergeRecordedTrack({ ...recorded, signal_type: 'audio' }, selection).signal_type).toBe('audio');
 });

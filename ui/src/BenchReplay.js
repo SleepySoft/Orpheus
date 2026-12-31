@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { bulkDescriptor } from './interfaceModel';
 import { projectFileUrl } from './api';
 import './BenchReplay.css';
 
@@ -31,6 +32,26 @@ export function parseRecording(text, tickFrames) {
   return { tracks, end };
 }
 
+// Match metadata by the recording's exact target identity, never by its list
+// position. Older headers and catalogs lacking semantic metadata used PCM for
+// all ordinary input/output tracks; retain that legacy fallback only then.
+export function mergeRecordedTrack(track, selection = []) {
+  const target = selection.find(item => item.node === track.node && item.kind === track.kind && item.name === track.name);
+  const semantic = track.semantic || target?.semantic;
+  const shape = track.shape || target?.shape;
+  const unit = track.unit || target?.unit;
+  const signal_type = track.signal_type || target?.signal_type || (semantic || shape || unit ? 'bulk'
+    : ['input', 'output'].includes(track.kind) ? 'audio' : track.kind === 'task' ? 'counter' : 'bulk');
+  return { ...track, signal_type, semantic, shape, unit, selection: target };
+}
+
+// Interpret non-audio payload as a collection of elements at publication
+// time, never as PCM channels/frames or a time series within one publication.
+export function replayValues(track, row, index) {
+  if (track.signal_type !== 'audio') return [row.values[index]];
+  return Array.from({ length: row.frames }, (_, i) =>
+    row.values[track.interleaved ? i * track.channels + index : index * row.frames + i]);
+}
 function Wave({ track, label, channel, select, tick, end, seek }) {
   const series = useMemo(() => {
     const points = [];
@@ -39,8 +60,7 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
       const values = [];
       let power = 0;
       for (const row of rows) {
-        for (let i = 0; i < row.frames; i++) {
-          const v = row.values[track.interleaved ? i * track.channels + channel : channel * row.frames + i];
+        for (const v of replayValues(track, row, channel)) {
           if (!Number.isFinite(v)) continue;
           values.push(v);
           power += v * v;
@@ -52,8 +72,12 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
     return { byTick: new Map(points), peak };
   }, [track, channel]);
   const current = series.byTick.get(tick);
-  const audio = track.kind === 'input' || track.kind === 'output';
-  const scalar = !audio && track.frame_capacity === 1;
+  const audio = track.signal_type === 'audio';
+  const scalar = !audio;
+  const count = audio ? track.channels : track.channels * track.frame_capacity;
+  const descriptor = !audio && bulkDescriptor({ ...track, frames: track.frame_capacity });
+  const indexLabel = i => descriptor?.semantic === 'matrix' && descriptor.shape?.length === 2
+    ? '[' + Math.floor(i / descriptor.shape[1]) + ',' + i % descriptor.shape[1] + ']' : '[' + i + ']';
   const max = series.peak || 1;
   const y = v => 36 - 32 * v / max;
   const x = i => 720 * (i + 0.5) / (end + 1);
@@ -65,7 +89,7 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
       const a = item.values;
       const left = t * 720 / (end + 1);
       if (scalar) {
-        d += (previous === t - 1 ? 'H' + left + 'V' : 'M' + left + ' ') + (36 - scale * a[0]);
+        d += (previous === t - 1 ? 'H' + left + 'V' : 'M' + left + ' ') + (36 - scale * a[a.length - 1]);
         d += 'H' + (left + 720 / (end + 1));
       } else {
         let lo = Infinity, hi = -Infinity;
@@ -78,9 +102,11 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
   }, [series, end, scalar]);
   return <div className={'bench-row' + (scalar ? ' bench-counter' : '')}>
     <div title={track.node + ':' + track.name}><b>{label}</b>
-      {track.channels > 1 && <select aria-label={label + ' 通道'} value={channel} onChange={e => select(Number(e.target.value))}>
+      {count > 1 && (audio ? <select aria-label={label + ' 通道'} value={channel} onChange={e => select(Number(e.target.value))}>
         {Array.from({ length: track.channels }, (_, i) => <option key={i} value={i}>CH {i + 1}</option>)}
-      </select>}
+      </select> : <label>元素 {indexLabel(channel)} <input aria-label={label + ' 元素索引'} type="number" min="0" max={count - 1}
+        value={channel} onChange={e => select(Math.max(0, Math.min(count - 1, Math.floor(Number(e.target.value)) || 0)))}/></label>)}
+      {!audio && track.kind !== 'task' && <small>{descriptor.text}</small>}
       <small>{track.mode === 'publication' ? '发布' : '快照'} · {track.samples.size} 拍</small>
     </div>
     <svg className="bench-wave" viewBox="0 0 720 72" preserveAspectRatio="none" onClick={e => {
@@ -92,7 +118,7 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
       <path d={'M' + x(tick) + ' 0v72'} stroke="#cb4d2a" strokeWidth="2"/>
     </svg>
     <div>{!current ? <small>{track.mode === 'publication' ? '本拍未发布' : '无采样'}</small>
-      : scalar ? <strong>{format(current.values[0])}</strong> : <>
+      : scalar ? <strong>{format(current.values[current.values.length - 1])}{track.unit ? ' ' + track.unit : ''}</strong> : <>
         <svg viewBox="0 0 160 72" preserveAspectRatio="none">
           <polyline fill="none" stroke="currentColor" strokeWidth="2" points={current.values.map((v, i, a) =>
             (160 * i / Math.max(1, a.length - 1)) + ',' + y(v)).join(' ')}/>
@@ -126,9 +152,11 @@ export default function BenchReplay({ result, project, tickFrames, rate }) {
       }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [project, result, tickFrames]);
+  const tracks = useMemo(() => (data?.tracks || []).map(t => mergeRecordedTrack(t, result.selection)),
+    [data, result.selection]);
   if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p>正在读取波形…</p>;
-  const { tracks, end } = data;
+  if (!data) return <p>正在读取记录…</p>;
+  const { end } = data;
   const move = t => seek(Math.max(0, Math.min(end, t)));
   return <section className="bench-replay" aria-label="逐拍回放">
     <div className="bench-nav">
@@ -139,14 +167,14 @@ export default function BenchReplay({ result, project, tickFrames, rate }) {
       <span>{(tick * tickFrames * 1000 / rate).toFixed(3)} ms</span>
     </div>
     {tracks.filter(t => t.kind === 'task').map(t => <div className="bench-nav" key={t.node}>
-      <b>{result.selection[tracks.indexOf(t)]?.reference || t.name} · 执行 {t.count ?? 0} 次</b>
+      <b>{t.selection?.reference || t.name} · 执行 {t.count ?? 0} 次</b>
       {t.jumps.slice(0, 12).map(n => <button key={n} onClick={() => move(n)}>第 {n} 拍</button>)}
       {t.jumps.length > 12 && <small>显示前 12 次跳转</small>}
     </div>)}
-    <small>根拍从 0 计。点击总览定位，右侧显示当前拍。各轨独立缩放，空白表示没有有效记录。</small>
+    <small>根拍从 0 计。点击总览定位，右侧显示当前拍。各轨独立缩放；非音频按元素显示每拍最后一次有效值，空白表示没有有效记录。</small>
     {tracks.map((t, i) => <Wave key={i} track={t} tick={tick} end={end} seek={move}
-      label={result.selection[i]?.label || t.node + ':' + t.name}
-      channel={channels[i] ?? result.selection[i]?.channel ?? 0}
+      label={t.selection?.label || t.node + ':' + t.name}
+      channel={channels[i] ?? (t.signal_type === 'audio' ? t.selection?.channel || 0 : 0)}
       select={n => setChannels(p => ({ ...p, [i]: n }))}/>)}
   </section>;
 }

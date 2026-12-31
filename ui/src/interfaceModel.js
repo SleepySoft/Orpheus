@@ -1,4 +1,4 @@
-import { isControlHandle, ctlParamId, isDriveEdge, isDriveHandle, isHostDeliveryStatus } from './graphUtils';
+import { isControlHandle, ctlParamId, isDriveEdge, isDriveHandle, isHostDeliveryStatus, resolveExprValue } from './graphUtils';
 import { t as $t } from './i18n';
 
 export const accessText = (resource) => ({
@@ -83,7 +83,7 @@ export function updateInterfaceUi(node, edges, field, id, exposed) {
   return { ...previous, [field]: [...values] };
 }
 
-function configuredPortValue(port, field, data) {
+export function configuredPortValue(port, field, data) {
   let value = port[field] ?? (field === 'sample_format' ? port.format : undefined);
   if (typeof value === 'string' && /^param:[\w]+$/.test(value)) {
     const id = value.slice(6);
@@ -97,6 +97,32 @@ function configuredPortValue(port, field, data) {
   return typeof value === 'string' && !value.includes(':') ? value : undefined;
 }
 
+// Resolve the same positive-integer product syntax as the manifest shape
+// declaration. Never parse a partial expression as a resolved dimension.
+export function bulkDimension(expr, data = {}) {
+  if (typeof expr === 'number') return Number.isSafeInteger(expr) && expr > 0 ? expr : undefined;
+  if (typeof expr !== 'string' || !/^(?:[1-9]\d*|param:[A-Za-z][A-Za-z0-9_]*)(?:\*(?:[1-9]\d*|param:[A-Za-z][A-Za-z0-9_]*))*$/.test(expr)) return undefined;
+  const factors = expr.split('*').map(part => Number(resolveExprValue(part, data.params, data)));
+  const value = factors.reduce((a, b) => a * b, 1);
+  return factors.every(n => Number.isSafeInteger(n) && n > 0) && Number.isSafeInteger(value) ? value : undefined;
+}
+
+// The storage extents of BULK are not PCM channels or a sample rate.
+export function bulkDescriptor(port, data = {}) {
+  const channels = bulkDimension(port.channels, data);
+  const frames = bulkDimension(port.frames ?? port.block_size, data);
+  const count = Number.isInteger(channels) && Number.isInteger(frames) ? channels * frames : undefined;
+  const dimensions = Array.isArray(port.shape) ? port.shape.map(dim => bulkDimension(dim, data)) : null;
+  const shape = dimensions?.every(Number.isSafeInteger) ? dimensions : null;
+  const semantic = port.semantic || (count === 1 ? 'scalar' : undefined);
+  const label = semantic === 'scalar' ? $t('标量') : semantic === 'vector' ? $t('向量')
+    : semantic === 'matrix' ? $t('矩阵') : $t('数据数组');
+  const dims = shape?.length ? '[' + shape.join('×') + ']' : '';
+  const size = semantic === 'scalar' ? '' : dims || (count === undefined ? $t('尺寸解析中') : $t('{0} 项', [count]));
+  return { semantic, shape, count, label, text: [label, size, configuredPortValue(port, 'sample_format', data) || port.dtype,
+    port.unit].filter(Boolean).join(' · ') };
+}
+
 export function portSignature(port, data, brief = false) {
   if (data.portResolution?.status === 'blocked') return $t('未校验：依赖的接口未能解析');
   if (port.type === 'trigger') {
@@ -105,6 +131,11 @@ export function portSignature(port, data, brief = false) {
     return $t("触发（无 PCM）{0}", [error]);
   }
   if (data.portResolution?.status === 'error') return $t("解析失败：{0}", [data.portResolution.message]);
+  if (port.type === 'bulk') {
+    const text = bulkDescriptor(port, data).text;
+    return text + (port.resolution?.status === 'conflict' ? $t(' · 约束冲突')
+      : data.portResolution?.status === 'pending' && !brief ? $t(' · 连线校验中') : '');
+  }
   if (data.portResolution?.status === 'pending'
     || !['resolved', 'conflict'].includes(port.resolution?.status)) {
     const type = configuredPortValue(port, 'type', data);

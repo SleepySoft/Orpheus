@@ -61,6 +61,7 @@
 .mp-binding select { width: 100%; margin-top: 6px; }
 .mp-node { background: #f2fffb; border: 1px solid currentColor; border-left-width: 4px; border-radius: 8px;
   display: grid; gap: 4px; padding: 10px 14px; min-width: 136px; font-size: 14px; color: #116e66; }
+.mp-node.mp-bulk { color: #995a22; background: #fff9ed; }
 .mp-node.mp-trigger { color: #6847a3; background: #f7f2ff; }
 .mp-node span { font-size: 12px; }
 .mp-node .react-flow__handle { background: currentColor; width: 10px; height: 10px; }

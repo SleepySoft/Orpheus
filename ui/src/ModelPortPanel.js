@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Handle, Position } from 'reactflow';
-import { isSubRef } from './graphUtils';
+import { isSubRef, resolveExprValue } from './graphUtils';
 import { checkModelPorts, downloadModel } from './api';
-import { endpointOptions, environmentName, kindLabel, modelKinds, portBindings, portSpec, savedPort, switchEnvironment } from './modelPorts';
+import { bulkDraftValues, endpointOptions, environmentName, kindLabel, modelKinds, portBindings, portSpec, savedPort, switchEnvironment } from './modelPorts';
+import { bulkDescriptor, bulkDimension } from './interfaceModel';
 import { CanvasStyleContext } from './canvasStyles';
 import './ModelPortPanel.css';
 
@@ -40,10 +41,12 @@ function Modal({ title, close, children }) {
 export function PortEditor({ edit, sub, view, doc, close, save, remove, editable, inline = false }) {
   const { port, type, direction } = edit;
   const audio = type === 'audio';
-  const tick = !audio && direction === 'input';
+  const bulk = type === 'bulk';
+  const tick = type === 'trigger' && direction === 'input';
   const options = endpointOptions(view.nodes, direction, type);
   const meta = port?.model_port;
   const inputs = sub.ports.filter(p => p.model_port && p.type === 'audio' && p.direction === 'input');
+  const existingCount = port?.channels * port?.block_size;
   const [d, set] = useState(() => ({
     type, direction, id: port?.id || '', name: meta?.name || '',
     mode: meta?.drive?.mode || 'active', release: !!(edit.release || meta?.release),
@@ -51,8 +54,14 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
     source: meta?.release?.source || '', target: meta?.release?.target || '',
     maps_to: port?.maps_to === '@entry:in' ? '@publish:inputs'
       : port?.maps_to || (tick && inputs.length ? '@publish:inputs' : '@unbound:port'),
-    channels: port?.channels || 2, sample_rate: meta?.drive?.reference_rate || port?.sample_rate || doc.sample_rate || 48000,
-    block_size: meta?.drive?.period_frames || port?.block_size || doc.block_size || 128,
+    channels: port?.channels || (bulk ? 1 : 2), sample_rate: meta?.drive?.reference_rate || port?.sample_rate || doc.sample_rate || 48000,
+    block_size: meta?.drive?.period_frames || port?.block_size || (bulk ? 1 : doc.block_size || 128),
+    semantic: port?.semantic || ((port?.channels || 1) * (port?.block_size || 1) > 1 ? 'vector' : 'scalar'),
+    shapeText: port?.shape?.join('×') || (port?.channels && port.block_size ? String(port.channels * port.block_size) : ''),
+    unit: port?.unit || '',
+    initialText: JSON.stringify(meta?.initial ?? (bulk && Number.isInteger(existingCount) && existingCount > 1 && existingCount <= 1024
+      ? Array(existingCount).fill(0) : 0)),
+    owner: meta?.owner || '',
     kind: meta?.drive?.kind || 'periodic', requires: meta?.requires || inputs.filter(p =>
       !sub.ports.some(other => other.model_port?.requires?.includes(p.id))).map(p => p.id),
   }));
@@ -61,11 +70,14 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
     value={d[key] || ''} onChange={e => patch({ [key]: Number(e.target.value) })} /></label>;
   const duplicate = !port && [...sub.ports, ...(sub.public_parameters || [])].some(p => p.id === d.id);
   const oversized = audio && d.channels * d.block_size > 8192;
+  const bulkValues = bulk ? bulkDraftValues(d) : null;
+  const drivers = sub.ports.filter(p => p.direction === 'input' && p.model_port?.drive);
+  const invalidBulk = bulk && (!bulkValues || direction === 'input' && (drivers.length > 1 || d.owner) && !drivers.some(p => p.id === d.owner));
   const bound = !d.maps_to.startsWith('@') && sub.ports.some(p => p.id !== d.id && p.maps_to === d.maps_to);
   const form = <form onSubmit={event => {
       event.preventDefault();
-      if (!editable || duplicate || bound || oversized) return;
-      save(savedPort(port, { ...d, name: d.name.trim() || d.id, position: edit.position || meta?.position }));
+      if (!editable || duplicate || bound || oversized || invalidBulk) return;
+      save(savedPort(port, { ...d, ...bulkValues, name: d.name.trim() || d.id, position: edit.position || meta?.position }));
       close?.();
     }}>
       <fieldset disabled={!editable}>
@@ -74,14 +86,47 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
         <label>显示名称<input value={d.name} placeholder={d.id} onChange={e => patch({ name: e.target.value })}/></label>
         <label>内部接点<select required value={d.maps_to} onChange={e => {
           const item = options.find(o => o.id === e.target.value);
-          const ch = item?.port.channels;
-          const count = typeof ch === 'string' && ch.startsWith('param:') ? item.node.data.params?.[ch.slice(6)] : ch;
-          patch({ maps_to: e.target.value, ...(Number.isInteger(count) ? { channels: count } : {}) });
+          const data = item?.node.data;
+          const channels = item ? (bulk ? bulkDimension(item.port.channels, data) : Number(resolveExprValue(item.port.channels, data.params, data))) : NaN;
+          const frames = item && bulk ? bulkDimension(item.port.frames ?? item.port.block_size, data) : NaN;
+          const extents = Number.isInteger(channels) && Number.isInteger(frames) && channels > 0 && frames > 0;
+          const shape = item && bulk ? bulkDescriptor(item.port, data).shape : null;
+          const count = channels * frames;
+          const semantic = item?.port.semantic || (count === 1 ? 'scalar' : 'vector');
+          patch({ maps_to: e.target.value, ...(Number.isInteger(channels) ? { channels } : {}),
+            ...(bulk && extents && count <= 1024 ? { block_size: frames, semantic, unit: item.port.unit || '',
+              shapeText: (shape || (count === 1 ? [] : [count])).join('×'),
+              initialText: JSON.stringify(semantic === 'scalar' ? 0 : Array(count).fill(0)) } : {}) });
         }}>
           <option value="@unbound:port">待连接 · 在画布接线</option>
           {tick && <option value="@publish:inputs">仅发布就绪音频</option>}
           {options.map(o => <option key={o.id}>{o.id}</option>)}
         </select></label>
+        {bulk && <>
+          <label>数据格式<span>f32 · 非 PCM · {direction === 'input' ? 'latest' : '同步发布'}</span></label>
+          <label>数据语义<select value={d.semantic} onChange={e => {
+            const semantic = e.target.value;
+            patch({ semantic, ...(semantic === 'scalar' ? { channels: 1, block_size: 1, shapeText: '', initialText: '0' } : {}) });
+          }}>
+            <option value="scalar">标量</option><option value="vector">向量</option><option value="matrix">矩阵</option>
+          </select></label>
+          {d.semantic !== 'scalar' && <>
+            {number('channels', '存储宽度', 128)}{number('block_size', '存储行数', 1024)}
+            <label>逻辑形状<input required value={d.shapeText} placeholder={d.semantic === 'matrix' ? '例如 2×3' : '例如 6'}
+              onChange={e => patch({ shapeText: e.target.value })}/></label>
+            <small>形状元素数须等于存储宽度 × 行数，宽度最多 128，最多 1024 项；行主序。</small>
+          </>}
+          <label>单位（可选）<input maxLength={128} value={d.unit} onChange={e => patch({ unit: e.target.value })} placeholder="rpm, dB, …"/></label>
+          {direction === 'input' && <>
+            <label>初始值<input required value={d.initialText} onChange={e => patch({ initialText: e.target.value })}
+              placeholder={d.semantic === 'scalar' ? '0' : '[0, 0, …]'}/></label>
+            <label>所属驱动<select required={drivers.length > 1} value={d.owner} onChange={e => patch({ owner: e.target.value })}>
+              <option value="">自动（单驱动）</option>
+              {drivers.map(p => <option key={p.id} value={p.id}>{p.model_port.name || p.id} · {p.id}</option>)}
+            </select></label>
+            <small>最新状态输入，供数不会触发模型。环境必须绑定来源；初值用于独立模型供数。</small>
+          </>}
+        </>}
         {audio && <><label>样本格式<span>f32 · 交错排列</span></label>{number('channels', '通道数', 64)}</>}
         {d.release && ['source', 'target'].map(k => <label key={k}>{k === 'source' ? '来源驱动' : '目标驱动'}
           <select required value={d[k]} onChange={e => patch({ [k]: e.target.value })}>
@@ -117,10 +162,11 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
               patch({ requires: e.target.checked ? [...d.requires, p.id] : d.requires.filter(k => k !== p.id) })}/></label>)}
           <small>按勾选顺序交付。{d.requires.join(' → ') || '无音频依赖'}</small>
         </div>}
+        {invalidBulk && <p role="alert">请核对形状、存储尺寸、有限 f32 初始值（数组采用 JSON 一维格式）及所属驱动。</p>}
         {oversized && <p role="alert">每块样本数（通道数 × 帧数）不能超过 8192</p>}
         {(duplicate || bound) && <p role="alert">{duplicate ? 'ID 已使用' : '内部接点已公开，请编辑已有端口'}</p>}
         <footer>{port && <button type="button" onClick={e => { remove(port.id, e.currentTarget.ownerDocument.defaultView); close?.(); }}>删除端口</button>}
-          <button className="mp-primary" disabled={duplicate || bound || oversized}>保存端口</button></footer>
+          <button className="mp-primary" disabled={duplicate || bound || oversized || invalidBulk}>保存端口</button></footer>
       </fieldset>
     </form>;
   if (inline) return <section className="mp-inspector" aria-label="模型端口属性">
@@ -202,7 +248,7 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
         {sub.ports.map(port => {
           const type = port.type || view.nodes.find(n => n.id === port.maps_to.split(':')[0])?.data.ports
             ?.find(p => p.id === port.maps_to.split(':')[1])?.type || 'audio';
-          return ['audio', 'trigger'].includes(type) && <button key={port.id} className="mp-row" onClick={() => {
+          return ['audio', 'bulk', 'trigger'].includes(type) && <button key={port.id} className="mp-row" onClick={() => {
             close(); setEdit({ port, type, direction: port.direction });
           }}>{port.id} · {port.maps_to}<span>{port.model_port ? '编辑' : '设为模型端口'}</span></button>;
         })}
@@ -223,7 +269,7 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
             }
           }}>删除环境</button></div>)}
         </>}
-        <p>环境图可连接环境组件、通用组件、普通复合组件及模型实例。先接音频输入，再接驱动。模型实例仅公开模型端口；模型变化后，原接线保留到你主动修改。</p>
+        <p>环境图可连接环境组件、通用组件、普通复合组件及模型实例。接好音频输入与驱动；数据输入为最新状态，不触发任务。模型实例仅公开模型端口；模型变化后，原接线保留到你主动修改。</p>
         {obsolete.map(d => <div className="mp-row mp-stale" key={d.from}>已失配 · {d.from} → {d.to}
           {editable && <button onClick={() => setDeliveries(deliveries.filter(v => v !== d))}>移除旧交付</button>}</div>)}
         {stale.map(edge => <div className="mp-row mp-stale" key={edge.id}>
@@ -253,6 +299,7 @@ export default function ModelPortPanel({ project, doc, policy, createModel, stal
               <button disabled={busy} onClick={() => request(model.id)}>导出独立模型</button></header>}
             <strong>{kindLabel(p)} · {p.model_port.name || p.id} ({p.id})</strong>
             <small>{portSpec(p)}</small>
+            {input && p.type === 'bulk' && !links.length && <small>待绑定来源 · 独立模型初值（{Array.isArray(p.model_port.initial) ? p.model_port.initial.length + ' 项' : String(p.model_port.initial)}）</small>}
             {links.map((link, j) => <div key={link.id} className="mp-row">{peers[j]}
               {editable && <button onClick={() => { disconnect(link); setMessage(''); }}>断开</button>}</div>)}
             {row && <><label>交付到 {row.to}<select disabled={!editable} aria-label={row.from + ' 交付方式'}

@@ -1,6 +1,6 @@
 import { validateTriggerConnection } from './interfaceModel';
 import { docToViews, viewsToDoc } from './graphUtils';
-import { placementPolicy, portBindings, portProjection, savedPort, staleBindings, switchEnvironment, withoutPort } from './modelPorts';
+import { bulkDraftValues, portSpec, placementPolicy, portBindings, portProjection, savedPort, staleBindings, switchEnvironment, withoutPort } from './modelPorts';
 
 const port = savedPort(null, { id: 'mic', name: '输入', type: 'audio', direction: 'input',
   channels: 2, sample_rate: 48000, block_size: 24, maps_to: 'amp:in', position: { x: 25, y: 15 } });
@@ -87,4 +87,37 @@ test('模型端口画布和绑定清单复用同一份接口定义，投影不�
   const result = viewsToDoc(views, subsMeta, doc);
   expect(result.subcomponents[0].ports[0]).toEqual(port);
   expect(result.subcomponents[0].graph.nodes).toHaveLength(1);
+});
+
+
+test('data model boundary keeps f32 scalar/array semantics and initial state without any PCM cadence', () => {
+  const base = { type: 'bulk', direction: 'input', id: 'rpm', name: 'RPM', maps_to: 'osc:rpm',
+    channels: 1, block_size: 1, semantic: 'scalar', shapeText: '', unit: 'rpm', initialText: '850', owner: 'tick' };
+  const values = bulkDraftValues(base);
+  expect(values).toEqual({ shape: [], initial: 850 });
+  const rpm = savedPort(null, { ...base, ...values });
+  expect(rpm).toMatchObject({ type: 'bulk', timing: 'latest', process: false, channels: 1,
+    block_size: 1, sample_format: 'f32', semantic: 'scalar', shape: [], unit: 'rpm',
+    model_port: { initial: 850, owner: 'tick' } });
+  expect(rpm).not.toHaveProperty('sample_rate');
+  expect(portSpec(rpm)).toBe('标量 · f32 · rpm');
+  const matrix = { ...base, id: 'weights', channels: 3, block_size: 2, semantic: 'matrix',
+    shapeText: '2×3', unit: '', initialText: '[1,2,3,4,5,6]' };
+  expect(bulkDraftValues(matrix)).toEqual({ shape: [2, 3], initial: [1,2,3,4,5,6] });
+  const out = savedPort(null, { ...matrix, direction: 'output', ...bulkDraftValues({ ...matrix, direction: 'output' }) });
+  expect(out).toMatchObject({ semantic: 'matrix', shape: [2,3] });
+  expect(out.model_port).not.toHaveProperty('initial');
+  expect(out).not.toHaveProperty('timing');
+  expect(portSpec(out)).toBe('矩阵 · [2×3] · f32');
+  const project = { ...doc, subcomponents: [{ ...sub, ports: [rpm, out] }] };
+  const { views, subsMeta } = docToViews(project, []);
+  expect(viewsToDoc(views, subsMeta, project).subcomponents[0].ports).toEqual([rpm, out]);
+});
+
+test('invalid data shape, allocation or initial values are rejected by the form', () => {
+  const bulk = { direction: 'input', channels: 2, block_size: 2, semantic: 'matrix', shapeText: '2×2', initialText: '[0,0,0,0]' };
+  for (const change of [{ shapeText: '4' }, { shapeText: '4×2' }, { channels: 1025 }, { channels: 129, block_size: 1, shapeText: '129×1' }, { semantic: 'scalar' },
+    { initialText: '0' }, { initialText: '[0,0,0,1e300]' }, { initialText: '[0,0,false,0]' }]) {
+    expect(bulkDraftValues({ ...bulk, ...change })).toBeNull();
+  }
 });
