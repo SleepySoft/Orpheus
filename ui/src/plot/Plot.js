@@ -1,5 +1,5 @@
 import React from 'react';
-import { useViewport } from 'reactflow';
+import { useStore } from 'reactflow';
 import { usePlotCanvasSize } from './usePlotCanvasSize';
 import {
   axisTicks,
@@ -38,31 +38,37 @@ function combinedExtent(series, key) {
 
 /** 绘制填充式波形包络：每列保留 min/max，避免逐样本绘制造成的性能瓶颈。 */
 function drawWaveform(ctx, item, plot, domains, axes) {
-  const columns = Math.max(2, Math.round(plot.right - plot.left));
-  const envelope = waveformEnvelope(item.data, columns);
-  if (!envelope.length) return;
-  const columnWidth = (plot.right - plot.left) / (columns - 1);
-  const pointAt = (column, value) => ({
-    x: plot.left + column * columnWidth,
-    y: projectValue(value, domains.y, plot.bottom, plot.top, axes.y),
-  });
-
+  const values = item.data || [];
+  if (!values.length) return;
+  const columns = Math.max(2, Math.floor(plot.right - plot.left));
+  const py = value => projectValue(value, domains.y, plot.bottom, plot.top, axes.y);
+  if (values.length <= columns) {
+    // One sample per vertex across the whole time span, not in the first N pixels.
+    ctx.beginPath();
+    let started = false;
+    values.forEach((value, index) => {
+      const yy = py(value);
+      if (!Number.isFinite(yy)) { started = false; return; }
+      const xx = plot.left + index / Math.max(1, values.length - 1) * (plot.right - plot.left);
+      if (!started) { ctx.moveTo(xx, yy); ctx.lineTo(xx + 0.5, yy); }
+      else ctx.lineTo(xx, yy);
+      started = true;
+    });
+    ctx.stroke();
+    return;
+  }
+  // Long windows use a peak-preserving min/max stroke for each display column.
+  // Do not join discontinuous/unknown ranges with invented samples.
+  const envelope = waveformEnvelope(values, columns);
   ctx.beginPath();
-  for (let column = 0; column < columns; column++) {
-    if (!envelope[column]) continue;
-    const top = pointAt(column, envelope[column][1]);
-    if (!Number.isFinite(top.y)) continue;
-    if (column === 0) ctx.moveTo(top.x, top.y);
-    else ctx.lineTo(top.x, top.y);
-  }
-  for (let column = columns - 1; column >= 0; column--) {
-    if (!envelope[column]) continue;
-    const bottom = pointAt(column, envelope[column][0]);
-    if (Number.isFinite(bottom.y)) ctx.lineTo(bottom.x, bottom.y);
-  }
-  ctx.closePath();
-  ctx.fillStyle = item.fillColor || ((item.color || PALETTE[0]) + '22');
-  ctx.fill();
+  const span = (plot.right - plot.left) / envelope.length;
+  envelope.forEach(([low, high], index) => {
+    const top = py(high), bottom = py(low);
+    if (!Number.isFinite(top) || !Number.isFinite(bottom)) return;
+    const xx = plot.left + (index + 0.5) * span;
+    ctx.moveTo(xx, top);
+    ctx.lineTo(xx, Math.max(top + 0.7, bottom));
+  });
   ctx.stroke();
 }
 
@@ -124,8 +130,9 @@ export default function Plot({
   emptyText = $t('暂无数据'),
   zoom,
 }) {
-  const viewport = useViewport();
-  const effectiveZoom = zoom ?? viewport?.zoom ?? 1;
+  // Only canvas nodes inherit graph zoom, never a monitor in a body portal.
+  const viewportZoom = useStore(state => state.transform[2]);
+  const effectiveZoom = zoom ?? (variant === 'node' ? viewportZoom : 1);
   const { wrapRef, width, height, pixelRatio } = usePlotCanvasSize(effectiveZoom);
   const canvasRef = React.useRef(null);
   const [hover, setHover] = React.useState(null);
@@ -153,7 +160,8 @@ export default function Plot({
       x: resolveDomain(x, combinedExtent(series, 'x')),
       y: resolveDomain(y, combinedExtent(series, 'y'), { pad: true }),
     };
-    const tickCounts = variant === 'node' ? { x: 3, y: 3 } : { x: 5, y: 5 };
+    const tickCounts = { x: Math.max(2, Math.floor((plot.right - plot.left) / 65)),
+      y: Math.max(2, Math.floor((plot.bottom - plot.top) / 28)) };
     const xTicks = axisTicks(x, domains.x, tickCounts.x);
     const yTicks = axisTicks(y, domains.y, tickCounts.y);
 
@@ -191,9 +199,14 @@ export default function Plot({
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
+    let previousLabelEnd = -Infinity;
     for (const tick of xTicks) {
       const px = projectValue(tick, domains.x, plot.left, plot.right, x);
-      if (Number.isFinite(px)) ctx.fillText(formatTick(tick, x), px, plot.bottom + 4);
+      const label = formatTick(tick, x);
+      const half = ctx.measureText(label).width / 2;
+      if (!Number.isFinite(px) || px < plot.left || px > plot.right || px - half < previousLabelEnd + 4) continue;
+      ctx.fillText(label, px, plot.bottom + 4);
+      previousLabelEnd = px + half;
     }
 
     ctx.textAlign = 'right';
@@ -246,6 +259,12 @@ export default function Plot({
       return;
     }
 
+    // The plot rectangle is a viewport: never paint a clipped peak over tick
+    // labels, legend or the remainder of the graph node.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(plot.left, plot.top, plot.right - plot.left, plot.bottom - plot.top);
+    ctx.clip();
     series.forEach((item, index) => {
       const data = { x: seriesValues(item, 'x'), y: seriesValues(item, 'y') };
       if (item.type !== 'waveform' && item.type !== 'heatmap' && (!data.x.length || !data.y.length)) return;
@@ -255,19 +274,24 @@ export default function Plot({
       ctx.lineWidth = item.width || (variant === 'node' ? 1.2 : 1.6);
       ctx.globalAlpha = item.opacity ?? 1;
       if (item.type === 'bars') {
-        const step = data.x.length > 1
-          ? Math.abs(
-            projectValue(data.x[1], domains.x, plot.left, plot.right, x)
-              - projectValue(data.x[0], domains.x, plot.left, plot.right, x),
-          )
-          : plot.right - plot.left;
-        const barWidth = Math.max(1, step * 0.72);
-        for (let pointIndex = 0; pointIndex < Math.min(data.x.length, data.y.length); pointIndex++) {
-          const px = projectValue(data.x[pointIndex], domains.x, plot.left, plot.right, x);
-          const py = projectValue(data.y[pointIndex], domains.y, plot.bottom, plot.top, y);
-          if (Number.isFinite(px) && Number.isFinite(py)) {
-            ctx.fillRect(px - barWidth / 2, py, barWidth, plot.bottom - py);
-          }
+        // Peak-preserving raster reduction: a dense FFT spectrum contributes
+        // its highest magnitude per visible pixel, including narrow low bins.
+        const bars = new Map();
+        for (let i = 0; i < Math.min(data.x.length, data.y.length); i++) {
+          const px = projectValue(data.x[i], domains.x, plot.left, plot.right, x);
+          const py = projectValue(data.y[i], domains.y, plot.bottom, plot.top, y);
+          if (!Number.isFinite(px) || !Number.isFinite(py) || px < plot.left || px > plot.right || py > plot.bottom) continue;
+          const column = Math.floor(px - plot.left);
+          const nextPx = projectValue(data.x[i + 1], domains.x, plot.left, plot.right, x);
+          const previousPx = projectValue(data.x[i - 1], domains.x, plot.left, plot.right, x);
+          const step = Number.isFinite(nextPx) ? nextPx - px : Number.isFinite(previousPx) ? px - previousPx : 1;
+          const barWidth = Math.max(1, step * 0.72);
+          const previous = bars.get(column);
+          if (!previous || py < previous.py) bars.set(column, { px, py, barWidth });
+        }
+        ctx.fillStyle = item.fillColor || color;
+        for (const { px, py, barWidth } of bars.values()) {
+          ctx.fillRect(px - barWidth / 2, py, barWidth, plot.bottom - py);
         }
       } else if (item.type === 'waveform') {
         drawWaveform(ctx, item, plot, domains, { x, y });
@@ -286,6 +310,7 @@ export default function Plot({
       }
       ctx.globalAlpha = 1;
     });
+    ctx.restore();
 
     if (crosshair && hover) {
       const inside = hover.x >= plot.left && hover.x <= plot.right
@@ -323,15 +348,18 @@ export default function Plot({
   }, [series, x, y, variant, grid, legend, crosshair, emptyText, width, height, pixelRatio, hover]);
 
   return (
-    <div ref={wrapRef} className="plot-widget">
+    <div ref={wrapRef} className={`plot-widget plot-widget--${variant}`}>
       <canvas
         ref={canvasRef}
         className="plot-canvas"
-        onPointerMove={(event) => {
+        onPointerMove={crosshair ? event => {
           const rect = event.currentTarget.getBoundingClientRect();
-          setHover({ x: event.clientX - rect.left, y: event.clientY - rect.top });
-        }}
-        onPointerLeave={() => setHover(null)}
+          if (rect.width && rect.height) setHover({
+            x: (event.clientX - rect.left) * width / rect.width,
+            y: (event.clientY - rect.top) * height / rect.height,
+          });
+        } : undefined}
+        onPointerLeave={crosshair ? () => setHover(null) : undefined}
       />
     </div>
   );

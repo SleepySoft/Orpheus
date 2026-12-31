@@ -1,5 +1,7 @@
 import React from 'react';
 import Plot from './plot/Plot';
+import SpectrumWidget from './SpectrumWidget';
+import WaveformWidget from './WaveformWidget';
 import { t as $t } from './i18n';
 
 /**
@@ -73,98 +75,6 @@ function SweepGenWidget({ data, large }) {
           {progress === undefined ? $t('运行后显示') : done ? $t('完成') : $t("进度 {0}%", [Math.round(pct)])}
         </span>
       </div>
-    </div>
-  );
-}
-
-/**
- * Oscilloscope-style body widget: renders data.probe.waveform (float array,
- * produced by the probe_waveform component via PROBE_JSON readback).
- * Keeps a rolling client-side history so consecutive snapshots scroll like a
- * DAW waveform instead of jumping to a fresh window each poll.
- */
-function ScopeWidget({ data, large }) {
-  const samples = data.probe?.waveform;
-  const histRef = React.useRef([]);
-  const HISTORY_CAP = 8192; // ~85ms @48kHz; larger = smoother scroll, smaller = faster response
-  const sampleRate = data.rate?.sample_rate ?? 48000;
-  const hist = Array.isArray(samples) && samples.length
-    ? [...(histRef.current || []), ...samples].slice(-HISTORY_CAP)
-    : [];
-  histRef.current = hist;
-  const series = hist.length
-    ? [{
-      id: 'waveform',
-      label: $t('输出'),
-      type: 'waveform',
-      data: hist,
-      color: '#4fc3f7',
-      width: large ? 1.6 : 1.2,
-    }]
-    : [];
-
-  return (
-    <div className="probe-body">
-      <Plot
-        variant={large ? 'panel' : 'node'}
-        series={series}
-        x={{
-          label: large ? $t('时间') : undefined,
-          unit: 's',
-          scale: 'linear',
-          domain: [0, Math.max(1, hist.length - 1) / sampleRate],
-        }}
-        y={{ label: large ? $t('幅值') : undefined, unit: '', scale: 'linear', domain: [-1, 1] }}
-        emptyText={$t("运行后显示波形")}
-        legend={large}
-      />
-    </div>
-  );
-}
-
-/**
- * Frequency spectrum widget: renders data.probe.spectrum (magnitude bins from
- * the probe_spectrum component). Freq axis spans the compiled node rate's
- * Nyquist range; the component resamples variable FFT windows to fixed bins.
- */
-function SpectrumWidget({ data, large }) {
-  const bins = data.probe?.spectrum;
-  const sampleRate = data.rate?.sample_rate ?? 48000;
-  const values = Array.isArray(bins) ? bins : [];
-  const nyquist = sampleRate / 2;
-  const binWidth = values.length > 1 ? nyquist / (values.length - 1) : 0;
-  const series = values.length
-    ? [{
-      id: 'spectrum',
-      label: $t('频谱'),
-      type: 'bars',
-      x: values.map((_, index) => index * binWidth),
-      y: values.map((value) => (value > 1e-6 ? 20 * Math.log10(value) : -80)),
-      color: '#4fc3f0',
-    }]
-    : [];
-
-  return (
-    <div className="probe-body">
-      <Plot
-        variant={large ? 'panel' : 'node'}
-        series={series}
-        x={{
-          label: large ? $t('频率') : undefined,
-          unit: 'Hz',
-          scale: 'linear',
-          domain: [0, Math.max(nyquist, values.length ? (values.length - 1) * binWidth : 0)],
-          ticks: large ? 'auto' : [0, nyquist / 2, nyquist],
-        }}
-        y={{
-          label: large ? $t('幅度') : undefined,
-          unit: 'dB',
-          scale: 'linear',
-          domain: [-80, 0],
-        }}
-        emptyText={$t("运行后显示频谱")}
-        legend={large}
-      />
     </div>
   );
 }
@@ -362,9 +272,8 @@ function NoiseDetectorNlmsWidget({ data, large }) {
 export const NODE_WIDGETS = {
   'orpheus.builtin.probe_rms': ProbeRmsWidget,
   'orpheus.builtin.probe_peak': ProbePeakWidget,
-  'orpheus.builtin.probe_waveform': ScopeWidget,
+  'orpheus.builtin.probe_waveform': WaveformWidget,
   'orpheus.builtin.probe_spectrum': SpectrumWidget,
-  'orpheus.builtin.psd': SpectrumWidget,
   'orpheus.builtin.coherence_matrix': HeatmapWidget,
   'orpheus.builtin.interp_lut': TimeCurveWidget,
   'orpheus.builtin.sweep_record': SweepPlotWidget,

@@ -19,7 +19,7 @@ describe('plot 刻度与坐标映射', () => {
   });
 
   test('数据域支持显式覆盖和留白', () => {
-    expect(resolveDomain({ domain: [10, 20] }, [0, 100])).toEqual([10, 20]);
+    expect(resolveDomain({ domain: [10, 20] }, [0, 100], { pad: true })).toEqual([10, 20]);
     expect(resolveDomain({}, [0, 100], { pad: true })[0]).toBeLessThan(0);
   });
 
@@ -27,6 +27,7 @@ describe('plot 刻度与坐标映射', () => {
     expect(projectValue(0, [0, 10], 0, 100, {})).toBe(0);
     expect(projectValue(10, [0, 10], 0, 100, {})).toBe(100);
     expect(projectValue(100, [1, 1000], 0, 100, { scale: 'log' })).toBeCloseTo(66.6667);
+    expect(projectValue(0, [10, 1000], 0, 100, {scale:'log'})).toBeNaN();
   });
 
   test('画布坐标可以反解为数据值', () => {
@@ -46,5 +47,8 @@ describe('plot 刻度与坐标映射', () => {
       [-0.2, 0.5],
     ]);
     expect(waveformEnvelope([], 4)).toEqual([]);
+    expect(waveformEnvelope([-1, 0, 0.1], 100)).toEqual([[-1,-1],[0,0],[0.1,0.1]]);
+    expect(waveformEnvelope([0, 1, 2, 3, 4, 99, -100], 3)).toEqual([[0,1],[2,3],[-100,99]]);
+    expect(waveformEnvelope([NaN, null, 1, 2], 2)).toEqual([[NaN,NaN],[1,2]]);
   });
 });

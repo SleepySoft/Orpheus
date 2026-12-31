@@ -20,6 +20,7 @@ export function resolveDomain(axis, values, options) {
     const high = axis.domain[1];
     if (Number.isFinite(low) && Number.isFinite(high) && high > low) domain = [low, high];
   }
+  const explicit = !!domain;
   if (!domain) {
     const measured = extent(values);
     if (!measured) domain = axis.scale === 'log' ? [1, 10] : [0, 1];
@@ -36,7 +37,7 @@ export function resolveDomain(axis, values, options) {
     low -= spread;
     high += spread;
   }
-  if (pad && axis.scale !== 'log') {
+  if (pad && !explicit && axis.scale !== 'log') {
     const margin = (high - low) * 0.06;
     low -= margin;
     high += margin;
@@ -57,7 +58,7 @@ function linearTicks(domain, targetCount) {
   const start = Math.ceil(low / step) * step;
   const ticks = [];
   for (let value = start; value <= high + step * 1e-6; value += step) {
-    ticks.push(Number(value.toFixed(12)));
+    ticks.push(Number(value.toPrecision(12)));
   }
   return ticks;
 }
@@ -97,7 +98,8 @@ export function projectValue(value, domain, start, end, axis) {
   if (axis.scale === 'log') {
     const safeLow = Math.log10(Math.max(1e-12, domain[0]));
     const safeHigh = Math.log10(Math.max(safeLow, domain[1]));
-    const safeValue = Math.log10(Math.max(1e-12, value));
+    if (value <= 0) return NaN;
+    const safeValue = Math.log10(value);
     return start + ((safeValue - safeLow) / (safeHigh - safeLow)) * (end - start);
   }
   return start + ((value - domain[0]) / (domain[1] - domain[0])) * (end - start);
@@ -125,10 +127,11 @@ export function formatTick(value, axis) {
     if (abs >= 1e3) return String(value / 1e3) + 'k';
     return String(Math.round(value));
   }
-  if (effectiveAxis.unit === 'dB') return String(Math.round(value));
+  if (typeof effectiveAxis.unit === 'string' && effectiveAxis.unit.startsWith('dB')) return String(Math.round(value));
   if (Math.abs(value) >= 1000) return value.toFixed(0);
   if (Math.abs(value) >= 10) return value.toFixed(1);
   if (Math.abs(value) >= 1) return value.toFixed(2);
+  if (value !== 0 && Math.abs(value) < 0.001) return value.toExponential(1);
   return value.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
 }
 
@@ -142,13 +145,14 @@ export function seriesValues(series, key) {
 
 /** 将波形按可视列宽度压缩为 min/max 包络，兼顾峰值形状和渲染性能。 */
 export function waveformEnvelope(values, columns) {
-  const safeColumns = Math.max(1, Math.floor(columns || 1));
   if (!Array.isArray(values) || !values.length) return [];
-  const bucketSize = Math.max(1, Math.ceil(values.length / safeColumns));
+  const safeColumns = Math.min(values.length, Math.max(1, Math.floor(columns || 1)));
   const result = [];
   for (let column = 0; column < safeColumns; column++) {
-    const start = column * bucketSize;
-    const end = Math.min(values.length, start + bucketSize);
+    // Exact integer partition: each original sample contributes exactly once,
+    // including the last sample when length is not divisible by pixel width.
+    const start = Math.floor(column * values.length / safeColumns);
+    const end = Math.floor((column + 1) * values.length / safeColumns);
     let low = Infinity;
     let high = -Infinity;
     for (let index = start; index < end; index++) {

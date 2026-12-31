@@ -1,0 +1,82 @@
+.spectrum-widget {
+  gap: 3px;
+  min-width: 0;
+}
+.spectrum-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+}
+.spectrum-toolbar select,
+.spectrum-toolbar button {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 23px;
+  color: #264057;
+  background: #f6f8fb;
+  border: 1px solid #c9d3dc;
+  border-radius: 4px;
+  padding: 1px 3px;
+  font: 10px system-ui, sans-serif;
+}
+.spectrum-toolbar select {
+  flex: 1 1 0;
+  cursor: pointer;
+}
+.spectrum-toolbar button {
+  flex: 0 0 23px;
+  cursor: pointer;
+}
+.spectrum-toolbar button[aria-pressed="true"] {
+  background: #dbeafe;
+  color: #174d85;
+  border-color: #89b2dc;
+}
+.spectrum-summary {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 10px;
+  color: #4a5c6b;
+}
+.spectrum-channel { flex: 0 0 auto; color: #5c7386; }
+.spectrum-peak { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #264057; }
+.spectrum-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: 10px;
+  line-height: 1.2;
+  color: #4a5c6b;
+}
+.spectrum-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spectrum-widget .plot-widget { min-height: 108px; }
+.spectrum-widget-large .spectrum-toolbar { gap: 8px; }
+.spectrum-widget-large .spectrum-toolbar select,
+.spectrum-widget-large .spectrum-toolbar button { height: 30px; font-size: 13px; padding: 2px 8px; flex: 0 1 auto; }
+.spectrum-widget-large .spectrum-toolbar button { margin-left: auto; flex: 0 0 30px; }
+.spectrum-widget-large .spectrum-summary { font-size: 14px; padding-block: 3px; }
+.spectrum-widget-large .plot-widget { min-height: min(46vh, 420px); flex: 1 1 380px; }
+.spectrum-widget-large .spectrum-meta { flex-direction: row; flex-wrap: wrap; justify-content: space-between; font-size: 12px; }
+.spectrum-notice { color: #94651b; font-size: 12px; }
+.spectrum-details { color: #516577; font-size: 12px; display: grid; gap: 2px; }
+
+.spectrum-clipped { margin-left: auto; color: #94651b; font-size: 9px; flex: 0 0 auto; }
+
+/* 观测文本或控件选项不应驱动画布节点的内在宽度变化。 */
+.spectrum-toolbar, .spectrum-summary, .spectrum-meta { contain: inline-size; }
+
+/* Keep the compact canvas preview near its old 150px content budget. The
+   full controls and larger plot are available in the monitor panel. */
+.spectrum-widget:not(.spectrum-widget-large) { gap: 2px; }
+.spectrum-widget:not(.spectrum-widget-large) .spectrum-toolbar select,
+.spectrum-widget:not(.spectrum-widget-large) .spectrum-toolbar button { height: 20px; }
+.spectrum-widget:not(.spectrum-widget-large) .spectrum-meta {
+  flex-direction: row;
+  justify-content: space-between;
+  gap: 3px;
+}
+.spectrum-widget:not(.spectrum-widget-large) .plot-widget { flex-basis: 100px; min-height: 90px; }

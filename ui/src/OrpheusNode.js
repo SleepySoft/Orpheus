@@ -20,6 +20,15 @@ import { t as $t, useLocale } from './i18n';
 export default function OrpheusNode({ id, data, selected }) {
   useLocale();
   const [enlarged, setEnlarged] = React.useState(false);
+  const [monitorState, setMonitorState] = React.useState({});
+  const monitor = { state: monitorState, setState: setMonitorState };
+  const monitorComponent = React.useRef(data.component);
+  React.useEffect(() => {
+    if (monitorComponent.current === data.component) return;
+    monitorComponent.current = data.component;
+    setMonitorState({});
+    setEnlarged(false);
+  }, [data.component]);
   const canvasStyle = React.useContext(CanvasStyleContext);
   const minimal = canvasStyle.id === 'minimal';
   const identity = nodeIdentity({ id, data });
@@ -463,7 +472,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           </div>
         ))}
       </div>}
-      {!minimal && BodyWidget && <BodyWidget data={data} />}
+      {!minimal && BodyWidget && <BodyWidget data={data} monitor={monitor} active={!enlarged} />}
         {enlarged &&
           createPortal(
             <div className="monitor-overlay" onClick={() => setEnlarged(false)}>
@@ -476,7 +485,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
                     {$t("× 关闭")}
                   </button>
                 </div>
-                <BodyWidget data={data} large />
+                <BodyWidget data={data} monitor={monitor} active large />
               </div>
             </div>,
             document.body
