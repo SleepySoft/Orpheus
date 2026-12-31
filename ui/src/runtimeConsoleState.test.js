@@ -1,4 +1,6 @@
-import { emptyConsole, ingestRuntimeConsole, clearConsole, consoleRows, ringOverlap } from './runtimeConsoleState';
+import React,{act} from 'react';
+import {createRoot} from 'react-dom/client';
+import { emptyConsole, ingestRuntimeConsole, clearConsole, consoleRows, ringOverlap, useRuntimeConsole } from './runtimeConsoleState';
 const wire = (start, lines, running=true, extra={}) => ({
   sessionId:'a', running, logs:lines, logStartSeq:start, logEndSeq:start+lines.length, ...extra,
 });
@@ -55,4 +57,45 @@ test('job与native以收到时间统一排序，保留实际重复', () => {
   const s=ingestRuntimeConsole(emptyConsole('p'),'p',wire(0,['ready']),2000);
   const rows=consoleRows([{id:1,title:'build',time:new Date(1000),lines:['same']},{id:2,title:'build',time:new Date(3000),lines:['same']}],s);
   expect(rows.map(x=>x.kind)).toEqual(['job','start','line','job']);
+});
+test('identical active and stopped snapshots are identity no-ops even when allocated anew',()=>{
+ const rt=wire(0,['boot']);
+ const a=input(emptyConsole('p'),rt);
+ expect(input(a,wire(0,['boot']))).toBe(a);
+ const legacy=input(emptyConsole('p'),{running:true,logs:['boot']});
+ expect(input(legacy,{running:true,logs:['boot']})).toBe(legacy);
+ const ended=input(a,wire(0,['boot'],false,{exitCode:0}));
+ expect(input(ended,wire(0,['boot'],false,{exitCode:0}))).toBe(ended);
+});
+
+test('React console settles with new equivalent snapshot objects and one terminal update',()=>{
+ const host=document.createElement('div'),root=createRoot(host);
+ const previousAct=global.IS_REACT_ACT_ENVIRONMENT;global.IS_REACT_ACT_ENVIRONMENT=true;
+ let renders=0,seen;const rendered=[];
+ const Harness=({snapshot,projectKey='p'})=>{
+  renders++;
+  const [state]=useRuntimeConsole(projectKey,{...snapshot,logs:[...snapshot.logs]});
+  seen=state;rendered.push({requested:projectKey,state});
+  return <span>{state.records.map(row=>row.kind).join(',')}</span>;
+ };
+ try{
+  act(()=>root.render(<Harness snapshot={wire(0,['boot'])}/>));
+  expect(host.textContent).toBe('start,line');
+  const first=seen;
+  act(()=>root.render(<Harness snapshot={wire(0,['boot'])}/>));
+  expect(seen).toBe(first);
+  act(()=>root.render(<Harness snapshot={wire(0,['boot','done'],false,{exitCode:0,execution:{stop_reason:'user_stop'}})}/>));
+  expect(host.textContent).toBe('start,line,line,end');
+  const stopped=seen;
+  act(()=>root.render(<Harness snapshot={wire(0,['boot','done'],false,{exitCode:0,execution:{stop_reason:'user_stop'}})}/>));
+  expect(seen).toBe(stopped);
+  expect(renders).toBeLessThan(12);
+  // Check render observations, not just after-act final state, so a single
+  // stale project frame before the passive effect would fail.
+  act(()=>root.render(<Harness projectKey="q" snapshot={{running:false,logs:[]}}/>));
+  expect(host.textContent).toBe('');
+  const qFrames=rendered.filter(r=>r.requested==='q');
+  expect(qFrames.length).toBeGreaterThan(0);
+  expect(qFrames.every(r=>r.state.projectKey==='q'&&r.state.records.length===0)).toBe(true);
+ }finally{act(()=>root.unmount());global.IS_REACT_ACT_ENVIRONMENT=previousAct}
 });

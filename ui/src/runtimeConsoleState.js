@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 const LIMIT = 1000;
 export const emptyConsole = (projectKey = '') => ({
@@ -21,6 +21,7 @@ export function ringOverlap(previous, next) {
 }
 
 export const clearConsole = state => ({ ...state, records: [] });
+const sameLines = (a,b) => a.length===b.length && a.every((line,index)=>Object.is(line,b[index]));
 
 export function ingestRuntimeConsole(previous, projectKey, rt, now = Date.now()) {
   let state = previous.projectKey === projectKey ? previous : emptyConsole(projectKey);
@@ -50,14 +51,18 @@ export function ingestRuntimeConsole(previous, projectKey, rt, now = Date.now())
     for (let seq = Math.max(cursor, earliest); seq < end; seq++) {
       add('seq:' + seq, 'line', { text: String(lines[seq - earliest]) });
     }
-    state = { ...state, cursor: Math.max(cursor, end), previousLogs: lines.slice() };
+    const nextCursor=Math.max(cursor,end);
+    // A repeated HTTP snapshot is not a new event. Return the previous state
+    // object when neither its cursor nor fallback cache changed.
+    if(state.cursor!==nextCursor || !sameLines(state.previousLogs,lines))
+      state = { ...state, cursor: nextCursor, previousLogs: lines.slice() };
   } else if (lines.length || state.previousLogs.length) {
     const overlapped = ringOverlap(state.previousLogs, lines);
     for (const line of lines.slice(overlapped)) {
       state = { ...state, legacyIndex: state.legacyIndex + 1 };
       add('legacy:' + state.legacyIndex, 'line', { text: String(line) });
     }
-    state = { ...state, previousLogs: lines.slice() };
+    if(!sameLines(state.previousLogs,lines)) state = { ...state, previousLogs: lines.slice() };
   }
   if (!rt.running && state.active) {
     add('end', 'end', { execution: rt.execution, requestedEnvironment: rt.requestedEnvironment, exitCode: rt.exitCode, faulted: rt.endpointFaulted || (rt.exitCode != null && rt.exitCode !== 0) });
@@ -69,10 +74,16 @@ export function ingestRuntimeConsole(previous, projectKey, rt, now = Date.now())
 
 export function useRuntimeConsole(projectKey, rt) {
   const [state, setState] = useState(() => emptyConsole(projectKey));
-  useLayoutEffect(() => {
+  // A console snapshot has no geometry to measure. Defer its state update
+  // until after layout, so Stop cannot add a synchronous update to React Flow's
+  // layout/selection cascade.
+  useEffect(() => {
     setState(previous => ingestRuntimeConsole(previous, projectKey, rt));
   }, [projectKey, rt]);
-  return [state, () => setState(clearConsole)];
+  // The passive ingestion effect runs after render. Never expose another
+  // project's console during the intervening render, including Clear.
+  const visible=state.projectKey===projectKey?state:emptyConsole(projectKey);
+  return [visible, () => setState(previous=>previous.projectKey===projectKey?clearConsole(previous):emptyConsole(projectKey))];
 }
 
 export function consoleRows(entries, runtime) {
