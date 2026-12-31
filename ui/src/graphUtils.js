@@ -538,7 +538,7 @@ export function subCatalogEntry(sub) {
       ...p,
       ...(p.direction === 'input'
         ? { update_policy: p.update_policy || 'immediate' }
-        : { readback: true }),
+        : { readback: true, access: 'read' }),
     })),
     sub: true,
   };

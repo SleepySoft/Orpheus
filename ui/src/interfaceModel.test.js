@@ -276,9 +276,12 @@ test('保存重载布局显露，不混入算法参数；复制粘贴保留节�
 test('普通公开配置 input 不自动提升 bindable，显式能力保留', () => {
   const sub = subCatalogEntry({ id: 'test', public_parameters: [
     { id: 'config', direction: 'input' }, { id: 'control', direction: 'input', bindable: true },
+    { id: 'meter', direction: 'output', control_source: true },
   ] });
   expect(sub.parameters[0].bindable).toBeUndefined();
   expect(sub.parameters[1].bindable).toBe(true);
+  expect(sub.parameters[2]).toMatchObject({ access: 'read', readback: true, control_source: true });
+  expect(canEditParameter(sub.parameters[2])).toBe(false);
 });
 
 test('普通可写配置可导出，不要求 bindable，不包含只读输入', () => {

@@ -2,6 +2,15 @@ import { isSubRef } from './graphUtils';
 import { canEditDesignParameter, isInitializationParameter } from './interfaceModel';
 import { t as $t } from './i18n';
 
+// Match the compiler's legacy probe inference unless a declaration gives
+// an explicit setting kind/access. Readback alone does not make a writable
+// setting read-only.
+function liveParameterKind(schema) {
+  if (schema.kind) return schema.kind;
+  if (schema.access === 'read' || (!schema.access && schema.readback && !schema.persistent && !schema.affects_signature)) return 'probe';
+  return 'setting';
+}
+
 // A definition tab may have been opened without choosing a concrete instance.
 export function liveTarget(views, viewKey, nodeId, key, flatId, trail) {
   if (trail && (trail[0]?.viewKey !== 'main' || trail.at(-1)?.viewKey !== viewKey
@@ -31,7 +40,9 @@ export function liveTarget(views, viewKey, nodeId, key, flatId, trail) {
   while (node && !seen.has(node)) {
     seen.add(node);
     const schema = node.data.parameters?.find(p => p.id === key);
-    if (!schema || schema.readback || schema.form === 'BULK' || !canEditDesignParameter(schema, node.data)) break;
+    if (!schema || schema.direction === 'output' || schema.form === 'BULK'
+        || !['setting', 'command'].includes(liveParameterKind(schema))
+        || !canEditDesignParameter(schema, node.data)) break;
     if (isInitializationParameter(schema)) {
       throw Error($t('需重新编译，下次运行生效'));
     }

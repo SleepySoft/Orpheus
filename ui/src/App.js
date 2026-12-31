@@ -2036,12 +2036,7 @@ function Editor() {
 
   const syncSubParameters = useCallback((subId, publicParameters) => {
     const componentId = subViewKey(subId);
-    const schemas = publicParameters.map((parameter) => ({
-      ...parameter,
-      ...(parameter.direction === 'input'
-        ? { update_policy: parameter.update_policy || 'immediate' }
-        : { readback: true }),
-    }));
+    const schemas = subCatalogEntry({ id: subId, public_parameters: publicParameters }).parameters;
     setViews((current) => Object.fromEntries(Object.entries(current).map(([key, currentView]) => [
       key,
       {
@@ -2772,8 +2767,9 @@ function Editor() {
       };
       if (policy.environmentContext && isSubRef(node.data.component) && policy.ids.has(subIdOf(node.data.component))) {
         const allowed = new Set((catalogById[node.data.component]?.ports || []).filter(p => p.model_port).map(p => p.id));
+        // Restrict ports to the declared model boundary, not its explicitly
+        // published parameters. The latter are typed instance settings/probes.
         decorated.data.ports = decorated.data.ports.filter(p => allowed.has(p.id));
-        decorated.data.parameters = [];
       }
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;

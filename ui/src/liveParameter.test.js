@@ -22,7 +22,8 @@ test('public parameter and selected instance resolve to the same runtime address
   expect(() => inner(undefined, [{ viewKey: 'sub:core' }])).toThrow();
 });
 
-test.each([{ affects_signature: true }, { update_policy: 'restart_required' }, { form: 'BULK' }])(
+test.each([{ affects_signature: true }, { update_policy: 'restart_required' }, { form: 'BULK' },
+  { readback: true }, { kind: 'probe', readback: true }, { access: 'read' }, { kind: 'state' }, { direction: 'output' }])(
   'mapped non-live leaf %j is never sent', extra => {
     expect(() => liveTarget(graph(extra), 'main', 'left', 'air_db')).toThrow();
   });
@@ -36,3 +37,9 @@ test('only a confirmed parameter write succeeds', async () => {
   await send();
   expect(write).toHaveBeenCalledWith('demo', 'right__air', 'gain_db', 2, 'session');
 });
+
+
+test.each([{ kind: 'setting', readback: true }, { access: 'read_write', readback: true }, { persistent: true, readback: true }])
+  ('explicit writable setting %j can also be read back', extra => {
+    expect(liveTarget(graph(extra), 'main', 'right', 'air_db')).toEqual({node:'right__air', key:'gain_db'});
+  });
