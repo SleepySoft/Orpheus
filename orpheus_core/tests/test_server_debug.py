@@ -130,14 +130,16 @@ def rig(tmp_path, monkeypatch):
         children.append((proc, temporary.parent))
         return proc
 
-    def build(self, target, output, before_build):
+    def build(self, component_ids, *, runtime_target=None, before_build=None, on_progress=None):
+        assert runtime_target is not None
+        target, output = runtime_target
         assert target == "orpheus_debug_host"
+        assert component_ids
         before_build()
         builds.append(output)
-        return output
+        return []
 
-    monkeypatch.setattr(app.ComponentBuilder, "build_runtime_target", build)
-    monkeypatch.setattr(app, "component_status", lambda *_: {"build": {"current": True}})
+    monkeypatch.setattr(app.ComponentBuilder, "build_components", build)
     monkeypatch.setattr(subprocess, "Popen", launch)
     server = app.create_app(tmp_path)
     yield SimpleNamespace(server=server, log=log, builds=builds, children=children, doc=doc, path=path)
@@ -662,7 +664,7 @@ def test_event_id_too_long_for_native_debugger_has_no_source(rig):
 
 
 def test_layout_change_during_build_rejects_old_snapshot(rig, monkeypatch):
-    build = app.ComponentBuilder.build_runtime_target
+    build = app.ComponentBuilder.build_components
 
     def change_layout(*args, **kwargs):
         result = build(*args, **kwargs)
@@ -679,7 +681,7 @@ def test_layout_change_during_build_rejects_old_snapshot(rig, monkeypatch):
         assert saved.is_success, saved.text
         revision = saved.json()["revision"]
         with monkeypatch.context() as m:
-            m.setattr(app.ComponentBuilder, "build_runtime_target", change_layout)
+            m.setattr(app.ComponentBuilder, "build_components", change_layout)
             result = c.post(API + "/open", json=OPEN)
             assert result.status_code == 409 and "工程或依赖" in result.json()["detail"], result.text
             assert not rig.children

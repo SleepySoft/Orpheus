@@ -126,6 +126,16 @@ class FakeProcessSession:
         return {"running": self.running, "session_id": self.session_id}
 
 
+def _prebuilt_rt_batch(self, component_ids, *, runtime_target=None, **kwargs):
+    # Mock the build boundary only. Native opt-in tests inject their explicitly
+    # selected fixture executable in ProcessBridgeSession, never in the builder.
+    assert component_ids and runtime_target is not None
+    target, output = runtime_target
+    assert target == "orpheus_rt_host"
+    assert output.parent.resolve() == self.build_dir.resolve()
+    return []
+
+
 def _ok(response):
     assert response.status_code == 200, response.text
     return response.json()
@@ -148,9 +158,7 @@ def test_empty_start_live_upload_select_apply_stop_reopen_and_timeout(monkeypatc
     FakeProcessSession.made = []
     FakeProcessSession.capable = True
     monkeypatch.setattr(app_module, "ProcessBridgeSession", FakeProcessSession)
-    monkeypatch.setattr(app_module.ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
-    monkeypatch.setattr(app_module, "component_status", lambda *_args, **_kwargs: {
-        "can_generate": False, "generation": {"current": True}, "build": {"current": True}})
+    monkeypatch.setattr(app_module.ComponentBuilder, "build_components", _prebuilt_rt_batch)
     try:
         with EditorClient(app_module.create_app(ROOT)) as client:
             project = f"/api/projects/{name}"
@@ -257,6 +265,7 @@ def test_real_native_editor_hot_apply_without_soundcard(monkeypatch, tmp_path):
     sessions=[]
     def fixture_process(argv,*args,**kwargs):
         actual=[*argv]
+        actual[0]=str(executable)
         configured_tree=os.environ.get('ORPHEUS_HOT_TEST_COMPONENTS')
         if configured_tree:
             tree=Path(configured_tree).resolve()
@@ -266,9 +275,7 @@ def test_real_native_editor_hot_apply_without_soundcard(monkeypatch, tmp_path):
         sessions.append(session)
         return session
     monkeypatch.setattr(app_module,"ProcessBridgeSession",fixture_process)
-    monkeypatch.setattr(app_module.ComponentBuilder,"build_runtime_target",lambda *_a,**_k:executable)
-    monkeypatch.setattr(app_module,"component_status",lambda *_a,**_k:{
-        "can_generate":False,"generation":{"current":True},"build":{"current":True}})
+    monkeypatch.setattr(app_module.ComponentBuilder, "build_components", _prebuilt_rt_batch)
     try:
         with EditorClient(app_module.create_app(ROOT)) as client:
             project=f"/api/projects/{name}";base=project+"/tuning"
@@ -453,9 +460,7 @@ def test_mixed_group_rejected_on_old_host_and_without_live_registration(monkeypa
     _mixed_device_project(dest)
     FakeProcessSession.made=[];FakeProcessSession.capable=True;FakeProcessSession.bulk_capable=False
     monkeypatch.setattr(app_module,"ProcessBridgeSession",FakeProcessSession)
-    monkeypatch.setattr(app_module.ComponentBuilder,"build_runtime_target",lambda _self,_target,output,**_:output)
-    monkeypatch.setattr(app_module,"component_status",lambda *_a,**_k:{
-        "can_generate":False,"generation":{"current":True},"build":{"current":True}})
+    monkeypatch.setattr(app_module.ComponentBuilder, "build_components", _prebuilt_rt_batch)
     try:
         with EditorClient(app_module.create_app(ROOT)) as client:
             project=f"/api/projects/{name}";base=project+"/tuning"
@@ -511,14 +516,12 @@ def test_real_native_editor_hot_mixed_flat_layout_without_soundcard(monkeypatch,
     _mixed_device_project(dest)
     capture=tmp_path/"capture.f32";sessions=[]
     def fixture_process(argv,*args,**kwargs):
-        actual=[*argv];actual[2]=str(component_root)
+        actual=[*argv];actual[0]=str(executable);actual[2]=str(component_root)
         session=ProcessBridgeSession([*actual,"--test-pcm-clock",str(capture)],*args,**kwargs)
         sessions.append(session)
         return session
     monkeypatch.setattr(app_module,"ProcessBridgeSession",fixture_process)
-    monkeypatch.setattr(app_module.ComponentBuilder,"build_runtime_target",lambda *_a,**_k:executable)
-    monkeypatch.setattr(app_module,"component_status",lambda *_a,**_k:{
-        "can_generate":False,"generation":{"current":True},"build":{"current":True}})
+    monkeypatch.setattr(app_module.ComponentBuilder, "build_components", _prebuilt_rt_batch)
     try:
         with EditorClient(app_module.create_app(ROOT)) as client:
             project=f"/api/projects/{name}";base=project+"/tuning"

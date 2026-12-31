@@ -158,6 +158,7 @@ def test_native_live_fragment_restore_leaves_other_current_value(monkeypatch,tmp
     sessions=[]
     def fixture(argv,*args,**kwargs):
         actual=list(argv)
+        actual[0]=str(exe)
         if os.environ.get("ORPHEUS_HOT_TEST_COMPONENTS"):
             tree=Path(os.environ["ORPHEUS_HOT_TEST_COMPONENTS"]).resolve()
             assert tree.is_dir() and tree.is_relative_to((ROOT/"build").resolve())
@@ -166,9 +167,13 @@ def test_native_live_fragment_restore_leaves_other_current_value(monkeypatch,tmp
         sessions.append(session)
         return session
     monkeypatch.setattr(module,"ProcessBridgeSession",fixture)
-    monkeypatch.setattr(module.ComponentBuilder,"build_runtime_target",lambda *_a,**_k:exe)
-    monkeypatch.setattr(module,"component_status",lambda *_a,**_k:{
-        "can_generate":False,"generation":{"current":True},"build":{"current":True}})
+    def prebuilt_batch(self, component_ids, *, runtime_target=None, **kwargs):
+        assert component_ids and runtime_target is not None
+        target, output = runtime_target
+        assert target == "orpheus_rt_host"
+        assert output.parent.resolve() == self.build_dir.resolve()
+        return []
+    monkeypatch.setattr(module.ComponentBuilder, "build_components", prebuilt_batch)
     try:
         with EditorClient(create_app(ROOT)) as client:
             project=f"/api/projects/{name}";base=project+"/tuning"

@@ -37,6 +37,7 @@ from orpheus_core.bridge import (
     local_pipe_address,
 )
 from orpheus_core.builder import BuildError, ComponentBuilder, run_cmake_with_msvc_env
+from orpheus_core.generated_build import build_generated_project
 from orpheus_core.compiler import Backend, CompileError, ExecutionPlan, GraphCompiler
 from orpheus_core.distill_topology import build_topology
 from orpheus_core.generator import CodeGenerator
@@ -50,6 +51,7 @@ from orpheus_core.server.component_resources import resource_files, read_resourc
 from orpheus_core.i18n import localize_component_dict, localized_component_meta, localized_readme_path
 from orpheus_core.build_state import build_lock, BuildStateError
 from orpheus_core.component_lifecycle import component_status, validate_component, regenerate_component
+from orpheus_core.component_codegen import check_generated
 from orpheus_core.server.debug_session import DebugSessionManager, debug_owner
 from orpheus_core.server.edit_lease import EDIT_HEADER, install_edit_lease
 from orpheus_core.server.bridge_process_session import ProcessBridgeSession, describe_native_exit
@@ -435,7 +437,7 @@ def create_app(project_root: Path, *,
         except CompileError as exc:
             raise HTTPException(status_code=400, detail=f"compile error: {exc}") from exc
 
-    def generate_record(rec: ProjectRecord, *, for_default_host: bool = False) -> tuple[ExecutionPlan, Path]:
+    def generate_record(rec: ProjectRecord, *, for_default_host: bool = False):
         """生成独立 C 工程（不构建/运行）。
 
         宿主形态由平台解析结果决定：含设备组件（win 平台）→ miniaudio 实时宿主
@@ -446,8 +448,12 @@ def create_app(project_root: Path, *,
         if for_default_host:
             require_task_release_adapter(plan)
         gen_dir = rec.directory / "generated"
-        CodeGenerator(rec.project.registry or registry, root).generate(plan, gen_dir)
-        return plan, gen_dir
+        try:
+            with build_lock(gen_dir / "build"):
+                changes = CodeGenerator(rec.project.registry or registry, root).generate(plan, gen_dir)
+        except (BuildStateError, OSError) as exc:
+            raise HTTPException(409, f"生成工程失败：{exc}") from exc
+        return plan, gen_dir, changes
 
     def require_build_idle():
         names = rt_sessions.running_names() + debug.running_names()
@@ -470,10 +476,19 @@ def create_app(project_root: Path, *,
                 continue
             if info.manifest.get("execution", {}).get("none"):
                 continue
-            status = component_status(info, project_builder)
-            if not status.get("can_generate") or status["generation"]["current"]:
+            # Code generation only needs a valid declaration and generated
+            # source check. Do not hash the DLL, ABI and toolchain here; the
+            # following build transaction performs that verification once.
+            try:
+                validate_component(info)
+            except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError):
+                continue  # Keep the build-stage declaration error actionable.
+            try:
+                check_generated(info.manifest_path)
+            except (ValueError, OSError, yaml.YAMLError, jsonschema.ValidationError):
+                regenerate_component(info)
+            else:
                 continue
-            regenerate_component(info)
             installed = registry.get(cid)
             if installed and installed.manifest_path.resolve() == info.manifest_path.resolve():
                 registry.add_manifest(info.manifest_path, replace=True)
@@ -482,10 +497,12 @@ def create_app(project_root: Path, *,
         return regenerated
 
     def ensure_components_built(rec: ProjectRecord, plan: ExecutionPlan,
-                                on_progress=None) -> list[str]:
-        """按内容哈希检查所有实际选中源码，已有 DLL 不等于最新。
+                                on_progress=None, *, runtime_target=None) -> list[str]:
+        """验证声明后，统一构建实际选中的源码组件和可选宿主。
 
-        on_progress(message, progress=None)：耗时阶段回报；progress 为 (done, total)。"""
+        ComponentBuilder 在同一构建锁内检查输入/产物内容，批量构建，并在
+        发布收据前复核全部请求的目标。运行中的 DLL 不允许被替换。
+        on_progress(message, progress=None)：(done, total) 以批次为单位。"""
         built = []
         project_builder = ComponentBuilder(root, root / "build", rec.project.registry or registry)
         try:
@@ -513,44 +530,30 @@ def create_app(project_root: Path, *,
                             registry.add_manifest(info.manifest_path, replace=True)
                         manager.invalidate_cached_projects()
                         raise BuildError(f"组件 {cid} 的声明缓存与磁盘不一致，请刷新工程后重新检查")
-                dirty = [cid for cid in component_ids
-                         if not component_status(project_builder.registry.get(cid), project_builder)["build"]["current"]]
-                if dirty:
-                    require_build_idle()
-                if on_progress:
-                    on_progress(f"检查完成：{len(dirty)}/{len(component_ids)} 个组件需要编译",
-                                (0, len(dirty)))
-                for index, cid in enumerate(dirty, start=1):
-                    if on_progress:
-                        on_progress(f"编译组件 {cid}", (index - 1, len(dirty)))
-                    project_builder.build_component(cid)
-                    built.append(cid)
-                    if on_progress:
-                        on_progress(f"编译完成 {cid}", (index, len(dirty)))
+                built = project_builder.build_components(
+                    component_ids, runtime_target=runtime_target,
+                    before_build=require_build_idle, on_progress=on_progress)
                 if not declarations_unchanged():
                     current = rec.current_dependency_versions()
                     changed = sorted(str(p) for p in relevant
                                      if current.get(p, (0, 0, ""))[2] != rec.dependency_versions[p][2])
                     raise BuildError("工程组件在构建期间发生变化，未启动运行；请刷新后重试"
                                      + (f"（变化文件：{'、'.join(changed)}）" if changed else ""))
-                still_dirty = [cid for cid in component_ids
-                               if not component_status(project_builder.registry.get(cid),
-                                                       project_builder)["build"]["current"]]
-                if still_dirty:
-                    raise BuildError("组件构建后仍无最新构建产物，未启动运行："
-                                     + "、".join(still_dirty))
         except (BuildError, BuildStateError, OSError, ValueError, yaml.YAMLError, jsonschema.ValidationError) as exc:
             raise HTTPException(400, f"组件构建失败：{exc}") from exc
         return built
+
+    def ensure_dynamic_built(rec, plan, target: str, exe_name: str, on_progress=None):
+        output = root / "build" / exe_name
+        built = ensure_components_built(rec, plan, on_progress=on_progress,
+                                        runtime_target=(target, output))
+        return output, built
 
     def ensure_target_built(target: str, exe_name: str) -> Path:
         try:
             return builder.build_runtime_target(target, root / "build" / exe_name, before_build=require_build_idle)
         except (BuildError, OSError) as exc:
             raise HTTPException(500, f"宿主构建失败：{exc}") from exc
-
-    def ensure_runtime_built() -> Path:
-        return ensure_target_built("orpheus_runtime", _runtime_exe_name())
 
     def safe_project_file(name: str, relpath: str) -> Path:
         pdir = manager.project_dir(name).resolve()
@@ -788,14 +791,13 @@ def create_app(project_root: Path, *,
         try:
             plan=launch.binding.plan
             shadow,cwd=editor_prepare_shadow(rec,launch)
-            ensure_components_built(rec,plan)
             device=any(c["component"] in DEVICE_COMPONENTS for c in plan.node_configs.values())
             if device and len(plan.tasks)<=1 and not (plan.task_release_routes or plan.task_release_targets):
                 suffix=".exe" if sys.platform=="win32" else ""
-                exe=ensure_target_built("orpheus_rt_host",f"orpheus_rt_host{suffix}")
+                exe,_=ensure_dynamic_built(rec,plan,"orpheus_rt_host",f"orpheus_rt_host{suffix}")
                 args=[str(exe),str(shadow),str(root/"build"/"components"),str(plan.sample_rate),str(plan.block_size),*launch.arguments(prepare=True,device=True)]
             else:
-                exe=ensure_runtime_built()
+                exe,_=ensure_dynamic_built(rec,plan,"orpheus_runtime",_runtime_exe_name())
                 args=[str(exe),str(shadow),str(root/"build"/"components"),*launch.arguments(prepare=True)]
             result=subprocess.run(args,cwd=cwd,capture_output=True,text=True,encoding="utf-8",errors="replace",timeout=RUN_TIMEOUT_SECONDS)
             if result.returncode!=0:raise HTTPException(409,result.stderr[-2000:] or "Runtime 准备快照失败")
@@ -1201,7 +1203,8 @@ def create_app(project_root: Path, *,
                     plan, _ = compile_record(rec, backend="generated")
                     _job_step(job_id, "生成 C 代码…")
                     gen_dir = rec.directory / "generated"
-                    CodeGenerator(rec.project.registry or registry, root).generate(plan, gen_dir)
+                    with build_lock(gen_dir / "build"):
+                        CodeGenerator(rec.project.registry or registry, root).generate(plan, gen_dir)
                     tick = int((plan.schedule or {}).get("tick", 0)) or plan.block_size
                     result = {
                         "status": "ok",
@@ -1227,15 +1230,17 @@ def create_app(project_root: Path, *,
                         owner = request.headers.get(EDIT_HEADER) or f"job-{job_id}"
                         result = debug.open(
                             name, owner, fields, ensure_target_built,
-                            lambda r, p, _on=on_progress: ensure_components_built(r, p, on_progress=_on))
+                            lambda r, p, _on=on_progress: ensure_components_built(r, p, on_progress=_on),
+                            build_runtime_components=lambda r, p, target, exe, _on=on_progress:
+                                ensure_dynamic_built(r, p, target, exe, _on)[0])
                     else:  # rt-start（本地目标；串口/tcp/pipe 不构建组件，走原同步端点）
                         editor_tuning_guard(rec,"高级实时会话")
                         plan, plan_path = compile_record(rec, backend="dynamic")
                         require_single_source_host(plan)
                         suffix = ".exe" if sys.platform == "win32" else ""
-                        rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
-                        _job_step(job_id, "构建实时宿主所需组件…")
-                        ensure_components_built(rec, plan, on_progress=on_progress)
+                        _job_step(job_id, "检查实时宿主及所需组件…")
+                        rt_exe, _ = ensure_dynamic_built(rec, plan, "orpheus_rt_host",
+                                                         f"orpheus_rt_host{suffix}", on_progress)
                         try:
                             session = start_process_bridge(
                                 name, rec,
@@ -1725,10 +1730,10 @@ def create_app(project_root: Path, *,
 
         if has_device:
             suffix = ".exe" if sys.platform == "win32" else ""
-            rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
             if on_progress:
-                on_progress("构建设备宿主所需组件…")
-            built = ensure_components_built(rec, plan, on_progress=on_progress)
+                on_progress("检查设备宿主及所需组件…")
+            rt_exe, built = ensure_dynamic_built(rec, plan, "orpheus_rt_host",
+                                                 f"orpheus_rt_host{suffix}", on_progress)
             launch=editor_tuning_begin(rec,plan,run_id=run_id)
             host_plan,extras=editor_tuning_args(launch,plan_path,device=True)
             try:
@@ -1759,10 +1764,10 @@ def create_app(project_root: Path, *,
 
         if pace:
             # 主动推进 + 墙钟 pacing：处理线程与标准 Bridge Endpoint 并行。
-            rt_exe = ensure_runtime_built()
             if on_progress:
-                on_progress("构建 paced 运行所需组件…")
-            built = ensure_components_built(rec, plan, on_progress=on_progress)
+                on_progress("检查 paced 宿主及所需组件…")
+            rt_exe, built = ensure_dynamic_built(rec, plan, "orpheus_runtime",
+                                                 _runtime_exe_name(), on_progress)
             (rec.directory / "outputs").mkdir(exist_ok=True)
             launch=editor_tuning_begin(rec,plan,run_id=run_id)
             host_plan,extras=editor_tuning_args(launch,plan_path)
@@ -1787,10 +1792,10 @@ def create_app(project_root: Path, *,
                     "built_components": built, "ignored_nodes": plan.ignored_nodes,
                     "warnings": plan.warnings, **note}
 
-        exe = ensure_runtime_built()
         if on_progress:
-            on_progress("构建离线运行所需组件…")
-        built = ensure_components_built(rec, plan, on_progress=on_progress)
+            on_progress("检查离线宿主及所需组件…")
+        exe, built = ensure_dynamic_built(rec, plan, "orpheus_runtime",
+                                          _runtime_exe_name(), on_progress)
         project_dir = rec.directory
         (project_dir / "outputs").mkdir(exist_ok=True)
         if on_progress:
@@ -1872,42 +1877,23 @@ def create_app(project_root: Path, *,
         editor_tuning_guard(rec,"生成代码运行")
         if on_progress:
             on_progress("编译执行计划并生成 C 工程…")
-        plan, gen_dir = generate_record(rec, for_default_host=True)
-        require_single_source_host(plan)
-
-        # reuse the toolchain of the main build (PATH may resolve a broken gcc)
+        gen_dir = rec.directory / "generated"
         build_dir = gen_dir / "build"
-        configure_args = ["cmake", "-S", str(gen_dir), "-B", str(build_dir), "-G", "Ninja"]
-        cache = root / "build" / "CMakeCache.txt"
-        if cache.exists():
-            for line in cache.read_text(encoding="utf-8", errors="ignore").splitlines():
-                if line.startswith("CMAKE_C_COMPILER:") and "=" in line:
-                    configure_args.append(f"-DCMAKE_C_COMPILER={line.split('=', 1)[1]}")
-
-        if on_progress:
-            on_progress("配置生成工程（cmake configure）…")
-        configure = run_cmake_with_msvc_env(
-            configure_args, cwd=rec.directory, build_dir=root / "build",
-        )
-        if configure.returncode != 0:
-            raise HTTPException(status_code=500, detail=f"generated configure failed:\n{configure.stderr}")
-        if on_progress:
-            on_progress("静态编译生成工程（cmake --build）…")
-        build = run_cmake_with_msvc_env(
-            ["cmake", "--build", str(build_dir)], cwd=rec.directory, build_dir=root / "build",
-        )
-        if build.returncode != 0:
-            raise HTTPException(
-                status_code=500,
-                detail=f"generated build failed:\n{build.stderr}\n{build.stdout}",
-            )
-
         suffix = ".exe" if sys.platform == "win32" else ""
-        exe = build_dir / f"orpheus_generated_app{suffix}"
+        try:
+            # Generation and incremental compilation form one transaction.
+            # Separate jobs cannot replace generated files during a build.
+            with build_lock(build_dir):
+                plan, gen_dir, changes = generate_record(rec, for_default_host=True)
+                require_single_source_host(plan)
+                has_device = any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values())
+                exe = build_dir / (f"orpheus_generated_app{suffix}" if has_device else f"orpheus_generated_cli{suffix}")
+                build_generated_project(root, gen_dir, changes=changes, expected=exe,
+                                        cwd=rec.directory, on_progress=on_progress,
+                                        run_cmake=run_cmake_with_msvc_env)
+        except (BuildError, BuildStateError, OSError) as exc:
+            raise HTTPException(500, f"生成工程构建失败：{exc}") from exc
 
-        has_device = any(
-            cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values()
-        )
         if has_device:
             # win 实时宿主：标准二进制 Bridge stdio，日志走 stderr/file sink。
             try:
@@ -2057,7 +2043,7 @@ def create_app(project_root: Path, *,
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        plan, gen_dir = generate_record(rec)
+        plan, gen_dir, _ = generate_record(rec)
         tick = int((plan.schedule or {}).get("tick", 0)) or plan.block_size
         return {
             "status": "ok",
@@ -2136,7 +2122,9 @@ def create_app(project_root: Path, *,
     def debug_open(name: str, request: Request, response: Response, body: dict = Body(...)):
         editor_tuning_guard(editor_tuning_record(name),"调试")
         owner = debug_owner(request, response)
-        return debug.open(name, owner, body, ensure_target_built, ensure_components_built)
+        return debug.open(name, owner, body, ensure_target_built, ensure_components_built,
+                          build_runtime_components=lambda r, p, target, exe:
+                              ensure_dynamic_built(r, p, target, exe)[0])
 
     @app.get("/api/projects/{name:project_name}/debug/status")
     def debug_status(name: str, request: Request, response: Response, since: int = 0, limit: int = 64):
@@ -2180,8 +2168,7 @@ def create_app(project_root: Path, *,
         plan, plan_path = compile_record(rec, backend="dynamic")
         require_single_source_host(plan)
         suffix = ".exe" if sys.platform == "win32" else ""
-        rt_exe = ensure_target_built("orpheus_rt_host", f"orpheus_rt_host{suffix}")
-        ensure_components_built(rec, plan)
+        rt_exe, _ = ensure_dynamic_built(rec, plan, "orpheus_rt_host", f"orpheus_rt_host{suffix}")
         try:
             session = start_process_bridge(
                 name, rec,

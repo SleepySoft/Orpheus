@@ -1,6 +1,5 @@
 """端到端验证：真实调试宿主、FastAPI 和有历史的延迟线，不打开物理音频设备。"""
 
-import importlib
 import json
 import os
 import shutil
@@ -64,6 +63,18 @@ def _fixture(tmp_path, components=NODES):
     return root, project
 
 
+def _prebuilt_batch(self, component_ids, *, runtime_target=None, **kwargs):
+    # Native host and libraries have been copied into the isolated fixture root.
+    assert runtime_target is not None
+    target, output = runtime_target
+    assert target == "orpheus_debug_host"
+    assert output.resolve() == (self.build_dir / "orpheus_debug_host.exe").resolve()
+    assert output.is_file()
+    for cid in component_ids:
+        assert self.find_library(cid).is_file(), cid
+    return []
+
+
 def _body(resp):
     assert resp.is_success, f"{resp.status_code}: {resp.text}"
     data = resp.json()
@@ -93,9 +104,7 @@ def test_output_recording_keeps_aligned_tracks_across_continuous_run(tmp_path, m
                   params={"channels": 1, "frequency": 750, "duration_s": 0.05})
     sink.update(component="orpheus.builtin.null_sink", params={"channels": 1})
     project.write_text(json.dumps(graph), encoding="utf-8")
-    app_module = importlib.import_module("orpheus_core.server.app")
-    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
-    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    monkeypatch.setattr(ComponentBuilder, "build_components", _prebuilt_batch)
     url = "/api/projects/debug_fixture/debug"
     with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
         ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
@@ -141,9 +150,7 @@ def test_basic_components_read_graph_slots_without_an_injection_node(tmp_path, m
         doc["graph"]["nodes"][2]["params"]["gain"] = 0.75
         doc["graph"]["nodes"][3]["params"]["mute"] = 1.0
     project.write_text(json.dumps(doc), encoding="utf-8")
-    app_module = importlib.import_module("orpheus_core.server.app")
-    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
-    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    monkeypatch.setattr(ComponentBuilder, "build_components", _prebuilt_batch)
     url = "/api/projects/debug_fixture/debug"
     with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
         ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
@@ -198,9 +205,7 @@ def test_graph_parameter_is_bound_before_enter_and_not_rebound_on_continue(tmp_p
     root, project = _fixture(tmp_path, ("signal_gen", "slot_gain", "null_sink"))
     shutil.copyfile(Path(__file__).with_name("fixtures") / "graph_parameter_slots.yaml", project)
     original = project.read_bytes()
-    app_module = importlib.import_module("orpheus_core.server.app")
-    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
-    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    monkeypatch.setattr(ComponentBuilder, "build_components", _prebuilt_batch)
     url = "/api/projects/debug_fixture/debug"
     with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
         ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
@@ -262,9 +267,7 @@ def test_linked_graph_parameter_only_reads_published_value(tmp_path, monkeypatch
     data["graph"]["connections"].insert(0 if producer_first else 1, branch)
     data["graph_parameter_slots"]["gain:gain"] = 0.125
     project.write_text(json.dumps(data), encoding="utf-8")
-    app_module = importlib.import_module("orpheus_core.server.app")
-    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
-    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    monkeypatch.setattr(ComponentBuilder, "build_components", _prebuilt_batch)
     url = "/api/projects/debug_fixture/debug"
     with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
         ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
@@ -317,9 +320,7 @@ def test_parameter_source_still_drives_gain_in_graph_debugging(tmp_path, monkeyp
     graph["drive_connections"] = [{"from": "sine:out", "to": "values:audio_tick"}, {"from": "sine:out", "to": "gain:in"}]
     graph["control_connections"] = [{"from": "values:float_value", "to": "gain:gain_db"}]
     project.write_text(json.dumps(graph), encoding="utf-8")
-    app_module = importlib.import_module("orpheus_core.server.app")
-    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", lambda _self, _target, output, **_: output)
-    monkeypatch.setattr(app_module, "component_status", lambda *_: {"build": {"current": True}})
+    monkeypatch.setattr(ComponentBuilder, "build_components", _prebuilt_batch)
     url = "/api/projects/debug_fixture/debug"
     with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
         ready = _body(client.post(url + "/open", json={"source": "graph", "waveforms_only": True}))
@@ -345,23 +346,13 @@ def test_parameter_source_still_drives_gain_in_graph_debugging(tmp_path, monkeyp
 
 def test_debug_workbench_keeps_contiguous_input_and_delay_history(tmp_path, monkeypatch):
     root, project = _fixture(tmp_path)
-    app_module = importlib.import_module("orpheus_core.server.app")
+    def prebuilt_batch(self, component_ids, **kwargs):
+        assert set(component_ids) <= {f"orpheus.builtin.{name}" for name in NODES}
+        return _prebuilt_batch(self, component_ids, **kwargs)
 
-    def prebuilt_target(self, target, output, before_build=None):
-        assert target == "orpheus_debug_host"
-        assert output.resolve() == (root / "build" / "orpheus_debug_host.exe").resolve()
-        assert output.is_file()
-        return output
-
-    def prebuilt_component(info, builder):
-        assert info.id in {f"orpheus.builtin.{name}" for name in NODES}
-        assert builder.find_library(info.id).is_file()
-        return {"build": {"current": True}}
-
-    # Reuse the exact DLLs and host already built by CI, not by a new temporary checkout.
+    # Reuse the exact DLLs and host already built by CI.
     # All project compilation, validation, authorization and native IPC stay real.
-    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", prebuilt_target)
-    monkeypatch.setattr(app_module, "component_status", prebuilt_component)
+    monkeypatch.setattr(ComponentBuilder, "build_components", prebuilt_batch)
     original = project.read_bytes()
     url = "/api/projects/debug_fixture/debug"
     # loopback 测试会话与实际 UI 走同一套编辑租约，底层宿主明确选 synthetic。
@@ -461,19 +452,12 @@ def test_follow_block_keeps_prior_payload_and_fifo_state(tmp_path, monkeypatch, 
     shutil.copy2(Path(__file__).with_name("fixtures") / f"{example}.yaml", project)
     original = project.read_bytes()
 
-    app_module = importlib.import_module("orpheus_core.server.app")
+    def prebuilt_batch(self, component_ids, **kwargs):
+        assert {cid.split(".")[-1] for cid in component_ids} <= set(components)
+        return _prebuilt_batch(self, component_ids, **kwargs)
 
-    def prebuilt_target(self, target, output, before_build=None):
-        assert target == "orpheus_debug_host" and output.is_file()
-        return output
-
-    def prebuilt_component(info, builder):
-        assert info.id.split(".")[-1] in components and builder.find_library(info.id).is_file()
-        return {"build": {"current": True}}
-
-    # 只替换构建步骤。项目加载、计划、边界验证、编辑租约、HTTP 与原生 IPC 用实际实现。
-    monkeypatch.setattr(ComponentBuilder, "build_runtime_target", prebuilt_target)
-    monkeypatch.setattr(app_module, "component_status", prebuilt_component)
+    # Only replace the compiler step; project loading and native IPC remain real.
+    monkeypatch.setattr(ComponentBuilder, "build_components", prebuilt_batch)
     url = "/api/projects/follow_fixture/debug"
     with EditorClient(create_app(root), client=("127.0.0.1", 50042)) as client:
         state = _body(client.post(f"{url}/open", json={"source": "host_replay", "capture_seconds": 1}))

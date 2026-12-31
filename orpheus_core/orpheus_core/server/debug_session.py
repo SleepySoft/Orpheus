@@ -1031,7 +1031,7 @@ class DebugSessionManager:
         _compile(self.projects.project_root, fixture, self.registry, 1, "graph")
         return {"document": project_to_dict(fixture), "project_revision": rec.revision}
 
-    def open(self, name, owner, body, build_target, build_components) -> dict:
+    def open(self, name, owner, body, build_target, build_components, *, build_runtime_components=None) -> dict:
         _keys(body, {"source", "capture_seconds", "waveforms_only", "component_node", "project_revision"})
         waveforms_only = body.get("waveforms_only", False)
         if type(waveforms_only) is not bool:
@@ -1062,8 +1062,11 @@ class DebugSessionManager:
             root = self.projects.project_root
             plan, layout, paths = _compile(root, project, self.registry, seconds, source)
             exe = "orpheus_debug_host" + (".exe" if sys.platform == "win32" else "")
-            binary = build_target("orpheus_debug_host", exe)
-            build_components(rec, plan)
+            if build_runtime_components is not None:
+                binary = build_runtime_components(rec, plan, "orpheus_debug_host", exe)
+            else:
+                binary = build_target("orpheus_debug_host", exe)
+                build_components(rec, plan)
             if not self.lease.owns(owner):
                 raise HTTPException(409, "构建期间调试租约失效")
             # 构建不持工程锁，若其间另存了工程或改了依赖，不把旧图交给新构建。

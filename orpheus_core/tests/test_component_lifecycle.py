@@ -150,7 +150,6 @@ def test_remote_and_generated_sessions_do_not_block_component_builds():
 
 
 def test_batch_rechecks_earlier_components_after_later_builds(api, monkeypatch):
-    from orpheus_core.build_state import inputs, write_record, record_path, file_hash
     client, package, headers = api
     for name in ("signal_gen", "wav_out"):
         shutil.copytree(ROOT / "components/orpheus/builtin" / name, package.parent / name)
@@ -163,26 +162,32 @@ def test_batch_rechecks_earlier_components_after_later_builds(api, monkeypatch):
                   {"id": "wav", "component": "orpheus.builtin.wav_out", "params": {"channels": 1, "file_path": "test.wav"}}],
         "connections": [{"from": "signal:out", "to": "gain:in"}, {"from": "gain:out", "to": "wav:in"}]}}
     (project / "project.yaml").write_text(yaml.safe_dump(document), encoding="utf-8", newline="\n")
-    changed = []
-    def fake_build(builder, cid, expected_hash=None):
-        library = builder.build_dir / "components" / (cid.replace(".", "_") + ".dll")
-        library.parent.mkdir(parents=True, exist_ok=True)
-        library.write_bytes(cid.encode())
-        snapshot = inputs(builder.registry.get(cid), builder.project_root, builder.build_dir)
-        write_record(record_path(builder.build_dir, cid), {**snapshot, "library_sha256": file_hash(library)})
-        if cid.endswith("wav_out") and not changed:
+    changed, calls = [], []
+    def fake_cmake(builder, args):
+        assert args[1] == "--build"
+        targets = args[args.index("--target") + 1:]
+        calls.append(targets)
+        for target in targets:
+            library = builder.build_dir / "components" / (target + ".dll")
+            library.parent.mkdir(parents=True, exist_ok=True)
+            library.write_bytes(target.encode())
+        if not changed:
             source = package / "user/algorithm.c"
             stamp = source.stat()
             source.write_bytes(source.read_bytes() + b"\n/* late edit */\n")
             os.utime(source, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
             changed.append(True)
-        return library
-    monkeypatch.setattr(ComponentBuilder, "build_component", fake_build)
+        return subprocess.CompletedProcess(args, 0, "", "")
+    monkeypatch.setattr(ComponentBuilder, "configure_imported_components", lambda self: None)
+    monkeypatch.setattr(ComponentBuilder, "_run_cmake", fake_cmake)
     first = client.post("/api/projects/batch/build-components", headers=headers)
     # 构建期间 late edit 必须拒绝；声明级变化与组件仍脏分别报各自诊断。
     assert first.status_code == 400 and any(
-        text in first.json()["detail"] for text in ("构建期间发生变化", "仍无最新构建产物"))
+        text in first.json()["detail"] for text in ("构建期间输入发生变化", "构建期间发生变化", "仍无最新构建产物")), first.text
     second = client.post("/api/projects/batch/build-components", headers=headers)
     assert second.status_code == 200, second.text
-    assert second.json()["built"] == [CID]
+    # Failed transactions publish no target receipts, so retry the entire
+    # batch rather than accepting any artifact from the rejected invocation.
+    assert set(second.json()["built"]) == {CID, "orpheus.builtin.signal_gen", "orpheus.builtin.wav_out"}
     assert client.post("/api/projects/batch/build-components", headers=headers).json()["count"] == 0
+    assert len(calls) == 2 and all(len(targets) == 3 for targets in calls)
