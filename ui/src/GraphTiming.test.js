@@ -28,6 +28,8 @@ test('时序跟随真实实例路径；只在可唯一映射的选中节点连�
   expect(timingEdgeIndex(nodes, 'beat').size).toBe(2);
   expect(timingEdgeIndex(nodes, 'beat').get(JSON.stringify(['beat', 'out', 'second', 'in'])).ordinal).toBe(2);
   expect(timingEdgeIndex(nodes, 'other').size).toBe(0);
+  expect(timingEdgeIndex(nodes).size).toBe(3);
+  expect(timingEdgeIndex(nodes).get(JSON.stringify(['beat','tick','logic','tick'])).ordinal).toBe(1);
 });
 
 test('发口号、派发序和时钟身份分开展示；未知不猜先后或同步', () => {

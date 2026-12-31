@@ -155,10 +155,11 @@ test('原图检查显示任务时钟、局部发口和派发序，未知先后�
   await expect(panel).toContainText('时钟域 dsp');
   await expect(panel).toContainText('out → tick');
   await expect(panel).toContainText('first.in');
-  await expect(page.locator('.graph-timing-edge')).toHaveText(['派发 1', '派发 2']);
+  await expect(page.locator('.graph-timing-edge[data-edge-id="e-beat:out-first:in"]')).toHaveText('#1');
+  await expect(page.locator('.graph-timing-edge[data-edge-id="e-beat:out-second:in"]')).toHaveText('#2');
   await page.locator('.react-flow__node[data-id="first"] .node-title').click();
   await expect(panel).toContainText('发口先后未声明');
-  await expect(page.locator('.graph-timing-edge')).toHaveCount(0);
+  await expect(page.locator('.graph-timing-edge[data-edge-id="e-beat:out-first:in"]')).toHaveText('#1');
 
   const quick = page.getByRole('group', { name: '常用操作' });
   const clockButton = quick.getByRole('button', { name: '时钟树', exact: true });

@@ -147,7 +147,7 @@ test('隐藏时仍可连接旧式驱动和 PCM，切换显示不改两种独立�
   expect(errors).toEqual([]);
 });
 
-test('顺序调用在两端显示同号接点，重新编号并保存', async ({ page }, testInfo) => {
+test('真实出口调用在两端显示局部顺序，Alt 连接、改接、重排并保存', async ({ page }, testInfo) => {
   const name = 'drive-sequence-preview';
   const catalog = [...components,
     { id: 'orpheus.builtin.trigger_divider', name: '触发分频器', declared_interfaces: true,
@@ -179,6 +179,8 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
     if (path === '/api/projects') result = [{ name }];
     else if (path === `/api/projects/${name}`) result = persisted;
     else if (path === '/api/components' || path.endsWith('/components')) result = catalog;
+    else if (path.endsWith('/interfaces')) result={nodes:Object.fromEntries(persisted.graph.nodes.map(n=>[n.id,{status:'resolved',
+      ports:(catalog.find(c=>c.id===n.component)?.ports||[]).map(p=>({...p,resolution:{status:'resolved'}}))}])),connections:[]};
     else if (path.endsWith('/revision')) result = { revision: '"fixture"' };
     else if (path.endsWith('/node_notes')) result = { notes: {} };
     else if (path.endsWith('/rt/status')) result = { running: false, logs: [], probes: {} };
@@ -188,66 +190,70 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
     return route.fulfill({ json: result, headers: { etag: '"fixture"' } });
   });
   await page.goto('/');
-  const panel = page.getByRole('region', { name: '顺序调用' });
-  const source = panel.locator('.drive-step-tag');
-  const target = page.locator('.drive-step-target');
-  await expect(source).toHaveText(['Step 01', 'Step 02']);
-  await expect(panel.locator('li .drive-step-handle')).toHaveCount(2);
-  await expect(target).toHaveText(['Step 01', 'Step 02']);
-  const targetPosition = async (step) => {
-    const tag = await target.getByText(step, { exact: true }).boundingBox();
-    return tag.y + tag.height / 2;
-  };
-  const inputPosition = async (id) => {
-    const input = await page.locator(`[data-id="${id}"] [data-handleid="in"]`).boundingBox();
-    return input.y + input.height / 2;
-  };
-  expect(Math.abs(await targetPosition('Step 01') - await inputPosition('alpha'))).toBeLessThan(2);
-  expect(Math.abs(await targetPosition('Step 02') - await inputPosition('bravo'))).toBeLessThan(2);
-  expect(await targetPosition('Step 01')).toBeLessThan(await targetPosition('Step 02'));
-  const display = page.getByRole('combobox', { name: '驱动连线显示' });
-  const setDisplay = async (value) => {
-    await page.getByRole('button', { name: '视图', exact: true }).click();
-    await display.selectOption(value);
-    await page.keyboard.press('Escape');
-  };
-  const wires = page.locator('.react-flow__edge-drive .react-flow__edge-path[marker-end]');
+  const sequence=page.locator('[data-id="sequence"]');
+  const pin=sequence.locator('[data-handleid="out"]');
+  await expect(pin).toBeVisible();
+  await expect(page.getByRole('region',{name:'顺序调用',exact:true})).toHaveCount(0);
+  await expect(sequence.locator('[data-handleid^="sequence:"]')).toHaveCount(0);
+  const badge=(target,side='target')=>page.locator('.drive-label-'+side+' button[data-edge-id="ed-sequence:out-'+target+':in"]');
+  await expect(badge('alpha','source')).toHaveText('#1');await expect(badge('alpha')).toHaveText('#1');
+  await expect(badge('bravo','source')).toHaveText('#2');await expect(badge('bravo')).toHaveText('#2');
+  const inputPosition=async id=>{const box=await page.locator('[data-id="'+id+'"] [data-handleid="in"]').boundingBox();return box.y+box.height/2;};
+  const targetPosition=async id=>{const box=await badge(id).locator('..').boundingBox();return box.y+box.height/2;};
+  expect(Math.abs(await targetPosition('alpha')-await inputPosition('alpha'))).toBeLessThan(2);
+  expect(Math.abs(await targetPosition('bravo')-await inputPosition('bravo'))).toBeLessThan(2);
+  const display=page.getByRole('combobox',{name:'驱动连线显示'});
+  const setDisplay=async value=>{await page.getByRole('button',{name:'视图',exact:true}).click();await display.selectOption(value);await page.keyboard.press('Escape');};
+  const wires=page.locator('.react-flow__edge-drive .react-flow__edge-path[marker-end]');
   await expect(wires).toHaveCount(0);
-  await expect(page.locator('.drive-label-source')).toHaveText('驱动 1');
-  await setDisplay('wires');
-  await expect(wires).toHaveCount(3);
-  await expect(target).toHaveCount(0);
-  await setDisplay('hidden');
-  await expect(page.locator('.react-flow__edge-drive')).toHaveCount(0);
+  await setDisplay('wires');await expect(wires).toHaveCount(3);
+  await setDisplay('hidden');await expect(page.locator('.react-flow__edge-drive')).toHaveCount(0);
   await expect(page.locator('.drive-label-source')).toHaveCount(0);
-  await expect(source).toHaveText(['Step 01', 'Step 02']);
-  await expect(page.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
-  await page.getByRole('checkbox', { name: '自动保存', exact: true }).uncheck();
-  const connectStep = async (pin, id) => {
-    const from = await pin.boundingBox();
-    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(from.x + from.width + 10, from.y + from.height / 2);
-    const candidate = page.locator(`[data-id="${id}"] .drive-step-candidate`);
-    await expect(candidate).toBeVisible();
-    const to = await candidate.boundingBox();
-    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 10 });
-    await page.mouse.up();
+  await expect(page.getByRole('button',{name:'保存',exact:true})).toBeDisabled();
+  await page.getByRole('checkbox',{name:'自动保存',exact:true}).uncheck();
+  await setDisplay('labels');
+  // Real outlet, with explicit call-only gesture (old sequence target list
+  // behavior retained: available processing input becomes visible).
+  const from=await pin.boundingBox();await page.keyboard.down('Alt');
+  try{
+    await page.mouse.move(from.x+from.width/2,from.y+from.height/2);await page.mouse.down();
+    await page.mouse.move(from.x+from.width+10,from.y+from.height/2);
+    const candidate=page.locator('[data-id="charlie"] .drive-step-candidate');await expect(candidate).toBeVisible();
+    const to=await candidate.boundingBox();await page.mouse.move(to.x+to.width/2,to.y+to.height/2,{steps:10});await page.mouse.up();
+  }finally{await page.keyboard.up('Alt')}
+  await expect(badge('charlie')).toHaveText('#3');
+  // Reconnect actual named explicit edge with the ordinary React Flow edge
+  // updater (not a node-side Step handle).
+  await setDisplay('wires');
+  const edge=id=>page.locator('.react-flow__edge[data-testid="rf__edge-ed-sequence:out-'+id+':in"]');
+  const select=async id=>{
+    const path=edge(id).locator('.react-flow__edge-path[marker-end]');
+    const center=await path.evaluate(el=>{const pt=el.getPointAtLength(el.getTotalLength()/2).matrixTransform(el.getScreenCTM());return {x:pt.x,y:pt.y}});
+    await page.mouse.click(center.x,center.y);
   };
-  await connectStep(panel.locator('.drive-sequence-add .drive-step-handle'), 'charlie');
-  await expect(source.last()).toHaveAttribute('aria-label', 'Step 03：charlie · in');
-  await connectStep(panel.locator('li .drive-step-handle').last(), 'delta');
-  await expect(source.last()).toHaveAttribute('aria-label', 'Step 03：delta · in');
-  await source.last().dragTo(source.first());
-  await expect(source.first()).toHaveAttribute('aria-label', 'Step 01：delta · in');
-  await panel.getByRole('button', { name: '移除 alpha · in' }).click();
-  await page.getByRole('button', { name: '保存', exact: true }).click();
-  await expect.poll(() => persisted.drive_connections).toEqual([call('delta'), call('bravo')]);
+  await select('charlie');
+  const updater=edge('charlie').locator('.react-flow__edgeupdater-target');
+  await expect(updater).toBeVisible();
+  const dest=page.locator('[data-id="delta"] [data-handleid="in"]');
+  await dragBetween(page,updater,dest);
+  await setDisplay('labels');await expect(badge('delta')).toHaveText('#3');
+  await badge('delta','source').click();
+  const panel=page.getByRole('region',{name:'出口调用顺序',exact:true});
+  await expect(panel).toBeVisible();
+  await panel.getByRole('button',{name:'前移 delta:in',exact:true}).click();
+  await expect(badge('delta')).toHaveText('#2');
+  await panel.getByRole('button',{name:'前移 delta:in',exact:true}).click();
+  await expect(badge('delta')).toHaveText('#1');
+  await expect(badge('bravo')).toHaveText('#3');
+  await setDisplay('wires');await select('alpha');await page.keyboard.press('Delete');
+  await expect(edge('alpha')).toHaveCount(0);
+  await page.getByRole('button',{name:'保存',exact:true}).click();
+  await expect.poll(()=>persisted.drive_connections).toEqual([{...call('bravo'),call_order:2},{...call('delta'),call_order:0}]);
   expect(persisted.graph.connections).toEqual([pulse]);
   await page.reload();
-  await expect(source.first()).toHaveAttribute('aria-label', 'Step 01：delta · in');
-  await expect(target).toHaveText(['Step 01', 'Step 02']);
-  expect(Math.abs(await targetPosition('Step 01') - await inputPosition('delta'))).toBeLessThan(2);
+  await setDisplay('labels');
+  await expect(badge('delta')).toHaveText('#1');await expect(badge('bravo')).toHaveText('#2');
+  expect(Math.abs(await targetPosition('delta')-await inputPosition('delta'))).toBeLessThan(2);
   const common = page.locator('[data-id="sequence"] .orpheus-node');
   const custom = page.locator('[data-id="alpha"] .orpheus-node');
   await expect(common).toHaveClass(/component-common/);
@@ -260,17 +266,11 @@ test('顺序调用在两端显示同号接点，重新编号并保存', async ({
   await page.getByPlaceholder('搜索组件（中/英文模糊）').fill('test.step');
   await expect(page.locator('.palette-item.component-project')).toHaveCSS('background-color', 'rgb(238, 249, 244)');
   await page.getByPlaceholder('搜索组件（中/英文模糊）').clear();
-  // 配置区普通文字可拖动节点；Step 原生排序和控件操作已在上文验证。
-  for (const area of [panel.locator('.drive-sequence-heading'), panel.locator('.drive-sequence-destination').first()]) {
-    const before = await panel.boundingBox();
-    const handle = await area.boundingBox();
-    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(handle.x + handle.width / 2 + 30, handle.y + handle.height / 2 + 20, { steps: 8 });
-    await page.mouse.up();
-    await expect.poll(async () => (await panel.boundingBox()).x - before.x).toBeCloseTo(30, 0);
-    expect((await panel.boundingBox()).y - before.y).toBeCloseTo(20, 0);
-    await expect(source).toHaveText(['Step 01', 'Step 02']);
-  }
+  // The normal node label remains draggable after deleting the artificial panel.
+  const before=await common.boundingBox(),handle=await common.locator('.node-header').boundingBox();
+  await page.mouse.move(handle.x+handle.width/2,handle.y+handle.height/2);await page.mouse.down();
+  await page.mouse.move(handle.x+handle.width/2+30,handle.y+handle.height/2+20,{steps:8});await page.mouse.up();
+  await expect.poll(async()=> (await common.boundingBox()).x-before.x).toBeCloseTo(30,0);
+  await expect(badge('delta')).toHaveText('#1');await expect(badge('bravo')).toHaveText('#2');
   await page.screenshot({ path: testInfo.outputPath('component-origin-and-drive-drag.png') });
 });

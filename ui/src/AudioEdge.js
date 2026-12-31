@@ -83,11 +83,14 @@ export default function AudioEdge({
           ...(invalid ? { stroke: '#e03131' } : {}) }}
       />}
     </g>
-    {data?.timingDispatch && <EdgeLabelRenderer>
-      <span className="graph-timing-edge" title={$t("同一出口第 {0} 路；不表示全图顺序", [data.timingDispatch.ordinal])}
-        style={{ transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)` }}>
-        {$t("派发")} {data.timingDispatch.ordinal}
-      </span>
+    {data?.localOrder && <EdgeLabelRenderer>
+      <button type="button" className="graph-timing-edge call-order-badge nodrag nopan" data-edge-id={id}
+        title={$t(data.localOrder.verified?'已编译：同一出口第 {0} 路；不表示全图顺序':'本地草稿：同一出口第 {0} 路；编译验证最终顺序',[data.localOrder.ordinal])}
+        aria-label={$t('调用顺序 {0}',[data.localOrder.ordinal])}
+        onClick={event=>{event.stopPropagation();data.inspectCallOrder?.()}}
+        style={{transform:`translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`}}>
+        #{data.localOrder.ordinal}
+      </button>
     </EdgeLabelRenderer>}
     {labelled && <EdgeLabelRenderer>
       {endpoints.map(({ side, x, y, slot }) => endpointLabel(side, x, y, slot))}

@@ -6,7 +6,6 @@ import { resolveShape, shapeText, CTL_PREFIX, driveHandles, DRIVE_IN, DRIVE_OUT,
   AUTO_PARAMETER_HANDLE, isParameterValueSource } from './graphUtils';
 import { NODE_WIDGETS } from './nodeWidgets';
 import { NodeActionsContext } from './NodeActionsContext';
-import DriveSequence from './DriveSequence';
 import { EmitOrder, SourceTiming, instanceSourceRole } from './GraphTiming';
 import { PLACEHOLDER_ID } from './placeholder';
 import { nodeIdentity } from './identityUtils';
@@ -188,11 +187,6 @@ const BodyWidget = NODE_WIDGETS[data.component];
     updateNodeInternals(id);
   }, [handleSignature, hasReadingActions, id, showControlLinks, canvasStyle.id, updateNodeInternals]);
 
-  const sequenceHandles = data.driveSequence?.steps.map((step) => step.id).join('|');
-  React.useEffect(() => {
-    updateNodeInternals(id);
-  }, [id, sequenceHandles, updateNodeInternals]);
-
   // compiled rate badge, e.g. "48kHz" or "24kHz ÷2" (visible time tree)
   // 时钟源（信号/扫频/设备/wav 输入）显示 ⏱ 徽标：图采样率以它为准
   const clockSource = !!data.clockSource;
@@ -253,6 +247,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           `${p.id} · ${portSignature(p, data)}`, portOrigin(p),
           p.process === true ? $t('上游交付到此输入时触发处理') : '',
           p.drive_port_no !== undefined ? $t("驱动出口 {0}{1}", [p.drive_port_no, p.drive_divide !== undefined ? $t(" · 设计 1/{0}", [p.drive_divide]) : '']) : '',
+          !isInput && p.drive_port_no!==undefined ? $t('Alt 拖动此出口可创建显式调用线（不传数据）') : '',
           p.host_binding ? bindingStatus(p, data) : '',
           exported ? $t("导出{0} {1}：点击定位接口定义", [exported.direction === 'input' ? $t('输入') : $t('输出'), exported.id]) : '',
         ].filter(Boolean).join('\n')}
@@ -454,7 +449,6 @@ const BodyWidget = NODE_WIDGETS[data.component];
         <div className="node-ports inputs">{inputs.map((p) => renderRow(p, true))}</div>
         <div className="node-ports outputs">{outputs.map((p) => renderRow(p, false))}</div>
       </div>
-      {data.driveSequence && <DriveSequence sequence={data.driveSequence} readOnly={data.editorReadOnly} />}
       {/* 参数显露不授予控制权限；已有旧线保留不可连接锚点。 */}
       {initializationParameters.length > 0 && <div className="node-initial-config">
         <div className="initial-config-title">{$t("初始化配置")}</div>

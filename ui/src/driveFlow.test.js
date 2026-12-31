@@ -438,3 +438,32 @@ describe('任务驱动执行图', () => {
     expect(clipboard.nodes[0].id).toBe('clock');
   });
 });
+
+test('mixed named calls use explicit overrides and independently ordered real outlets; only rank effective calls',()=>{
+ const {localCallGroups,reorderLocalCallGroup,flowToGraph,flowDriveConnections}=require('./graphUtils');
+ const nodes=[{id:'s',data:{declaredInterfaces:true,ports:[{id:'a',direction:'output',type:'audio',drive_port_no:1},{id:'b',direction:'output',type:'trigger',drive_port_no:2}]}},
+  ...['t1','t2','t3','passive','t4'].map(id=>({id,data:{declaredInterfaces:true,ports:[{id:'in',direction:'input',process:id!=='passive',type:'audio'}]}}))];
+ const e=(id,port,target,data={},type)=>({id,source:'s',sourceHandle:port,target,targetHandle:'in',type,data});
+ let edges=[e('d1','a','t1'),e('passive','a','passive'),e('d2','a','t2',{call_order:4}),e('x2','a','t2',{},'drive'),e('x3','a','t3',{},'drive'),e('other','b','t4')];
+ const group=localCallGroups(nodes,edges).byEdge.get('x2').group;
+ expect(group.rows.map(r=>r.edge.id)).toEqual(['x2','d1','x3']);
+ expect(localCallGroups(nodes,edges).byEdge.get('passive')).toBeUndefined();
+ expect(localCallGroups(nodes,edges).byEdge.get('d2').show).toBe(false);
+ expect(localCallGroups(nodes,edges).byEdge.get('other').row.ordinal).toBe(1);
+ edges=reorderLocalCallGroup(edges,group,'x3',-1);
+ expect(edges.map(e=>e.data.call_order)).toEqual([2,undefined,0,0,1,undefined]);
+ expect(flowToGraph([],edges).connections).toContainEqual({from:'s:a',to:'t2:in',call_order:0});
+ expect(flowDriveConnections(edges)).toContainEqual({from:'s:a',to:'t2:in',call_order:0});
+ expect(localCallGroups(nodes,edges,{inactiveNodes:new Set(['t3'])}).byEdge.get('d1').group.editable).toBe(false);
+ expect(localCallGroups(nodes,edges,{blockedOutlets:new Set([JSON.stringify(['s','a'])])}).byEdge.get('d1').group.editable).toBe(false);
+ const bad=edges.map(e=>e.id==='d1'?{...e,data:{call_order:0}}:e);
+ expect(localCallGroups(nodes,bad).byEdge.get('d1').group.reason).toBe('conflict');
+});
+test('round-trip ordinary and explicit call_order including 0 and noncontiguous ranks',()=>{
+ const {graphToFlow,flowToGraph,flowDriveConnections}=require('./graphUtils');
+ const graph={nodes:[],connections:[{from:'s:a',to:'r:in',call_order:0},{from:'s:b',to:'x:in',propagate_drive:false}]};
+ const drive=[{from:'s:tick',to:'q:run',call_order:8,every:3,phase:1}];
+ const v=graphToFlow(graph,{},[],[],{},drive);
+ expect(flowToGraph([],v.edges).connections).toEqual(graph.connections);
+ expect(flowDriveConnections(v.edges)).toEqual(drive);
+});

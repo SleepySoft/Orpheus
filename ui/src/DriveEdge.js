@@ -1,15 +1,14 @@
 import React from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, Position } from 'reactflow';
 import { driveTimingLabel } from './graphUtils';
-import { driveStepLabel } from './DriveSequence';
 import { t as $t, useLocale } from './i18n';
 
-function tagAnchor(x, y, position, slot) {
+function tagAnchor(x, y, position, slot, source = false) {
   const dx = position === Position.Left ? -1 : position === Position.Right ? 1 : 0;
   const dy = position === Position.Top ? -1 : position === Position.Bottom ? 1 : 0;
   return {
-    left: x + dx * (10 + slot * 72) + (dy ? slot * 72 : 0),
-    top: y + dy * 10,
+    left: x + dx * (10 + (source?0:slot*88)) + (dy ? slot * 88 : 0),
+    top: y + dy * 10 + (source&&dx?slot*24:0),
     transform: `translate(${(dx - 1) * 50}%, ${(dy - 1) * 50}%)`,
   };
 }
@@ -24,9 +23,8 @@ export default function DriveEdge({
   const [phase, setPhase] = React.useState('0');
   const [error, setError] = React.useState('');
   const entryCount = data?.entryRefs?.length || 0;
-  const step = data?.sequence ? driveStepLabel(data.sequence.order) : null;
-  const name = data?.timingDispatch ? $t("派发 {0}", [data.timingDispatch.ordinal]) : step
-    || (data?.labelNumber ? $t("驱动 {0}", [data.labelNumber]) : $t('驱动'));
+  const name = data?.labelNumber ? $t('驱动 {0}',[data.labelNumber]) : $t('驱动');
+  const localOrder=data?.localOrder;
   const timing = driveTimingLabel(data);
   const label = `${name} →${timing ? ` ${timing}` : ''}`
     + (entryCount ? $t(" · {0}个内部入口", [entryCount]) : '');
@@ -54,10 +52,10 @@ export default function DriveEdge({
     setEditing(false);
   };
   const tagged = data?.display === 'labels';
-  const sourceTag = tagged && !step && tagAnchor(sourceX, sourceY, sourcePosition, data.sourceSlot);
+  const sourceTag = tagged && tagAnchor(sourceX, sourceY, sourcePosition, data.sourceSlot, true);
   const targetTag = tagged && tagAnchor(targetX, targetY, targetPosition, data.targetSlot);
   const hint = tagged
-    ? `${data.sequence?.sourceLabel || data.sourceLabel} → ${data.targetLabel} · ${label}`
+    ? `${data.sourceLabel} → ${data.targetLabel} · ${label}`
     : $t('驱动不传输 PCM；分频只选触发拍，不匹配 Buffer');
   const leadStyle = { stroke: '#b197fc', strokeWidth: selected ? 3 : 1.5 };
   return (
@@ -78,8 +76,11 @@ export default function DriveEdge({
         style={leadStyle} />}
       <EdgeLabelRenderer>
         {sourceTag && <span className="drive-step-tag drive-label-source"
-          style={sourceTag} title={hint}>{name}</span>}
-        <div className={`${tagged ? `drive-step-tag drive-label-target${step ? ' drive-step-target' : ''}` : 'drive-edge-label'} nodrag nopan`}
+          style={sourceTag} title={hint}>{name}{localOrder&&<button type="button" className="call-order-inline nodrag nopan" data-edge-id={id}
+            title={$t(localOrder.verified?'已编译：同一出口第 {0} 路；不表示全图顺序':'本地草稿：同一出口第 {0} 路；编译验证最终顺序',[localOrder.ordinal])}
+            aria-label={$t('调用顺序 {0}',[localOrder.ordinal])}
+            onClick={event=>{event.stopPropagation();data.inspectCallOrder?.()}}>#{localOrder.ordinal}</button>}</span>}
+        <div className={`${tagged ? `drive-step-tag drive-label-target` : 'drive-edge-label'} nodrag nopan`}
           style={targetTag || { transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
           title={hint}>
           {data?.onTimingChange ? (
@@ -87,6 +88,10 @@ export default function DriveEdge({
               {tagged ? name : label}
             </button>
           ) : tagged ? name : label}
+          {localOrder && <button type="button" className="call-order-inline nodrag nopan" data-edge-id={id}
+            title={$t(localOrder.verified?'已编译：同一出口第 {0} 路；不表示全图顺序':'本地草稿：同一出口第 {0} 路；编译验证最终顺序',[localOrder.ordinal])}
+            aria-label={$t('调用顺序 {0}',[localOrder.ordinal])}
+            onClick={event=>{event.stopPropagation();data.inspectCallOrder?.()}}>#{localOrder.ordinal}</button>}
           {editing && (
             <form className="drive-timing-editor" onSubmit={save} onClick={(event) => event.stopPropagation()}>
               <strong>{$t("分频 / 选拍")}</strong>

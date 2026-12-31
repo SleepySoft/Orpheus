@@ -344,6 +344,7 @@ export function driveTimingFields(data = {}) {
   return {
     ...(data.every !== undefined ? { every: data.every } : {}),
     ...(data.phase !== undefined ? { phase: data.phase } : {}),
+    ...(data.call_order !== undefined ? {call_order:data.call_order} : {}),
   };
 }
 
@@ -372,19 +373,83 @@ export function flowDriveConnections(edges) {
   }));
 }
 
-export function driveSequenceSteps(edges, source) {
-  return edges.filter((edge) => isDriveEdge(edge) && edge.source === source && edge.sourceHandle === 'out');
+// Local, resolved declared-port fan-out only. The true compiler call graph
+// remains authoritative across alias/composite/macro boundaries. Explicit
+// same-endpoint declarations override inferred calls and inherit their rank.
+export const physicalDriveHandle = handle => handle===DRIVE_OUT?'out':handle===DRIVE_IN?'in':handle;
+export const callOutletKey = (node,port) => JSON.stringify([node,physicalDriveHandle(port)]);
+const callEndpointKey = e => JSON.stringify([e.source,physicalDriveHandle(e.sourceHandle),e.target,physicalDriveHandle(e.targetHandle)]);
+const validOrder = n=>Number.isInteger(n)&&n>=0&&n<=2147483647;
+
+export function localCallGroups(nodes,edges,{resolvedIds,blockedOutlets=new Set(),inactiveNodes=new Set()}={}) {
+  const byId=new Map(nodes.map(n=>[n.id,n]));
+  const groups=new Map(), byEdge=new Map(), endpoints=new Map();
+  const known=n=>!!n && (!resolvedIds || resolvedIds.has(n.id));
+  const lookup=(n,port)=>n?.data.ports?.find(p=>p.id===physicalDriveHandle(port));
+  for (const e of edges) {
+    if(e.type==='control'||isControlHandle(e.sourceHandle)||isControlHandle(e.targetHandle))continue;
+    const src=byId.get(e.source), dst=byId.get(e.target), sp=lookup(src,e.sourceHandle),tp=lookup(dst,e.targetHandle);
+    const explicit=isDriveEdge(e);
+    const declared=sp?.drive_port_no!==undefined&&tp?.process===true;
+    const legacyExplicit=explicit&&e.sourceHandle===DRIVE_OUT&&e.targetHandle===DRIVE_IN;
+    if(!explicit && (e.data?.propagate_drive===false || !declared))continue;
+    if(!declared&&!legacyExplicit&&!explicit)continue;
+    const key=callOutletKey(e.source,e.sourceHandle);
+    let g=groups.get(key);
+    if(!g){g={source:e.source,port:physicalDriveHandle(e.sourceHandle),rows:[],editable:true,reason:null};groups.set(key,g)}
+    if(!known(src)||!known(dst)||(!declared&&!legacyExplicit)||e.data?.entryEdgeIds?.length||
+      blockedOutlets.has(key)||inactiveNodes.has(e.source)||inactiveNodes.has(e.target)||isSubRef(dst?.data.component)||dst?.data.packageType==='composite'||!!tp?.maps_to){
+      g.editable=false;g.reason='unresolved';
+    }
+    const endpoint=callEndpointKey(e);
+    let row=endpoints.get(endpoint);
+    if(!row){row={key:endpoint,ids:[],explicit:null,inferred:null,target:e.target,targetPort:physicalDriveHandle(e.targetHandle)};endpoints.set(endpoint,row);g.rows.push(row)}
+    if(explicit){if(row.explicit){g.editable=false;g.reason='conflict'}row.explicit=e}
+    else {if(row.inferred){g.editable=false;g.reason='conflict'}row.inferred=e}
+    row.ids.push(e.id);
+  }
+  // An unclassified ordinary edge to an unknown endpoint from the same outlet
+  // may become a call when resolved; never renumber its known siblings yet.
+  for(const e of edges){
+    const key=callOutletKey(e.source,e.sourceHandle),g=groups.get(key);
+    if(!g||e.type==='control'||e.data?.propagate_drive===false)continue;
+    const target=byId.get(e.target),source=byId.get(e.source);
+    const possibleLegacy=!isDriveEdge(e)&&!source?.data.declaredInterfaces&&lookup(source,e.sourceHandle)?.drive_port_no===undefined;
+    if(possibleLegacy||!known(target)||!lookup(target,e.targetHandle)&&!isDriveHandle(e.targetHandle)){
+      g.editable=false;g.reason='unresolved';
+    }
+  }
+  for(const [key,g] of groups){
+    const ranks=new Set();
+    for(const row of g.rows){
+      row.edge=row.explicit||row.inferred;
+      row.rank=row.explicit?.data?.call_order??row.inferred?.data?.call_order;
+      const a=row.explicit?.data?.call_order,b=row.inferred?.data?.call_order;
+      if(a!==undefined&&b!==undefined&&a!==b||row.rank!==undefined&&(!validOrder(row.rank)||ranks.has(row.rank))){
+        g.editable=false;g.reason='conflict';
+      }
+      if(row.rank!==undefined)ranks.add(row.rank);
+    }
+    // Inferred in document order, then explicit in their own document order.
+    const index=new Map(edges.map((e,i)=>[e.id,i]));
+    g.rows.sort((a,b)=>(Number(a.rank===undefined)-Number(b.rank===undefined))||
+      ((a.rank??0)-(b.rank??0))||Number(!!a.explicit)-Number(!!b.explicit)||index.get(a.edge.id)-index.get(b.edge.id));
+    g.rows.forEach((row,i)=>{
+      row.ordinal=g.editable?i+1:null;
+      row.groupKey=key;
+      row.ids.forEach(id=>byEdge.set(id,{group:g,row,show:id===row.edge.id}));
+    });
+  }
+  return {groups,byEdge};
 }
 
-export function reorderDriveSequence(edges, source, stepId, targetId) {
-  const steps = driveSequenceSteps(edges, source);
-  const from = steps.findIndex((edge) => edge.id === stepId);
-  const to = steps.findIndex((edge) => edge.id === targetId);
-  if (from < 0 || to < 0 || from === to) return edges;
-  steps.splice(to, 0, ...steps.splice(from, 1));
-  const ids = new Set(steps.map((edge) => edge.id));
-  let index = 0;
-  return edges.map((edge) => ids.has(edge.id) ? steps[index++] : edge);
+export function reorderLocalCallGroup(edges,group,edgeId,offset){
+  if(!group?.editable||![1,-1].includes(offset))return edges;
+  const rows=[...group.rows],from=rows.findIndex(row=>row.ids.includes(edgeId)),to=from+offset;
+  if(from<0||to<0||to>=rows.length)return edges;
+  [rows[from],rows[to]]=[rows[to],rows[from]];
+  const ranks=new Map(rows.flatMap((row,i)=>row.ids.map(id=>[id,i])));
+  return edges.map(edge=>ranks.has(edge.id)?{...edge,data:{...edge.data,call_order:ranks.get(edge.id)}}:edge);
 }
 
 export function driveSequenceTargets(nodes, edges, source) {
@@ -653,7 +718,7 @@ export function graphToFlow(graph, catalogById, controlConnections = [], bridges
     const [source, sourceHandle] = c.from.split(':');
     const [target, targetHandle] = c.to.split(':');
     return { id: `e-${c.from}-${c.to}`, source, target, sourceHandle, targetHandle,
-      ...(c.propagate_drive === false ? { data: { propagate_drive: false } } : {}) };
+      ...(c.propagate_drive === false || c.call_order !== undefined ? { data: { ...(c.propagate_drive===false?{propagate_drive:false}:{}), ...(c.call_order!==undefined?{call_order:c.call_order}:{}) } } : {}) };
   });
   // 控制连接 → 控制边（id 前缀 ec- 避免与音频边冲突；handle 带 ctl: 前缀）
   const controlEdges = (controlConnections || []).map((c) => {
@@ -710,6 +775,7 @@ export function flowToGraph(nodes, edges) {
         from: `${e.source}:${e.sourceHandle}`,
         to: `${e.target}:${e.targetHandle}`,
         ...(e.data?.propagate_drive === false ? { propagate_drive: false } : {}),
+        ...(e.data?.call_order !== undefined ? {call_order:e.data.call_order}:{}),
       })),
   };
 }

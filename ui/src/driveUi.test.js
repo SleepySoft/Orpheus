@@ -285,3 +285,12 @@ test('SourceTask 提示随编排模式切换显示，兼容 Task 模板仍保留
   expect(container.textContent).toContain('实际 Task 频率以编译后的 plan 为准');
   expect(container.querySelector('[aria-label="default 块长度"]')).not.toBeNull();
 });
+
+test('drive order badges preserve paired identifier and let source/target inspect actual edge',()=>{
+ const inspectCallOrder=jest.fn();
+ act(()=>root.render(<svg><DriveEdge id="wire" sourceX={0} sourceY={0} targetX={100} targetY={20} sourcePosition="right" targetPosition="left" data={{display:'labels',labelNumber:7,sourceSlot:0,targetSlot:0,localOrder:{ordinal:2,verified:true},inspectCallOrder}}/></svg>));
+ expect(container.querySelector('.drive-label-source').textContent).toBe('驱动 7#2');
+ expect(container.querySelector('.drive-label-target').textContent).toBe('驱动 7#2');
+ act(()=>container.querySelector('.drive-label-source button').click());
+ expect(inspectCallOrder).toHaveBeenCalledTimes(1);
+});

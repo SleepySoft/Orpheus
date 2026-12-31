@@ -28,18 +28,20 @@ export function timingForView(timing, viewPath) {
 
 export function timingEdgeIndex(timingNodes, selected) {
   const result = new Map();
-  const item = timingNodes.get(selected);
-  if (!item) return result;
-  const multiple = new Map(), ambiguous = new Set();
-  for (const edge of item.dispatch || []) multiple.set(edge.from_port, (multiple.get(edge.from_port) || 0) + 1);
-  for (const edge of item.dispatch || []) {
-    if (!edge.from_port || !edge.to_port || multiple.get(edge.from_port) < 2
-        || !own(edge.to_path, item.source_path.slice(0, -1))) continue;
-    const key = pathKey([selected, edge.from_port, edge.to_path.at(-1), edge.to_port]);
-    if (result.has(key)) ambiguous.add(key);
-    result.set(key, edge);
+  const items = selected===undefined?[...timingNodes.entries()]:[[selected,timingNodes.get(selected)]];
+  for(const [local,item] of items){
+    if(!item)continue;
+    const multiple=new Map(),ambiguous=new Set();
+    for (const edge of item.dispatch || []) multiple.set(edge.from_port, (multiple.get(edge.from_port) || 0) + 1);
+    for (const edge of item.dispatch || []) {
+      if (!edge.from_port || !edge.to_port || (selected!==undefined&&multiple.get(edge.from_port)<2)
+        || !own(edge.to_path, item.source_path.slice(0,-1))) continue;
+      const key=pathKey([local,edge.from_port,edge.to_path.at(-1),edge.to_port]);
+      if(result.has(key))ambiguous.add(key);
+      result.set(key,edge);
+    }
+    for(const key of ambiguous)result.delete(key);
   }
-  for (const key of ambiguous) result.delete(key);
   return result;
 }
 

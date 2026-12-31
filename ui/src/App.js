@@ -56,8 +56,7 @@ import {
   reconnectDriveEdge,
   driveMembershipsForViews,
   projectDriveEdgesForView,
-  driveSequenceSteps,
-  reorderDriveSequence,
+  localCallGroups, reorderLocalCallGroup, callOutletKey, physicalDriveHandle,
   driveSequenceTargets,
   removeFlowEdgesForNodes,
   manualNodeSizes,
@@ -69,7 +68,6 @@ import PortTraceOverlay from './PortTraceOverlay';
 import AudioEdge, { audioEdgeError } from './AudioEdge';
 import ControlEdge from './ControlEdge';
 import DriveEdge from './DriveEdge';
-import { ADD_DRIVE_STEP } from './DriveSequence';
 import SignalLegend from './SignalLegend';
 import GraphTiming, { timingForView, timingEdgeIndex, timingSummary } from './GraphTiming';
 import ClockTree, { resolveClockAddress } from './ClockTree';
@@ -1157,39 +1155,21 @@ function Editor() {
     return () => window.removeEventListener('keydown', onKey);
   }, [activeView, current, selectedIds, updateView, view, canEditRef, debugging, policy, activeSub]);
 
-  const [connectingStep, setConnectingStep] = useState(null);
+  const explicitCallDrag = useRef(false);
+  const [explicitCallSource,setExplicitCallSource]=useState(null);
   const onConnect = useCallback(
     (params, replacedEdge = null) => {
       if (!structureGuardRef.current()) return;
       if (!canEditRef.current) return;
-      const sequence = getNode(params.source)?.data.driveSequence;
-      const step = sequence?.steps.find(({ id }) => id === params.sourceHandle);
-      if (sequence && (step || params.sourceHandle === ADD_DRIVE_STEP)) {
-        if (activeSub?.read_only) return;
-        const previous = view.edges.find((edge) => edge.id === step?.id);
-        if (previous?.target === params.target && previous.targetHandle === params.targetHandle) return;
-        const nodes = view.nodes.map((node) => getNode(node.id) || node);
-        const allowed = driveSequenceTargets(nodes, view.edges.filter((edge) => edge !== previous), params.source)
-          .some(({ node, port }) => node === params.target && port === params.targetHandle);
-        if (!allowed) {
-          setStatus($t('未连接 Step：请选择未被驱动且不会形成循环的处理入口'));
-          return;
-        }
-        const edge = {
-          ...params, sourceHandle: 'out', type: 'drive',
-          id: `ed-${params.source}:out-${params.target}:${params.targetHandle}`,
-        };
-        updateView(activeView, (v) => ({ ...v, edges: previous
-          ? v.edges.map((item) => item.id === previous.id ? { ...item, ...edge } : item)
-          : addEdge(edge, v.edges) }));
-        setDirty(true);
-        return;
-      }
       if (params.source?.startsWith('@port/') || params.target?.startsWith('@port/')) return;
       const remainingEdges = view.edges.filter((edge) => edge.id !== replacedEdge?.id);
+      const previous = view.edges.find(edge=>edge.id===replacedEdge?.id);
+      const persistent = previous?.data ? {...previous.data} : {};
+      if(previous&&(previous.source!==params.source||previous.sourceHandle!==params.sourceHandle)) delete persistent.call_order;
       const replaceOrAdd = (edge) => updateView(activeView, (v) => ({
         ...v,
-        edges: addEdge(edge, v.edges.filter((existing) => existing.id !== replacedEdge?.id)),
+        edges: addEdge({...edge,...(Object.keys(persistent).length||edge.data?{data:{...persistent,...edge.data}}:{})},
+          v.edges.filter((existing) => existing.id !== replacedEdge?.id)),
       }));
       if (isDriveHandle(params.sourceHandle) || isDriveHandle(params.targetHandle)) {
         const error = validateDriveConnection(view.nodes, remainingEdges, params, flowMode);
@@ -1197,10 +1177,22 @@ function Editor() {
           setStatus($t("执行连接被拒绝：{0}", [error]));
           return;
         }
-        replaceOrAdd(reconnectDriveEdge(replacedEdge, params));
+        replaceOrAdd(reconnectDriveEdge(previous?{...previous,data:persistent}:null, params));
         setDirty(true);
         setStatus($t('已连接驱动入口；后续沿计算数据链传播，声明边界截断'));
         return;
+      }
+      // Alt-drag an actual declared drive output to create an explicit
+      // call-only edge (rather than silently coercing incompatible payloads).
+      const explicitNamed = explicitCallDrag.current || (previous && isDriveEdge(previous));
+      if (explicitNamed && !isControlHandle(params.sourceHandle) && !isControlHandle(params.targetHandle)) {
+        const nodes=view.nodes.map(node=>getNode(node.id)||node);
+        const source=nodes.find(node=>node.id===params.source)?.data.ports?.find(p=>p.id===params.sourceHandle);
+        const allowed=flowMode==='task_sequence'&&source?.drive_port_no!==undefined&&
+          driveSequenceTargets(nodes,remainingEdges,params.source).some(({node,port})=>node===params.target&&port===params.targetHandle);
+        if(!allowed || activeSub?.read_only){setStatus($t('显式调用连接被拒绝：请选择真实驱动出口和未被调用的处理入口'));return;}
+        replaceOrAdd({...params,type:'drive',id:`ed-${params.source}:${params.sourceHandle}-${params.target}:${params.targetHandle}`});
+        setDirty(true);return;
       }
       // 控制引脚只能连控制引脚，音频引脚只能连音频引脚（交叉拒绝）
       const srcCtl = isControlHandle(params.sourceHandle);
@@ -1251,14 +1243,13 @@ function Editor() {
     [activeView, activeSub?.read_only, getNode, updateView, view.edges, view.nodes, flowMode, canEditRef, doc?.compile_configs]
   );
 
-  const onConnectStart = useCallback((_event, connection) => {
-    const sequence = getNode(connection.nodeId)?.data.driveSequence;
-    if (connection.handleType === 'source' && sequence && (connection.handleId === ADD_DRIVE_STEP
-      || sequence.steps.some(({ id }) => id === connection.handleId))) setConnectingStep(connection);
-  }, [getNode]);
-
+  const onConnectStart = useCallback((event, connection) => {
+    explicitCallDrag.current=connection.handleType==='source'&&!!event.altKey;
+    setExplicitCallSource(explicitCallDrag.current?connection.nodeId:null);
+  }, []);
   const onConnectEnd = useCallback(() => {
-    setConnectingStep(null);
+    explicitCallDrag.current=false;
+    setExplicitCallSource(null);
   }, []);
 
   const onDragOver = useCallback((event) => {
@@ -2695,21 +2686,6 @@ function Editor() {
   const activeEdgeInspection = edgeInspection?.project === current && edgeInspection?.view === activeView
     ? edgeInspection : null;
 
-  const sequenceNodes = useMemo(() => {
-    if (flowMode !== 'task_sequence') return [];
-    return view.nodes.filter((node) => node.data.component === 'orpheus.builtin.trigger_divider'
-      && Number(node.data.params?.factor ?? 2) === 1);
-  }, [flowMode, view.nodes]);
-  const sequenceEdges = useMemo(() => {
-    const entries = new Map();
-    for (const node of sequenceNodes) {
-      driveSequenceSteps(view.edges, node.id).forEach((edge, index) => {
-        entries.set(edge.id, { order: index + 1, sourceLabel: node.data.label });
-      });
-    }
-    return entries;
-  }, [sequenceNodes, view.edges]);
-
   const graphTiming = editingActive && !dirty && !saving && !externalChange && compiledTiming?.snapshot === snapshotRef.current
     ? compiledTiming?.timing : null;
   const clockDraftKey = releasePreview && doc && !externalChange && releasePreview.snapshot === snapshotRef.current
@@ -2778,7 +2754,28 @@ function Editor() {
   };
   const timingNodes = useMemo(() => timingForView(graphTiming, activeView === 'main' ? [] : viewPaths[activeView] === viewPath ? viewPath : null),
     [graphTiming, activeView, viewPaths, viewPath]);
-  const timingEdges = useMemo(() => timingEdgeIndex(timingNodes, selectedId), [timingNodes, selectedId]);
+  const timingEdges = useMemo(() => timingEdgeIndex(timingNodes), [timingNodes]);
+
+  const localCalls = useMemo(() => {
+    if(flowMode!=='task_sequence') return {groups:new Map(),byEdge:new Map()};
+    const resolved=new Set(), blocked=new Set(), inactive=new Set();
+    const definitions=activeDefinitions(doc);
+    const nodes=view.nodes.map(node=>{
+      const candidate=resolvedNodeInterfaces(node.data,portInterfaces,node.id);
+      if(candidate.portResolution?.status==='resolved') resolved.add(node.id);
+      if(!macroActive(node.data.compileCondition,definitions)||!visibleForMacro(node.data.compileCondition,macroView,doc))inactive.add(node.id);
+      if(isSubRef(node.data.component)||node.data.packageType==='composite'||catalogById[node.data.component]?.package_type==='composite') for(const p of candidate.ports||[]) {
+        if(p.direction==='output') blocked.add(callOutletKey(node.id,p.id));
+      }
+      return {...node,data:{...node.data,ports:candidate.ports||[]}};
+    });
+    // Internal outputs exposed by a composite may also call targets in its
+    // parent, so they are never a complete local reorder group.
+    for(const p of activeSub?.ports||[]) if(p.direction==='output'&&typeof p.maps_to==='string'){
+      const [node,port]=p.maps_to.split(':');if(node&&port)blocked.add(callOutletKey(node,port));
+    }
+    return localCallGroups(nodes,view.edges,{resolvedIds:resolved,blockedOutlets:blocked,inactiveNodes:inactive});
+  },[flowMode,view.nodes,view.edges,portInterfaces,doc,activeSub,macroView,catalogById]);
 
   // 已连接接口始终可见；形状失配标红保留，显露不改变连线与驱动。
   const displayEdges = useMemo(
@@ -2799,26 +2796,31 @@ function Editor() {
       };
       return projectDriveEdgesForView(view.nodes, view.edges)
         .flatMap((e) => {
-          const sequence = sequenceEdges.get(e.id);
-          const timingDispatch = timingEdges.get(JSON.stringify([e.source, e.sourceHandle, e.target, e.targetHandle]));
+          const local = localCalls.byEdge.get(e.id);
+          const timingDispatch = timingEdges.get(JSON.stringify([e.source, physicalDriveHandle(e.sourceHandle), e.target, physicalDriveHandle(e.targetHandle)]));
+          const ordinal = local?.show===false?null:timingDispatch?.ordinal??local?.row.ordinal;
+          const localOrder = ordinal==null?null:{ordinal,verified:!!timingDispatch};
+
           const explicit = isDriveEdge(e);
           const trigger = flowMode === 'task_sequence' && e.type !== 'control'
             && nodePorts.get(e.source)?.some((p) => p.id === e.sourceHandle && p.type === 'trigger')
             && nodePorts.get(e.target)?.some((p) => p.id === e.targetHandle && p.type === 'trigger');
           if (explicit || trigger) {
+            // Exact explicit override of a pure trigger is one visible call.
+            // An ordinary payload wire is never suppressed by this rule.
+            if(trigger&&!explicit&&local?.show===false)return [];
             if (flowMode !== 'task_sequence' || driveDisplay === 'hidden') return [];
             return {
               ...e, type: 'drive',
-              ...(sequence ? { sourceHandle: e.id, updatable: false, selectable: false } : {}),
               data: {
                 ...e.data,
-                sequence, timingDispatch,
+                timingDispatch, localOrder, inspectCallOrder:()=>inspectEdge(e.id),
                 logicalSourceHandle: e.sourceHandle,
                 display: driveDisplay,
-                labelNumber: sequence ? undefined : ++driveNumber,
+                labelNumber: ++driveNumber,
                 sourceLabel: nodeLabels.get(e.source),
                 targetLabel: nodeLabels.get(e.target),
-                sourceSlot: sequence ? 0 : nextTagSlot('drive-out', e.source, e.sourceHandle),
+                sourceSlot: local?.group.editable&&localOrder?localOrder.ordinal-1:nextTagSlot('drive-out', e.source, e.sourceHandle),
                 targetSlot: nextTagSlot('drive-in', e.target, e.targetHandle),
                 ...(structureEditable && !activeSub?.read_only && explicit && e.sourceHandle === DRIVE_OUT
                   ? { onTimingChange: (timing) => {
@@ -2839,7 +2841,7 @@ function Editor() {
               ...e.data,
               ...connections.get(`${e.source}:${e.sourceHandle}->${e.target}:${e.targetHandle}`),
               feedbackLane: feedbackLanes.get(e.id),
-              timingDispatch,
+              timingDispatch, localOrder, inspectCallOrder:()=>inspectEdge(e.id),
               inspectLabel: () => inspectEdge(e.id),
               ...(e.data?.signalLabel ? {
                 sourceTagSlot: nextTagSlot('out', e.source, e.sourceHandle),
@@ -2859,7 +2861,7 @@ function Editor() {
         });
     },
     [canEdit, structureEditable, view.edges, view.nodes, flowMode, activeView, activeSub, updateView, portInterfaces,
-      inspectEdge, activeEdgeInspection, sequenceEdges, driveDisplay, timingEdges]
+      inspectEdge, activeEdgeInspection, localCalls, driveDisplay, timingEdges]
   );
 
   const viewMemberships = useMemo(() => driveMembershipsForViews(views, flowMode),
@@ -2928,40 +2930,11 @@ function Editor() {
     });
   }, [canEdit, rt.running, rt.sessionId, editingActive, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath, timingNodes, portTraceFocus, current, policy]);
 
-  const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
-    ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
-    : [];
-  const canvasNodes = sequenceNodes.length ? displayNodes.map((node) => {
-    const candidatePorts = stepTargets.filter((target) => target.node === node.id).map(({ port }) => port);
-    if (!sequenceNodes.some((sequence) => sequence.id === node.id)) {
-      return candidatePorts.length ? { ...node, data: { ...node.data, stepCandidatePorts: candidatePorts } } : node;
-    }
-    const editable = structureEditable && !activeSub?.read_only;
-    const targets = editable ? driveSequenceTargets(displayNodes, view.edges, node.id) : [];
-    const change = (edit) => {
-      if (!editable || !structureGuardRef.current()) return;
-      updateView(activeView, (v) => ({ ...v, edges: edit(v.edges) }));
-      setDirty(true);
-    };
-    const steps = driveSequenceSteps(view.edges, node.id).map((edge) => ({
-      id: edge.id,
-      label: `${displayNodes.find((target) => target.id === edge.target)?.data.label || edge.target} · ${edge.targetHandle}`,
-    }));
-    return { ...node, data: { ...node.data, stepCandidatePorts: candidatePorts, editorReadOnly: !editable, driveSequence: {
-      steps,
-      targets,
-      move: (step, target) => change((edges) => reorderDriveSequence(edges, node.id, step, target)),
-      remove: (id) => change((edges) => edges.filter((edge) => edge.id !== id)),
-      add: (endpoint) => {
-        const target = targets.find((item) => item.endpoint === endpoint);
-        if (!target) { setStatus($t('未添加调用：请选择可用的处理入口')); return; }
-        change((edges) => addEdge({
-          id: `ed-${node.id}:out-${endpoint}`, type: 'drive',
-          source: node.id, sourceHandle: 'out', target: target.node, targetHandle: target.port,
-        }, edges));
-      },
-    } } };
-  }) : displayNodes;
+  const explicitTargets=explicitCallSource?driveSequenceTargets(displayNodes,view.edges,explicitCallSource):[];
+  const canvasNodes = explicitCallSource ? displayNodes.map(node=>{
+    const candidatePorts=explicitTargets.filter(target=>target.node===node.id).map(target=>target.port);
+    return candidatePorts.length?{...node,data:{...node.data,stepCandidatePorts:candidatePorts}}:node;
+  }):displayNodes;
   const macroDefs = activeDefinitions(doc);
   const macroCanvasNodes = canvasNodes.map(n => ({ ...n,
     hidden: !visibleForMacro(n.data.compileCondition, debug ? 'effective' : macroView, doc),
@@ -3232,6 +3205,15 @@ function Editor() {
     ? views[nodeReading.viewKey]?.nodes.find((node) => node.id === nodeReading.nodeId) : null;
   const inspectedEdge = activeEdgeInspection
     ? displayEdges.find((edge) => edge.id === activeEdgeInspection.id) : null;
+  const inspectedCall = inspectedEdge && localCalls.byEdge.get(inspectedEdge.id);
+  const changeCallOrder=(edgeId,offset)=>{
+    if(!structureEditable||activeSub?.read_only||!structureGuardRef.current())return;
+    const group=localCalls.byEdge.get(edgeId)?.group;
+    const next=reorderLocalCallGroup(view.edges,group,edgeId,offset);
+    if(next===view.edges)return;
+    updateView(activeView,v=>({...v,edges:reorderLocalCallGroup(v.edges,group,edgeId,offset)}));
+    setDirty(true);
+  };
   const editSignalLabel = (label) => {
     if (!canEdit || activeSub?.read_only || label === (inspectedEdge.data?.signalLabel || '')) return;
     updateView(activeView, (v) => ({ ...v, edges: v.edges.map((e) => e.id === inspectedEdge.id
@@ -3519,7 +3501,7 @@ function Editor() {
             onEdgeClick={(_, edge) => {
               if (debug?.component) return;
               setHighlightedExport(null);
-              if (edge.type === 'audio'
+              if (edge.type === 'audio' || edge.type === 'drive'
                 || (edge.type === 'control' && edge.data?.mismatch)) {
                 inspectEdge(edge.id);
               } else {
@@ -3602,6 +3584,22 @@ function Editor() {
             save={saveModelPort} remove={removeSubPort} /> : <>
             {!inspectedEdge && graphTiming && <GraphTiming timing={graphTiming}
               node={selectedNode?.data.graphTiming} onOpenClockTree={() => setShowClockTree(true)} /> }
+            {inspectedCall && <section className="call-order-panel" aria-label={$t('出口调用顺序')}>
+              <h4>{$t('出口调用顺序')} · {inspectedCall.group.source}:{inspectedCall.group.port}</h4>
+              <small>{$t('只调整同一出口的调用，不改变全图顺序。')}</small>
+              {!inspectedCall.group.editable&&<p role="status">{$t('当前出口跨作用域、未解析或顺序冲突，无法在本地安全重排。')}</p>}
+              <ol>{inspectedCall.group.rows.map((row,i)=><li key={row.key} className={row.ids.includes(inspectedEdge.id)?'selected-call':''}>
+                <span>{row.ordinal!=null?'#'+row.ordinal+' ':''}{row.target}:{row.targetPort}</span>
+                <button type="button" aria-label={$t('前移 {0}',[row.target+':'+row.targetPort])} disabled={!structureEditable||activeSub?.read_only||!inspectedCall.group.editable||i===0}
+                  onClick={()=>changeCallOrder(row.edge.id,-1)}>↑</button>
+                <button type="button" aria-label={$t('后移 {0}',[row.target+':'+row.targetPort])} disabled={!structureEditable||activeSub?.read_only||!inspectedCall.group.editable||i===inspectedCall.group.rows.length-1}
+                  onClick={()=>changeCallOrder(row.edge.id,1)}>↓</button>
+              </li>)}</ol>
+            </section>}
+            {!inspectedCall && inspectedEdge?.data?.localOrder && <section aria-label={$t('出口调用顺序')}>
+              <h4>{$t('出口调用顺序')} · #{inspectedEdge.data.localOrder.ordinal}</h4>
+              <small>{$t('已编译的调用位置；此出口无法在当前图中安全重排。')}</small>
+            </section>}
             {inspectedEdge?.type === 'audio' && (
               <SignalLabelPanel key={JSON.stringify([current, activeView, inspectedEdge.id])}
                 edge={inspectedEdge} editable={canEdit && !activeSub?.read_only}
