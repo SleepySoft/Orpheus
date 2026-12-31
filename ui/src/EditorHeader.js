@@ -177,7 +177,10 @@ export default function EditorHeader({ activity, project, projects, examples, ed
           </select>
         </label>
         {quick($t('调音数据'), 'tuning', $t('导入、选择和导出实际 Runtime 调音数据'), noProject)}
-        {quick($t('▶ 运行'), 'run', isSerial ? $t('连接已部署设备并开始调音会话，不下载或生成固件') : $t('保存工程，检查并构建所用组件，再通过动态 Runtime 执行'), buildReason, 'primary')}
+        {pace && !isSerial && <span className="header-pace-mode" title={$t('仅普通运行按现实时间推进，独立 C 工程仍离线验证')}>{$t('实时推进')}</span>}
+        {quick($t('▶ 运行'), 'run', isSerial ? $t('连接已部署设备并开始调音会话，不下载或生成固件') : pace
+          ? $t('普通运行：主动推进的图将按现实时间执行，可实时观察并停止')
+          : $t('保存工程，检查并构建所用组件，再通过动态 Runtime 执行'), buildReason, 'primary')}
         {quick($t('■ 停止'), 'stop', $t('停止当前运行或设备调音会话'), noProject || readOnly || (!running ? $t('当前没有运行会话') : '') || (pending ? $t('正在处理操作，请稍候') : ''), 'stop')}
       </div>
     </div>
@@ -262,7 +265,7 @@ export default function EditorHeader({ activity, project, projects, examples, ed
         <MenuGroup title={$t("独立 C 工程")}>
           {command($t('应用模板'), $t('选择平台应用外壳、调音组并导出源码或独立程序'), 'applicationTemplate', buildReason)}
           {command($t('生成独立 C 工程'), $t('导出整张图与组件源码，可用于嵌入式部署；不启动运行'), 'generate', buildReason)}
-          {command($t('生成并编译运行'), $t('生成独立工程，用本机工具链编译并验证运行'), 'runGenerated', buildReason || (isSerial ? $t('此操作使用本机工具链，请先把访问端点切回本机') : ''))}
+          {command($t('生成并编译运行（离线验证）'), $t('生成独立工程，用本机工具链尽快完成验证，不受实时推进选项控制'), 'runGenerated', buildReason || (isSerial ? $t('此操作使用本机工具链，请先把访问端点切回本机') : ''))}
           <div className="header-command"><a aria-label={$t("下载工程 ZIP")} className={!project ? 'disabled' : ''}
             href={project ? downloadUrl : undefined} aria-disabled={!project} download onClick={(event) => {
               if (!project) event.preventDefault(); else close();
@@ -271,7 +274,7 @@ export default function EditorHeader({ activity, project, projects, examples, ed
         <MenuGroup title={$t("运行选项")}>
           <label className="header-menu-check"><input type="checkbox" aria-label={$t("按现实时间推进")} checked={pace}
             disabled={!!buildReason || isSerial} onChange={(event) => actions.pace(event.target.checked)} />{$t("按现实时间推进")}
-            <small>{$t("主动推进的图按现实时间观察进度；设备节拍仍由设备驱动。")}</small></label>
+            <small>{$t("仅对顶部 ▶ 运行生效，可实时观察并停止；设备节拍仍由设备驱动。独立 C 工程始终离线验证。")}</small></label>
           <label className="header-menu-check"><input type="checkbox" aria-label={$t("调试旁路")} checked={debugMode} disabled={!!buildReason}
             onChange={(event) => invoke('debugMode', () => actions.debugMode(event.target.checked))} />{$t("调试旁路")}
             <small>{$t("忽略孤立节点和无有效时钟的残留流；保留链路仍做完整校验。修改后立即保存工程。")}</small></label>

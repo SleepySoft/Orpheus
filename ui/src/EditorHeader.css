@@ -46,6 +46,7 @@
 .header-divider { width: 1px; height: 18px; background: #ffffff26; margin: 0 4px; }
 .header-selection { display: block; width: 82px; font-size: 11px; font-variant-numeric: tabular-nums; color: #9dacc2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .header-endpoint { display: flex; align-items: center; gap: 8px; font-size: 11px; color: #b8c7dc; white-space: nowrap; }
+.header-pace-mode { color: #83e1b6; font-size: 11px; white-space: nowrap; }
 .editor-header .rt-target { width: 155px; min-width: 0; height: 30px; padding: 0 8px; font-size: 12px; border: 1px solid #50617b; border-radius: 5px; color: #e5ecf7; background: #24344e; text-overflow: ellipsis; }
 .editor-statusbar.statusbar {
   display: grid; grid-template-columns: 80px minmax(0, 1fr) 128px 130px 100px; gap: 10px; align-items: center;

@@ -132,3 +132,19 @@ test('时钟树在常用操作紧跟参数总览，只读也可查看', async ()
   render({ project: '' });
   expect(button('时钟树').disabled).toBe(true);
 });
+
+
+test('实时推进明确作用于顶部普通运行，独立 C 入口明确只做离线验证', async () => {
+  render({ execution: { ...base.execution, pace: true } });
+  expect(container.querySelector('.header-pace-mode').textContent).toBe('实时推进');
+  expect(button('▶ 运行').title).toContain('按现实时间执行');
+  click('构建与运行');
+  const generated = button('生成并编译运行（离线验证）');
+  expect(generated.textContent).toContain('不受实时推进选项控制');
+  expect(document.querySelector('[aria-label="按现实时间推进"]').closest('label').textContent).toContain('仅对顶部 ▶ 运行生效');
+  await act(async () => button('生成并编译运行（离线验证）').click());
+  expect(actions.runGenerated).toHaveBeenCalledTimes(1);
+  expect(actions.run).not.toHaveBeenCalled();
+  render({ execution: { ...base.execution, pace: false } });
+  expect(container.querySelector('.header-pace-mode')).toBeNull();
+});
