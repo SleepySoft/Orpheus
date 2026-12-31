@@ -20,6 +20,9 @@ from orpheus_core.bridge.transport import ByteTransport
 from orpheus_core.link import message
 
 MAX_LOG_LINES = 500
+# A UI observation is best effort; do not queue a live snapshot for 30 s
+# when its task has stopped or no longer reaches a publication boundary.
+LIVE_PROBE_BULK_TIMEOUT = 0.25
 
 
 class DuplexMode(str, Enum):
@@ -267,7 +270,7 @@ class BridgeSession:
         with self._condition:
             self._probes.setdefault(entry["node"], {})[entry["key"]] = value
 
-    def poll_observations(self, *, include_bulk: bool = True) -> int:
+    def poll_observations(self, *, include_bulk: bool = True, live_bulk: bool = True) -> int:
         """串行读取 Probe，离线录制结束后可跳过需要下一块边界的 BULK。"""
         updated = 0
         if self.identity_verified and self.hello and self.hello["capabilities"] & message.CAP_HOST_AUDIO:
@@ -288,14 +291,36 @@ class BridgeSession:
             except (RuntimeError, ValueError, struct.error) as exc:
                 with self._condition:
                     self._fault_error = str(exc)
+        # Even a probe that fits one frame is a concurrently changing array.
+        # Native peers that implement fragments can take its snapshot on the
+        # owning task boundary. Completed/quiesced peers are no longer changing
+        # and must not wait for a boundary that will never occur.
+        has_bulk_probe = include_bulk and any(e["kind"] == "PROBE" and e["form"] == "BULK"
+                                               for e in self._id_map)
+        live_snapshot = live_bulk and has_bulk_probe and self.capabilities.bulk_fragment
+        if live_snapshot and self.hello and self.hello["capabilities"] & message.CAP_QUIESCE:
+            try:
+                live_snapshot = self.execution_state(timeout=LIVE_PROBE_BULK_TIMEOUT, retries=0) == 0
+            except RuntimeError:
+                # Keep the safe bounded snapshot path if status is unavailable.
+                pass
         for entry in self._id_map:
+            if self._stopping and live_bulk:
+                break
             if entry["kind"] != "PROBE" or not self.running:
                 continue
             try:
                 if entry["form"] == "BULK":
                     if not include_bulk:
                         continue
-                    value = self.read_bulk(data_id=entry["id"])
+                    if (not live_snapshot and self.capabilities.bulk_fragment
+                            and entry["count"] * 4 + 8 > min(self.capabilities.max_frame, 4100)):
+                        # No boundary is available for a large finalized probe.
+                        # The legacy one-frame route cannot carry it.
+                        continue
+                    deadline = (time.monotonic() + min(self.bulk_timeout, LIVE_PROBE_BULK_TIMEOUT)
+                                if live_snapshot else None)
+                    value = self.read_bulk(data_id=entry["id"], snapshot=live_snapshot, deadline=deadline)
                     with self._condition:
                         self._probes.setdefault(entry["node"], {})[entry["key"]] = value
                     updated += 1
@@ -397,8 +422,9 @@ class BridgeSession:
         """写入一个片段，不隐式提交多项事务。"""
         self._resource_call(fingerprint, data_id, offset, len(data), data)
 
-    def execution_state(self) -> int:
-        response=self.call(message.ROUTE_EXECUTION)
+    def execution_state(self, *, timeout: float | None = None, retries: int | None = None) -> int:
+        options = {} if timeout is None and retries is None else {"timeout": timeout, "retries": retries}
+        response=self.call(message.ROUTE_EXECUTION, **options)
         self._check_ok(response,"EXECUTION")
         if len(response["payload"])!=4: raise RuntimeError("执行状态长度无效")
         state=struct.unpack("<I",response["payload"])[0]
@@ -710,6 +736,9 @@ class BridgeSession:
         node: str | None = None,
         key: str | None = None,
         data_id: int | None = None,
+        *,
+        snapshot: bool = False,
+        deadline: float | None = None,
     ) -> list[int | float]:
         if data_id is None:
             if node is None or key is None:
@@ -717,13 +746,14 @@ class BridgeSession:
             data_id = self._entry(node, key)["id"]
         entry = self._bulk_entry(data_id)
         oversized = entry["count"] * 4 + 8 > min(self.capabilities.max_frame, 4100)
-        if oversized and self.capabilities.bulk_fragment:
+        if (oversized or snapshot) and self.capabilities.bulk_fragment:
             chunk_size = self._bulk_chunk_size()
             transfer_id = self._next_transfer_id()
             total = 0
+            bounded = {"deadline": deadline} if deadline is not None else {}
             try:
                 total, _ = self._bulk_fragment(
-                    data_id, message.BULK_READ, transfer_id, 0, 0, 0,
+                    data_id, message.BULK_READ, transfer_id, 0, 0, 0, **bounded,
                 )
                 if total < 1 or total > entry["count"]:
                     raise RuntimeError("BULK 快照长度超过声明容量")
@@ -731,12 +761,12 @@ class BridgeSession:
                 for offset in range(0, total, chunk_size):
                     _, chunk = self._bulk_fragment(
                         data_id, message.BULK_READ, transfer_id, offset,
-                        min(chunk_size, total - offset), total,
+                        min(chunk_size, total - offset), total, **bounded,
                     )
                     chunks.append(chunk)
                 return message.decode_bulk(entry["type"], b"".join(chunks))
             finally:
-                self._cancel_bulk(data_id, transfer_id, total)
+                self._cancel_bulk(data_id, transfer_id, total, **bounded)
         response = self.call(data_id)
         if oversized and response["error"] and not self.capabilities.bulk_fragment:
             raise RuntimeError("Endpoint 未协商 BULK 分片能力，不能读取超限数组")
@@ -763,11 +793,20 @@ class BridgeSession:
     def _bulk_fragment(
         self, data_id: int, operation: int, transfer_id: int, offset: int,
         count: int, total: int, data: bytes = b"",
+        *, deadline: float | None = None,
     ) -> tuple[int, bytes]:
         header = message.BULK_FRAGMENT_HEADER.pack(operation, transfer_id, offset, count, total)
-        deadline = time.monotonic() + self.bulk_timeout
+        bounded = deadline is not None
+        if deadline is None:
+            deadline = time.monotonic() + self.bulk_timeout
         while True:
-            response = self.call(data_id, header + data, flags=message.FLAG_FRAGMENT)
+            call_options = {}
+            if bounded:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or (self._stopping and operation == message.BULK_READ):
+                    raise RuntimeError(f"BULK transfer_id={transfer_id} live snapshot deadline")
+                call_options = {"timeout": min(self.call_timeout, remaining), "retries": 0}
+            response = self.call(data_id, header + data, flags=message.FLAG_FRAGMENT, **call_options)
             payload = response["payload"]
             if (response["flags"] & ~message.FLAG_ERROR) != message.FLAG_FRAGMENT or len(payload) < 20:
                 raise RuntimeError("BULK 分片响应缺少分片标记或扩展头")
@@ -794,9 +833,12 @@ class BridgeSession:
                 raise RuntimeError("BULK 分片响应的数据长度不匹配")
             return echoed[4], payload[20:]
 
-    def _cancel_bulk(self, data_id: int, transfer_id: int, total: int) -> None:
+    def _cancel_bulk(self, data_id: int, transfer_id: int, total: int, *, deadline: float | None = None) -> None:
         try:
-            self._bulk_fragment(data_id, message.BULK_CANCEL, transfer_id, 0, 0, total)
+            # Live observation cleanup is also bounded; on loss the endpoint's
+            # existing transfer expiry reclaims the slot.
+            bounded = ({"deadline": time.monotonic() + 0.1} if deadline is not None else {})
+            self._bulk_fragment(data_id, message.BULK_CANCEL, transfer_id, 0, 0, total, **bounded)
         except RuntimeError as exc:
             self._log(f"BULK 事务清理失败（Endpoint 将超时回收）：{exc}")
 

@@ -13,6 +13,9 @@ import shutil
 import uuid
 import time
 import json
+import math
+import struct
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -21,6 +24,7 @@ from editor_client import EditorClient as TestClient
 from orpheus_core.compiler import GraphCompiler
 from orpheus_core.generator import CodeGenerator
 from orpheus_core.link.olink import OLINK_MSG_MAX
+from orpheus_core.link import message
 from orpheus_core.parameter_catalog import id_kind_of
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project, ProjectLoader
 from orpheus_core.registry import Registry
@@ -263,10 +267,95 @@ def test_dynamic_bridge_polls_waveform_array(
         probe_interval=0.0,
     )
     try:
+        waveform_id = next(e["id"] for e in waveform_plan.id_map
+                           if e["node"] == "scope" and e["key"] == "waveform")
+        calls = []
+        original_call = session.call
+
+        def traced(route, *args, **kwargs):
+            if route == waveform_id:
+                calls.append(kwargs.get("flags", 0))
+            return original_call(route, *args, **kwargs)
+
+        session.call = traced
+        assert session.capabilities.bulk_fragment
+        # Fill more than one history window before inspecting the real signal.
+        time.sleep(0.1)
         assert session.poll_observations() == 1
         waveform = session.snapshot()["probes"]["scope"]["waveform"]
         assert len(waveform) == 1023
         assert all(isinstance(sample, float) for sample in waveform)
+        assert calls and all(flag == message.FLAG_FRAGMENT for flag in calls)
+        # Any displaced ring seam or torn snapshot breaks a sine recurrence.
+        c = 2 * math.cos(2 * math.pi * 440 / 48000)
+        assert max(abs(waveform[i+2] - c*waveform[i+1] + waveform[i])
+                   for i in range(len(waveform)-2)) < 3e-5
+        assert max(abs(v) for v in waveform) > 0.45
+
+        # A peer without the fragment capability retains one-frame compatibility.
+        negotiated = session.capabilities
+        session.capabilities = replace(negotiated, bulk_fragment=False)
+        calls.clear()
+        assert session.poll_observations() == 1
+        assert calls == [0]
+        session.capabilities = negotiated
+
+        # Quiesced/offline small probe reads must not request another task boundary.
+        session.call(message.ROUTE_EXECUTION, struct.pack("<I", 1))
+        deadline = time.monotonic() + 1
+        while session.execution_state() != 3 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        assert session.execution_state() == 3
+        calls.clear()
+        assert session.poll_observations() == 1
+        final = session.snapshot()["probes"]["scope"]["waveform"]
+        assert calls == [0]
+        assert session.poll_observations(live_bulk=False) == 1
+        assert session.snapshot()["probes"]["scope"]["waveform"] == final
+    finally:
+        session.stop()
+
+
+@pytest.mark.skipif(
+    not (ROOT / "build" / "orpheus_runtime.exe").exists()
+    or not (ROOT / "build" / "components").exists(),
+    reason="runtime and components not built",
+)
+def test_completed_offline_waveform_poll_does_not_wait_for_another_block(tmp_path: Path, registry: Registry) -> None:
+    project = ProjectLoader().load(ROOT / "examples" / "test_fixtures" / "probe_waveform_scope.yaml")
+    plan = GraphCompiler(registry).compile(flatten_project(project))
+    plan.duration_frames = 4096
+    path = tmp_path / "offline.plan.json"
+    path.write_text(json.dumps(plan.__dict__, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "outputs").mkdir()
+    session = ProcessBridgeSession(
+        [str(ROOT / "build" / "orpheus_runtime.exe"), str(path),
+         str(ROOT / "build" / "components"), "--bridge-stdio"],
+        tmp_path, plan.id_map, expected_id_map_hash=plan.bridge_identity["id_map_hash"],
+        expected_graph_hash=plan.bridge_identity["graph_hash"], log_path=tmp_path / "offline.log",
+        probe_interval=0,
+    )
+    try:
+        deadline = time.monotonic() + 3
+        while session.execution_state() == 0 and time.monotonic() < deadline:
+            time.sleep(.01)
+        assert session.execution_state() == 1
+        calls = []
+        original_call = session.call
+        waveform_id = next(e["id"] for e in plan.id_map
+                           if e["node"] == "scope" and e["key"] == "waveform")
+        def traced(route, *args, **kwargs):
+            if route == waveform_id:
+                calls.append(kwargs.get("flags", 0))
+            return original_call(route, *args, **kwargs)
+        session.call = traced
+        assert session.poll_observations(live_bulk=False) == 1
+        assert calls == [0]
+        waveform = session.snapshot()["probes"]["scope"]["waveform"]
+        c = 2 * math.cos(2 * math.pi * 440 / 48000)
+        assert len(waveform) == 1023 and max(abs(v) for v in waveform) > .45
+        assert max(abs(waveform[i+2] - c*waveform[i+1] + waveform[i])
+                   for i in range(len(waveform)-2)) < 3e-5
     finally:
         session.stop()
 
@@ -310,6 +399,18 @@ def test_dynamic_bridge_reads_spectrum_array(
         spectrum = session.read_bulk(data_id=spectrum_id)
         assert len(spectrum) == 1023
         assert all(isinstance(magnitude, float) for magnitude in spectrum)
+        calls = []
+        original_call = session.call
+        def traced(route, *args, **kwargs):
+            if route == spectrum_id:
+                calls.append(kwargs.get("flags", 0))
+            return original_call(route, *args, **kwargs)
+        session.call = traced
+        time.sleep(0.1)
+        assert session.poll_observations() >= 1
+        observed = session.snapshot()["probes"]["spectrum"]["spectrum"]
+        assert len(observed) == 1023 and all(math.isfinite(v) and v >= 0 for v in observed)
+        assert calls and all(flag == message.FLAG_FRAGMENT for flag in calls)
     finally:
         session.stop()
 

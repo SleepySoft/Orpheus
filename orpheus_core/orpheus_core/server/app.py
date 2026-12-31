@@ -415,7 +415,7 @@ def create_app(project_root: Path, *,
             session.poll_faults()
             if state != 2:
                 # 录制已保留选定的数组，停止推进后无法再为 BULK 创建下一块快照。
-                session.poll_observations(include_bulk="--observe-config" not in argv)
+                session.poll_observations(include_bulk="--observe-config" not in argv, live_bulk=False)
             snapshot = session.snapshot()
         except Exception:
             session.stop(timeout=1)

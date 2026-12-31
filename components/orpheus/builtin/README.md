@@ -178,7 +178,7 @@ python scripts/update_builtin_component_index.py
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
-| [波形观察](probe_waveform/README.md) | `probe_waveform` | 逐次保存第0通道的1023槽环形波形，观测后显式交付直通音频；不是文件录制、延迟线或算法反馈存储 | — | 原图、宿主、设备/合成 | 常用 / 无平台限制 |
+| [波形观察](probe_waveform/README.md) | `probe_waveform` | 持续保存第0通道最近1023帧按时间排序的波形，观测后显式交付直通音频；不是文件录制、延迟线或算法反馈存储 | — | 原图、宿主、设备/合成 | 常用 / 无平台限制 |
 | [RMS电平表](probe_rms/README.md) | `probe_rms` | 对音频块所有通道的样本合并计算一个线性RMS，经rms读回；不是逐通道电平表 | — | 原图、宿主、设备/合成 | 常用 / 无平台限制 |
 | [峰值电平表](probe_peak/README.md) | `probe_peak` | 对音频块所有通道的样本取一个绝对峰值，经peak读回；不是逐通道电平表 | — | 原图、宿主、设备/合成 | 常用 / 无平台限制 |
 | [FFT频谱观察](probe_spectrum/README.md) | `probe_spectrum` | 累积第0通道的Hann窗口并读回1023点幅度频谱，观测后显式交付直通音频；仅用于界面观测，不提供频域算法数据端口 | — | 未列入 | 常用 / 无平台限制 |

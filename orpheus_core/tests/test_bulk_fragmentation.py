@@ -35,6 +35,35 @@ def test_bulk_timeout_must_be_finite_positive(timeout):
         transport.close()
 
 
+def test_live_small_probe_deadline_cancels_instead_of_waiting_for_stopped_task(monkeypatch):
+    from orpheus_core.bridge.core import BridgeCapabilities
+
+    probe = {"id": 1, "node": "scope", "key": "waveform", "kind": "PROBE",
+             "form": "BULK", "type": "float", "count": 1023}
+    session = BridgeSession(StreamTransport(io.BytesIO(), io.BytesIO()), LengthPrefixCodec(), [probe],
+                            capabilities=BridgeCapabilities(bulk_fragment=True), bulk_timeout=30)
+    try:
+        calls = []
+        def call(route, payload=b"", **kwargs):
+            fields = message.BULK_FRAGMENT_HEADER.unpack(payload)
+            calls.append((fields[0], kwargs))
+            assert route == probe["id"] and kwargs["flags"] == message.FLAG_FRAGMENT
+            if fields[0] == message.BULK_CANCEL:
+                return {"flags": message.FLAG_FRAGMENT, "error": False, "payload": payload}
+            return {"flags": message.FLAG_FRAGMENT | message.FLAG_ERROR, "error": True,
+                    "payload": payload + message.BULK_FRAGMENT_HEADER.pack(message.BULK_BUSY, 0, 0, 0, 0)[:4]}
+
+        monkeypatch.setattr(session, "call", call)
+        begin = time.monotonic()
+        with pytest.raises(RuntimeError, match="超时|deadline"):
+            session.read_bulk(data_id=probe["id"], snapshot=True, deadline=begin + .025)
+        assert time.monotonic() - begin < 0.5
+        assert calls[-1][0] == message.BULK_CANCEL
+        assert all(options["retries"] == 0 for _, options in calls)
+    finally:
+        session.close()
+
+
 @pytest.fixture(scope="module", params=["off", "auto"])
 def fragment_backends(tmp_path_factory, request):
     from test_generated_double_bank import _build

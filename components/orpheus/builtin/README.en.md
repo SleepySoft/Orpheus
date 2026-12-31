@@ -112,7 +112,7 @@ Each entry links to the component README in this language (`README.en.md`).
 | [RMS level meter](probe_rms/README.en.md) | `probe_rms` | Computes one linear RMS across all channels/samples of the audio block, read back via rms; not a per-channel meter |
 | [Single-ended noise feature detection](noise_detector/README.en.md) | `noise_detector` | Spectral flatness, noise floor, same-channel spikes and cumulative clipping ratio of explicit FFT windows and batches; pass-through with delivery; JSON generated only in non-realtime getter |
 | [Sweep response recorder](sweep_record/README.en.md) | `sweep_record` | Bins the RMS of the first channel of each real delivery on the configured timeline; audio is pass-through; generates no excitation and is not standard transfer function or WAV recording |
-| [Waveform observation](probe_waveform/README.en.md) | `probe_waveform` | Stores a 1023-slot ring waveform of channel 0 per delivery, explicitly delivering pass-through audio after observation; not file recording, delay line or algorithm feedback storage |
+| [Waveform observation](probe_waveform/README.en.md) | `probe_waveform` | Stores the latest 1023 channel-0 samples in chronological order per delivery, explicitly delivering pass-through audio after observation; not file recording, delay line or algorithm feedback storage |
 | [Bulk value probe](probe_bulk/README.en.md) | `probe_bulk` | Copies f32 bulk into read-only probe, up to 1024 numbers; no audio conversion |
 
 ## Math & Arrays

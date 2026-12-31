@@ -4,7 +4,9 @@ Component ID: `orpheus.builtin.probe_waveform`.
 
 ## Overview
 
-Stores a 1023-slot ring waveform of channel 0 per delivery, explicitly delivering pass-through audio after observation; not file recording, delay line or algorithm feedback storage. reset keeps observation, prepare clears.
+Stores the latest 1023 samples of channel 0 in chronological order (oldest to newest; zero-padded on the left before the window is full), explicitly delivering pass-through audio after observation; not file recording, delay line or algorithm feedback storage. reset keeps observation, prepare clears.
+
+A block shifts the retained history at most once, then appends at most 1023 channel-0 samples (for a larger block, only its newest 1023 samples are kept). Live PROBE polling negotiates fragmented Bridge BULK snapshots at task block boundaries even for this single-frame array, with a bounded wait. Completed/quiesced tasks use stable direct reads for small arrays; a legacy host without fragment support falls back to single-frame reads. Legacy direct reads and custom Runtime raw-slot readers must serialize with processing for coherence; the array is not independently atomic. The observation adds up to roughly 4 KiB of window movement per delivery; no per-sample whole-window shifts or per-delivery allocations. Very small block sizes therefore carry a fixed O(1023) per-block cost.
 
 ## Ports
 

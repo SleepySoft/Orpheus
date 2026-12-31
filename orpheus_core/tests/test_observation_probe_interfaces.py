@@ -64,23 +64,21 @@ def snapshots(frames, requested):
     size = 64
     while size < requested:
         size *= 2
-    ring = [0.0] * 1023
-    head = 0
+    waveform = [0.0] * 1023
     complete = []
     spectra = np.zeros(1023)
     waveforms, spectrums = [], []
     for call in range(4):
         samples = [((frame * 17) % 103 - 51) * .03125 + call * .125 for frame in range(frames)]
+        waveform = (waveform + samples)[-1023:]
         for sample in samples:
-            ring[head] = sample
-            head = (head + 1) % 1023
             complete.append(sample)
             if len(complete) == size:
                 bins = 2 * np.abs(np.fft.rfft(np.asarray(complete) * np.hanning(size)))[:size // 2] / size
                 spectra = np.interp(np.linspace(0, size // 2 - 1, 1023), np.arange(size // 2), bins)
                 complete.clear()
         if call % 2:
-            waveforms.append(list(ring))
+            waveforms.append(list(waveform))
             spectrums.append(spectra.tolist())
     return waveforms, spectrums
 
@@ -90,7 +88,7 @@ def c_rows(rows):
 
 
 @pytest.mark.parametrize("channels,frames,window", [
-    (1, 1, 64), (3, 53, 65), (2, 129, 64), (32, 4096, 4096),
+    (1, 1, 64), (3, 53, 65), (2, 129, 64), (3, 300, 65), (1, 1023, 64), (32, 4096, 4096),
 ])
 def test_observation_chain_four_entries(tmp_path, channels, frames, window):
     source = create_component(tmp_path, "observation_source", {
