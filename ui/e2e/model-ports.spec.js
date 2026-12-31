@@ -133,6 +133,18 @@ test('普通复合定义可在环境和模型间复用且保留公开端口', as
     await expect(instance).toHaveCount(1);
     await expect(instance.locator('[data-handleid="in"]')).toBeVisible();
     await expect(instance.locator('[data-handleid="out"]')).toBeVisible();
+    // Unlike model/environment pages, ordinary component definitions start folded.
+    await page.getByRole('button', { name: '工程导航', exact: true }).click();
+    const nav = page.locator('.ws-project');
+    await nav.locator('.ws-heading button').filter({ hasText: '工程组件' }).click();
+    for (const [name, id] of [['普通复合组件', 'inner'], ['环境专用复合组件', 'source']]) {
+      await nav.getByRole('button', { name: '打开工程组件 ' + name, exact: true }).click();
+      await nav.getByRole('button', { name: '展开 ' + name, exact: true }).click();
+      await nav.locator('.ws-entry.selected').locator('..').locator('.ws-leaf').click();
+      await expect(nav).toBeVisible();
+      await expect(page.locator('.library-panel')).toBeHidden();
+      await expect(page.locator('.react-flow__node.selected')).toHaveAttribute('data-id', id);
+    }
   } finally {
     await page.close();
     await request.delete(url);

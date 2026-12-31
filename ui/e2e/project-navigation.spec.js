@@ -46,3 +46,58 @@ test('工程导航定位实例保留导航并选中画布节点', async ({ page,
     await request.delete(url);
   }
 });
+
+for (const example of ['19_ehc_learning', '20_rnc_learning']) {
+  test(`${example} 工程导航各页面与实例选择不改变侧栏`, async ({ page, request }) => {
+    test.setTimeout(120000);
+    const name = 'e2e_navigation_learning_' + Date.now();
+    const url = '/api/projects/' + name;
+    try {
+      const created = await request.post('/api/projects', { data: { name, from_example: example } });
+      expect(created.ok(), await created.text()).toBeTruthy();
+      await page.route('**/api/projects', route => route.fulfill({ json: [{ name }] }));
+      await page.goto('/');
+      const sidebar = page.locator('.side-panel-left');
+      const nav = sidebar.locator('.ws-project');
+      const navigation = sidebar.getByRole('button', { name: '工程导航', exact: true });
+      const assertNavigation = async () => {
+        await expect(navigation).toHaveClass(/active/);
+        await expect(nav).toBeVisible();
+        await expect(sidebar.locator('.library-panel')).toBeHidden();
+      };
+      await navigation.click();
+      const entries = nav.locator('.ws-entry');
+      await expect(entries).toHaveCount(5);
+      // Four environments and model definition. Keep default autosave on, and
+      // exercise both page-level and leaf-level navigation on real examples.
+      for (let i = 0; i < 5; i++) {
+        const entry = entries.nth(i);
+        await entry.locator('.ws-open').click();
+        await assertNavigation();
+        await expect(entry).toHaveClass(/selected/);
+        const expand = entry.locator('.ws-child');
+        if (await expand.getAttribute('aria-expanded') === 'false') await expand.click();
+        const leaves = entry.locator('..').locator('.ws-leaf');
+        expect(await leaves.count()).toBeGreaterThan(0);
+        for (const leaf of [leaves.first(), leaves.last()]) {
+          await leaf.click();
+          await assertNavigation();
+          await expect(leaf).toHaveAttribute('aria-pressed', 'true');
+          await expect(page.locator('.react-flow__node.selected')).toHaveCount(1);
+        }
+      }
+      // Cross-page leaf selection even when different environments reuse IDs.
+      for (const i of [0, 3, 1, 4, 0]) {
+        const entry = entries.nth(i);
+        const leaf = entry.locator('..').locator('.ws-leaf').first();
+        await leaf.click();
+        await assertNavigation();
+        await expect(entry).toHaveClass(/selected/);
+        await expect(leaf).toHaveAttribute('aria-pressed', 'true');
+      }
+    } finally {
+      await page.close();
+      await request.delete(url);
+    }
+  });
+}
