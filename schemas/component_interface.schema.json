@@ -193,9 +193,11 @@
           "type": "boolean",
           "description": "仅用于非驱动 latest BULK 输入；允许有效长度为零，算法读取前须自行确认完整 payload 就绪。"
         },
-        "logical_type": {"enum": ["f32", "complex<f32>"]},
-        "semantic": {"enum": ["scalar", "vector", "matrix"]},
-        "shape": {"type": "array", "maxItems": 2, "items": {"oneOf": [{"type": "integer", "minimum": 1, "maximum": 4294967294}, {"type": "string", "pattern": "^(?:param:[A-Za-z][A-Za-z0-9_]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))*|[1-9][0-9]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))+)$"}]}},
+        "logical_type": {"enum": ["f32", "complex<f32>", "i32", "bool"]},
+        "logical_layout": {"enum": ["row_major_block", "halfcomplex", "ri_split_channels"]},
+        "axes": {"type": "array", "maxItems": 3, "uniqueItems": true, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"}},
+        "semantic": {"enum": ["scalar", "vector", "matrix", "tensor"]},
+        "shape": {"type": "array", "maxItems": 3, "items": {"oneOf": [{"type": "integer", "minimum": 1, "maximum": 4294967294}, {"type": "string", "pattern": "^(?:rfft_bins:param:[A-Za-z][A-Za-z0-9_]*|param:[A-Za-z][A-Za-z0-9_]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))*|[1-9][0-9]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))+)$"}]}},
         "unit": {"type": "string", "minLength": 1, "maxLength": 128},
         "layout": {"type": "string", "description": "非音频布局标签；halfcomplex 仅允许带正 frame_size 的显式 f32 BULK 载荷。"},
         "frame_size": {"oneOf": [
@@ -209,13 +211,21 @@
         }
       },
       "allOf": [
-        {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}, {"required": ["logical_type"]}]}, "then": {"required": ["type"], "properties": {"type": {"enum": ["audio", "bulk"]}}}},
-        {"if": {"required": ["type"], "properties": {"type": {"const": "audio"}}, "anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}, {"required": ["logical_type"]}]}, "then": {"required": ["logical_type", "semantic", "shape"]}},
-        {"if": {"required": ["logical_type"]}, "then": {"required": ["semantic", "shape"], "properties": {"sample_format": {"const": "f32"}, "format": {"const": "f32"}, "layout": {"not": {"const": "halfcomplex"}}}}},
+        {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}, {"required": ["logical_type"]}, {"required": ["logical_layout"]}, {"required": ["axes"]}]}, "then": {"required": ["type"], "properties": {"type": {"enum": ["audio", "bulk"]}}}},
+        {"if": {"required": ["type"], "properties": {"type": {"const": "audio"}}, "anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}, {"required": ["logical_type"]}, {"required": ["logical_layout"]}, {"required": ["axes"]}]}, "then": {"required": ["logical_type", "semantic", "shape"]}},
+        {"if": {"required": ["logical_type"]}, "then": {"required": ["semantic", "shape"]}},
+        {"if": {"required": ["logical_type"], "properties": {"logical_type": {"enum": ["f32", "complex<f32>"]}}}, "then": {"properties": {"sample_format": {"const": "f32"}, "format": {"const": "f32"}}}},
+        {"if": {"required": ["logical_type"], "properties": {"logical_type": {"enum": ["i32", "bool"]}}}, "then": {"properties": {"type": {"const": "bulk"}, "sample_format": {"const": "i32"}, "format": {"const": "i32"}}}},
+        {"if": {"required": ["logical_type", "layout"], "properties": {"layout": {"const": "halfcomplex"}}}, "then": {"required": ["logical_layout"], "properties": {"logical_layout": {"const": "halfcomplex"}}}},
+        {"if": {"required": ["logical_layout"]}, "then": {"required": ["logical_type", "semantic", "shape"]}},
+        {"if": {"required": ["logical_layout"], "properties": {"logical_layout": {"enum": ["halfcomplex", "ri_split_channels"]}}}, "then": {"properties": {"logical_type": {"const": "complex<f32>"}}}},
+        {"if": {"required": ["logical_layout"], "properties": {"logical_layout": {"const": "halfcomplex"}}}, "then": {"properties": {"semantic": {"const": "tensor"}}}},
+        {"if": {"required": ["axes"]}, "then": {"required": ["semantic", "shape"]}},
         {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}]}, "then": {"required": ["semantic", "shape"]}},
         {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "scalar"}}}, "then": {"properties": {"shape": {"minItems": 0, "maxItems": 0}}}},
         {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "vector"}}}, "then": {"properties": {"shape": {"minItems": 1, "maxItems": 1}}}},
         {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "matrix"}}}, "then": {"properties": {"shape": {"minItems": 2, "maxItems": 2}}}},
+        {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "tensor"}}}, "then": {"properties": {"shape": {"minItems": 3, "maxItems": 3}}}},
         {"if": {"required": ["host_binding"]}, "then": {
           "properties": {"type": {"const": "audio"}, "sample_format": {"const": "f32"}}
         }},

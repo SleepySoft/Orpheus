@@ -68,3 +68,19 @@ timing: latest。
 - 公开示例系列 76/76 编译及代码生成，EHC 12000 块动态和生成路径 3 个 WAV 逐字节一致、75 个观测值一致；四组物理闭环实验和运行时 RPM/参数注入回归通过。
 - 后端 74 项定向测试含形状、类型、旧端口、接口映射、观察原始数据；实际旧版本原生 JSONL 录波 60 行、1920 帧，验证源计划身份并恢复逐轨逻辑声明，未改原生格式。
 - 公共 EHC 浏览器真实检查图、重新加载并确认 R/B/W 与 MIC 显示差异，另有调试数值及回放单位测试。未进行真实声卡和硬件部署验证。
+
+
+## Extension: integer state and fixed spectral / whole-block layouts
+
+This extension preserves all transport fields, native buffers, scheduling and Data IDs. Logical metadata does participate in plan/graph identity, preventing stale observation or parameter interpretations, but never adds a runtime slot.
+
+- Explicit logical types: f32, complex<f32>, i32, bool. i32 and bool require BULK physical sample_format i32; a bool declaration is a promise that the algorithm produces/accepts 0 or 1, not a coercion.
+- Semantic scalar/vector/matrix/tensor means exactly rank 0/1/2/3 respectively. Optional axes are unique lowercase identifiers, one per dimension, descriptive labels only (not a connection equality rule).
+- Absent logical_layout retains the original ABI-7 metadata rule: audio shape is per-sample, BULK shape is whole payload. Complex elements have adjacent Re/Im words.
+- Explicit row_major_block describes the entire payload even on legacy audio transport; shape product (times two for complex) equals channels * frames. Time/window axes belong to the array rather than a continuous PCM timeline.
+- Explicit halfcomplex describes the positive real-FFT spectrum with axes [batch, bin, channel], shape [B, N/2+1, C]. rfft_bins:param:fft_size is a restricted dimension helper, not general arithmetic. DC and Nyquist are real; for 0 < k < N/2, Re is at (b*N+k)*C+c and Im at (b*N+N-k)*C+c. The physical allocation is B*N*C, not 2*B*(N/2+1)*C. Existing BULK layout/frame_size stay intact.
+- Explicit ri_split_channels describes a matrix/tensor with final channel axis C and each preceding element's components stored as [C Re][C Im]. For element e, part p (0/1), channel c, storage index = (e*2+p)*C+c. This is not adjacent Re/Im when C > 1.
+- Fixed declarations require matching semantic/shape/logical_type/logical_layout when both sides are known. Unknown legacy inputs remain compatible, with no claim of a known logical layout. Generic buffer operations and parameter-dependent output modes remain untyped unless their actual behavior establishes a truthfully parameterized contract.
+- Whole-block and complex packets are not presented as PCM or permitted in live audio recording. Offline inspection preserves actual raw words and records the capture-time logical metadata. Model/environment PCM and state APIs do not gain new cross-model storage encodings; unsupported layouts and non-f32 model state are explicitly rejected.
+
+Private or arbitrary split-plane-column-major layouts are not covered by the three fixed logical_layout encodings. Keep them untyped unless a separately tested contract exists.

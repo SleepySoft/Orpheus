@@ -58,6 +58,8 @@ def contract(instance, bindings):
             if sig.get("sample_format", "f32") != "f32" or port["channels"] * port["block_size"] > 8192:
                 raise CompileError(f"模型端口 {instance}:{key} 需要交错 f32，每块不超过 8192 个样本")
             port.update(sample_format="f32", samples=port["channels"] * port["block_size"])
+            if sig.get("logical_layout") is not None:
+                raise CompileError(f"Model audio port {instance}:{key}: whole-block layouts are not yet supported")
             try:
                 # A model audio boundary has fixed numerical channel/rate
                 # extents. Its logical shape must be fixed as well.
@@ -66,8 +68,8 @@ def contract(instance, bindings):
                 raise CompileError(f"Model audio port {instance}:{key}: {exc}") from exc
             port.update(metadata)
         elif kind == "bulk":
-            if sig.get("logical_type") == "complex<f32>":
-                raise CompileError(f"Model state port {instance}:{key}: complex<f32> state is not yet supported")
+            if sig.get("logical_type", "f32") != "f32" or sig.get("logical_layout") is not None:
+                raise CompileError(f"Model state port {instance}:{key}: {sig.get('logical_type')} state is not yet supported")
             # A value payload has storage extents, not a sampling cadence. The
             # consumer's task determines when it reads the latest publication.
             for field, limit in (("channels", 128), ("block_size", 1024)):
@@ -91,6 +93,8 @@ def contract(instance, bindings):
                 port["unit"] = sig["unit"]
             if "logical_type" in sig:
                 port["logical_type"] = sig["logical_type"]
+            if "axes" in sig:
+                port["axes"] = sig["axes"]
             if port["direction"] == "input":
                 if sig.get("timing") != "latest" or sig.get("process") is not False:
                     raise CompileError(f"模型状态输入 {instance}:{key} 必须是非驱动 latest")

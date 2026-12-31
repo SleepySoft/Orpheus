@@ -315,3 +315,78 @@ def test_recorded_task_counter_metadata_matches_native_shape():
     header=dict(record="header",schema=1,tracks=[{**selector,"dtype":"u64","channels":1,"frame_capacity":1}],
                 max_bytes=131072,**identity)
     assert recorded_track_metadata(BytesIO((json.dumps(header)+"\n").encode()),config)==[metadata]
+
+
+def test_extended_fixed_layout_types_and_invalid_payloads():
+    from orpheus_core.port_metadata import resolve_port_metadata, validate_port_metadata
+    shape = ["param:batches", "rfft_bins:param:fft_size", "param:channels"]
+    p = dict(type="audio", sample_format="f32", logical_type="complex<f32>",
+             semantic="tensor", shape=shape, axes=["batch", "bin", "channel"],
+             logical_layout="halfcomplex")
+    params = {"param:batches": 2, "param:fft_size": 8, "param:channels": 3}
+    actual = resolve_port_metadata(p, params.get, 48, channels=3, frames=16)
+    assert actual["shape"] == [2, 5, 3]
+    with pytest.raises(ValueError, match="FFT frame/batch"):
+        resolve_port_metadata(p, params.get, 48, channels=3, frames=8)
+    with pytest.raises(ValueError, match="channel axis"):
+        resolve_port_metadata(p, params.get, 48, channels=2, frames=16)
+    params["param:fft_size"] = 7
+    with pytest.raises(ValueError):
+        resolve_port_metadata(p, params.get, 48, channels=3, frames=16)
+    with pytest.raises(ValueError, match="halfcomplex requires tensor"):
+        validate_port_metadata({**p, "semantic":"matrix", "shape":[2,3],"axes":["bin","channel"]})
+    with pytest.raises(ValueError, match="axes"):
+        validate_port_metadata({**p, "axes":["bin","bin","channel"]})
+    ri = dict(type="bulk", sample_format="f32", logical_type="complex<f32>",
+              semantic="tensor", shape=[2,5,3], logical_layout="ri_split_channels")
+    assert resolve_port_metadata(ri, lambda x:x, 60, channels=3, frames=20)["shape"] == [2,5,3]
+    with pytest.raises(ValueError,match="physical channels"):
+        resolve_port_metadata(ri, lambda x:x, 60, channels=2, frames=30)
+    for logical in ("i32","bool"):
+        int_port = dict(type="bulk",sample_format="i32",logical_type=logical,semantic="scalar",shape=[])
+        assert resolve_port_metadata(int_port, lambda x:x, 1)["logical_type"]==logical
+        with pytest.raises(ValueError,match="i32 physical"):
+            validate_port_metadata({**int_port,"sample_format":"f32"})
+
+
+def test_fft_declarations_actual_builtin_default_payloads():
+    schema=json.loads((ROOT/"schemas/component_interface.schema.json").read_text(encoding="utf-8"))
+    half=dict(logical_type="complex<f32>",semantic="tensor",
+              shape=["param:batches","rfft_bins:param:fft_size","param:channels"],
+              axes=["batch","bin","channel"],logical_layout="halfcomplex")
+    for name, ports in {
+        "rfft":["spectrum"], "ifft":["in","spectrum"],
+        "halfcomplex_decode":["in","spectrum"], "halfcomplex_encode":["out","spectrum"]
+    }.items():
+        raw=yaml.safe_load((ROOT/f"components/orpheus/builtin/{name}/component.yaml").read_text(encoding="utf-8"))
+        for port in ports: raw["interfaces"][port].update(half)
+        jsonschema.validate(raw,schema)
+        normal=normalize_component_definition(raw)
+        for port in normal["ports"]:
+            if port["id"] in ports:
+                assert port["logical_layout"]=="halfcomplex"
+
+
+def test_whole_block_audio_plan_preserves_transport_and_layout_compatibility(registry):
+    project=complex_audio_graph()
+    source=registry.get("orpheus.builtin.signal_gen")
+    target=registry.get("orpheus.builtin.probe_waveform")
+    original=GraphCompiler(registry).compile(project)
+    whole=dict(logical_type="f32", semantic="matrix", shape=[32,2], axes=["sample","channel"],logical_layout="row_major_block")
+    metadata(source,"out",**whole)
+    metadata(target,"in",**{**whole,"axes":["time","channel"]})
+    plan=GraphCompiler(registry).compile(project)
+    sig=plan.node_configs["source"]["port_signatures"]["out"]
+    assert sig["shape"]==[32,2] and sig["logical_layout"]=="row_major_block"
+    assert sig["axes"]==["sample","channel"]
+    assert (sig["channels"],sig["frames"],sig["sample_rate"])==(2,32,48000)
+    assert plan.execution_order==original.execution_order and plan.call_graph==original.call_graph
+    assert plan.bridge_identity['id_map_hash']==original.bridge_identity['id_map_hash']
+    preview=preview_interfaces(project,registry)
+    out=next(p for p in preview["nodes"]["source"]["ports"] if p["id"]=="out")
+    assert out["axes"]==["sample","channel"] and out["logical_layout"]=="row_major_block"
+    metadata(target,"in",logical_type="f32", semantic="vector",shape=[2],axes=["channel"],logical_layout=None)
+    # Remove explicit null to emulate legacy per-frame typed endpoint.
+    next(p for p in target.manifest["ports"] if p["id"]=="in").pop("logical_layout")
+    with pytest.raises(CompileError,match="logical_layout mismatch"):
+        GraphCompiler(registry).compile(project)

@@ -28,3 +28,26 @@ complex<f32> 的实际数值为成对的 Re、Im，以逻辑元素顺序连续�
 复数外部最新状态端口的初始化、独立模型 API 与热写另行扩展。
 
 实时录波首阶段仍限普通实数采样流，显式复数端口不作为实时录波目标；可以在单步调试中查看 Re/Im，离线观测在同次请求记录中冻结逻辑声明，回看前核对原生头的计划身份、轨道和物理尺寸。旧录波原始 JSONL 未保存逻辑声明时继续按物理格式回看。
+
+
+## Fixed spectral and whole-block examples
+
+For a 2-batch, 8-point, 3-channel real FFT spectrum, the following declaration describes 2 x 5 x 3 logical complex bins stored in only 2 x 8 x 3 f32 words (DC/Nyquist imaginary parts are implicit zero). The legacy BULK payload layout remains unchanged.
+
+\`\`\`yaml
+out:
+  direction: output
+  type: bulk
+  sample_format: f32
+  channels: "param:channels"
+  block_size: "param:fft_size*param:batches"
+  layout: halfcomplex
+  frame_size: "param:fft_size"
+  logical_type: complex<f32>
+  semantic: tensor
+  shape: ["param:batches", "rfft_bins:param:fft_size", "param:channels"]
+  axes: [batch, bin, channel]
+  logical_layout: halfcomplex
+\`\`\`
+
+A fully expanded complex packet with the indexing [batch][bin][part][channel] instead declares the same mathematical axes with actual bin count and logical_layout: ri_split_channels. A row-major overlapped window uses f32, tensor, shape [window count, frame size, channels] and logical_layout: row_major_block. A plain integer state can use sample_format: i32, logical_type: i32, semantic: scalar, shape: []; use bool only when values are exactly binary integers. Do not infer any of these from a physical channel count.

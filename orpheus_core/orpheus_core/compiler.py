@@ -55,6 +55,8 @@ class ResolvedPort:
     shape: tuple[int, ...] | None = None
     unit: str | None = None
     logical_type: str | None = None
+    logical_layout: str | None = None
+    axes: tuple[str, ...] | None = None
 
 
 def port_signature_to_dict(port: ResolvedPort) -> dict[str, Any]:
@@ -69,6 +71,8 @@ def port_signature_to_dict(port: ResolvedPort) -> dict[str, Any]:
         **({"semantic": port.semantic, "shape": list(port.shape)} if port.semantic is not None else {}),
         **({"unit": port.unit} if port.unit is not None else {}),
         **({"logical_type": port.logical_type} if port.logical_type is not None else {}),
+        **({"logical_layout": port.logical_layout} if port.logical_layout is not None else {}),
+        **({"axes": list(port.axes)} if port.axes is not None else {}),
     }
 
 
@@ -97,6 +101,8 @@ def _connection_differences(
         label = source.type.upper()
         if left_type is not None and right_type is not None:
             fields.append(("logical_type", left_type, right_type, f"{label} logical_type mismatch"))
+            fields.append(("logical_layout", source.logical_layout, target.logical_layout,
+                           f"{label} logical_layout mismatch"))
         for key in ("semantic", "shape", "unit"):
             left, right = getattr(source, key), getattr(target, key)
             if left is not None and right is not None:
@@ -336,6 +342,8 @@ def _resolve_port_signature(
         shape=tuple(metadata["shape"]) if "shape" in metadata else None,
         unit=metadata.get("unit"),
         logical_type=metadata.get("logical_type"),
+        logical_layout=metadata.get("logical_layout"),
+        axes=tuple(metadata["axes"]) if "axes" in metadata else None,
     )
 
 
@@ -900,7 +908,8 @@ class GraphCompiler:
                 if port.shape is not None:
                     try:
                         validate_payload_shape(port.type, port.shape, port.logical_type,
-                                               physical_payload_count(port.type, port.channels, port.block_size))
+                                               physical_payload_count(port.type, port.channels, port.block_size, port.logical_layout),
+                                               port.logical_layout, channels=port.channels, frames=port.block_size)
                     except ValueError as exc:
                         raise NodeSignatureError(node_id, f"{key}: {exc}") from exc
                 if ("layout" in pm or "frame_size" in pm) and port.type == "audio":
@@ -929,6 +938,8 @@ class GraphCompiler:
                         f"节点 {node_id} 端口 {pm['id']}：帧结构 {size} 必须为整除"
                         f"数据长度 {port.block_size} 的正整数"
                     )
+                if port.logical_layout == "halfcomplex" and int(size) != 2 * (port.shape[1] - 1):
+                    raise CompileError(f"{key}: halfcomplex frame_size differs from logical bin axis")
                 resolved_ports[key] = replace(port, frame_size=int(size))
 
         return in_frames
@@ -985,7 +996,8 @@ class GraphCompiler:
             metadata = resolve_port_metadata({**declared, "type": port.type, "sample_format": port.sample_format,
                                               **({"layout": port.layout} if port.layout else {})},
                 lambda value: _resolve_value(value, binding["node"], node_task(binding["node"]), exact=True),
-                physical_payload_count(port.type, port.channels, port.block_size))
+                physical_payload_count(port.type, port.channels, port.block_size, declared.get("logical_layout")),
+                channels=port.channels, frames=port.block_size)
         except ValueError as exc:
             raise CompileError(f"接口 {binding['origin']}：{exc}") from exc
         # A public contract may describe an untyped leaf, never override its declared meaning.
@@ -994,10 +1006,14 @@ class GraphCompiler:
         if declared_type is not None and leaf_type is not None and declared_type != leaf_type:
             raise CompileError(f"{binding['origin']}: {port.type.upper()} logical_type mismatch: "
                                f"{declared_type} != {endpoint} {leaf_type}")
+        if declared_type is not None and leaf_type is not None and metadata.get("logical_layout") != port.logical_layout:
+            raise CompileError(f"{binding['origin']}: {port.type.upper()} logical_layout mismatch")
         updates = {}
         for key, value in metadata.items():
-            value = tuple(value) if key == "shape" else value
+            value = tuple(value) if key in ("shape", "axes") else value
             current = getattr(port, key)
+            if key == "axes" and current is not None:
+                continue  # descriptive axis names are not wiring compatibility rules
             if current is not None and current != value:
                 raise CompileError(f"接口 {binding['origin']} 的 {port.type.upper()} {key} 声明 {value} 与实现 "
                                    f"{endpoint} 的实际值 {current} 不一致")
@@ -1884,7 +1900,7 @@ class GraphCompiler:
                 **({"initially_empty": True} if str(conn.from_ref) in initially_empty_sources else {}),
                 **({"layout": from_port.layout} if from_port.layout is not None else {}),
                 **({"frame_size": from_port.frame_size} if from_port.frame_size is not None else {}),
-                **{name: (list(value) if name == "shape" else value)
+                **{name: (list(value) if name in ("shape", "axes") else value)
                    for name in PORT_METADATA
                    if (value := getattr(from_port, name)) is not None},
                 **({"rate_bridge": True} if merging else {}),

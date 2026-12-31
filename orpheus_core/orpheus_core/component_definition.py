@@ -844,9 +844,9 @@ def _validate(raw):
         channels = default_signature(key, "channels") if "channels" in item else (None if item.get("type") == "audio" else 1)
         frames = default_signature(key, "block_size") if "block_size" in item else 1
         try:
-            count = (channels if item.get("type") == "audio" else
-                     physical_payload_count("bulk", channels, frames) if channels is not None and frames is not None else None)
-            resolve_port_metadata(item, dimension, count)
+            count = (physical_payload_count(item.get("type"), channels, frames, item.get("logical_layout"))
+                     if channels is not None and frames is not None else None)
+            resolve_port_metadata(item, dimension, count, channels=channels, frames=frames)
         except ValueError as exc:
             _fail(str(exc), f"interfaces.{key}.shape")
     slot_keys = set()
