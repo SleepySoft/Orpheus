@@ -906,8 +906,28 @@ export function viewsToDoc(views, subsMeta, baseDoc) {
   return doc;
 }
 
+// Only explicit NodeResizer changes become layout choices. Observer measurements
+// (including canvas density changes) never persist an accidental geometry.
+export function manualNodeSizes(nodes, changes) {
+  const sizes = new Map(changes.filter(change => change.type === 'dimensions'
+    && change.updateStyle === true && validNodeSize(change.dimensions))
+    .map(change => [change.id, { width: change.dimensions.width, height: change.dimensions.height }]));
+  if (!sizes.size) return nodes;
+  return nodes.map(node => sizes.has(node.id) ? {
+    ...node, data: { ...node.data, interfaceUi: { ...node.data.interfaceUi, size: sizes.get(node.id) } },
+  } : node);
+}
+
+function validNodeSize(size) {
+  return Number.isFinite(size?.width) && size.width > 0
+    && Number.isFinite(size?.height) && size.height > 0;
+}
+
 function applyNodeUi(view, saved) {
   for (const node of view.nodes) {
-    if (saved?.[node.id]) node.data.interfaceUi = saved[node.id];
+    const settings = saved?.[node.id];
+    if (!settings) continue;
+    node.data.interfaceUi = settings;
+    if (validNodeSize(settings.size)) node.style = { ...node.style, ...settings.size };
   }
 }

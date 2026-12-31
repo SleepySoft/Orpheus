@@ -1682,14 +1682,23 @@ button.danger {
 .node-body {
   display: flex;
   justify-content: space-between;
+  flex-shrink: 0;
+  contain: inline-size;
+  contain-intrinsic-inline-size: 320px;
   padding: 8px 0;
 }
 
 .node-ports {
   display: flex;
   flex-direction: column;
+  flex: 1 1 160px;
+  min-width: 0;
   gap: 8px;
 }
+
+/* A handle is anchored to its own row, so every row must reach its column edge.
+   Scope to ordinary node bodies: the clock source marker has a separate layout. */
+.node-body .audio-port-row { width: 100%; min-width: 0; }
 
 .port-row {
   position: relative; /* anchor for the handle: one distinct anchor per pin */

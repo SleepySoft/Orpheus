@@ -39,6 +39,11 @@ def validate_layout(layout: Document) -> None:
             for position in positions.values():
                 if any(not math.isfinite(value) for value in position.values()):
                     raise ValueError("布局坐标必须为有限数值。")
+    for view in layout.get("node_ui", {}).values():
+        for settings in view.values():
+            size = settings.get("size", {})
+            if any(not math.isfinite(value) for value in size.values()):
+                raise ValueError("节点尺寸必须为有限数值")
 
 
 def apply_view(graph: Document, view: Document, *, override: bool = True) -> None:
@@ -78,10 +83,12 @@ def filter_node_ui(document: Document, node_ui: Document) -> Document:
     graphs = {"main": document.get("graph", {})}
     graphs.update({"sub:" + sub["id"]: sub.get("graph", {})
                    for sub in document.get("subcomponents", [])})
+    ids = {view: {node["id"] for node in graph.get("nodes", [])} for view, graph in graphs.items()}
+    ids["main"].update(bridge["id"] for bridge in document.get("bridges", []))
     return {
         view: {node: copy.deepcopy(settings) for node, settings in settings_by_node.items()
-               if node in {n["id"] for n in graphs[view].get("nodes", [])}}
-        for view, settings_by_node in node_ui.items() if view in graphs
+               if node in ids[view]}
+        for view, settings_by_node in node_ui.items() if view in ids
     }
 
 

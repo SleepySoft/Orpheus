@@ -6,6 +6,7 @@ import {
   alterGroups,
   ctlParamId,
   docToViews,
+  manualNodeSizes,
   isControlHandle,
   resolveShape,
   resolvePorts,
@@ -438,4 +439,20 @@ describe('docToViews → viewsToDoc 往返（含 control_connections）', () => 
       position: { x: 20, y: 30 },
     });
   });
+});
+
+test('manual node sizes round trip in layout without persisting observer measurements', () => {
+  const doc = { graph: { nodes: [{ id: 'x', component: 'test.demo' }, { id: 'y', component: 'test.demo' }], connections: [] },
+    layout: { version: 1, views: {}, node_ui: { main: { x: { exposedPorts: ['out'] } } } } };
+  const { views, subsMeta } = docToViews(doc, []);
+  const nodes = manualNodeSizes(views.main.nodes, [
+    { id: 'x', type: 'dimensions', updateStyle: true, dimensions: { width: 440, height: 280 } },
+    { id: 'y', type: 'dimensions', dimensions: { width: 260, height: 120 } },
+  ]);
+  const next = viewsToDoc({ main: { ...views.main, nodes } }, subsMeta, doc);
+  expect(next.layout.node_ui.main).toEqual({ x: { exposedPorts: ['out'], size: { width: 440, height: 280 } } });
+  expect(next.graph.nodes[0]).not.toHaveProperty('size');
+  const restored = docToViews(next, []).views.main.nodes;
+  expect(restored[0].style).toEqual({ width: 440, height: 280 });
+  expect(restored[1].style).toBeUndefined();
 });

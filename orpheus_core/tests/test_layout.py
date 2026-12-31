@@ -10,7 +10,7 @@ import pytest
 import yaml
 
 from orpheus_core.compiler import GraphCompiler
-from orpheus_core.layout import save_document
+from orpheus_core.layout import save_document, validate_layout, filter_node_ui
 from orpheus_core.project import ProjectLoader, project_to_dict
 from orpheus_core.registry import Registry
 from orpheus_core.server.app import create_app
@@ -39,6 +39,7 @@ def test_interface_visibility_loader_roundtrip_is_layout_only(tmp_path, registry
     loader.save(project, path)
     baseline = path.read_bytes()
     project.node_ui["main"]["chain"]["exposedPorts"] = ["in", "out"]
+    project.node_ui["main"]["chain"]["size"] = {"width": 460.5, "height": 280}
     loader.save(project, path)
     assert path.read_bytes() == baseline
     assert read(path)["layout"] == {"file": "views/custom.yaml"}
@@ -94,6 +95,14 @@ def test_interface_visibility_api_validates_and_preserves_empty_arrays(tmp_path)
         assert client.put("/api/projects/demo", json=restored).status_code == 200
         assert client.get("/api/projects/demo").json()["layout"]["node_ui"]["main"]["node"]["exposedPorts"] == []
         assert (tmp_path / "workspace/demo/project.yaml").read_bytes() == baseline
+        restored["layout"]["node_ui"]["main"]["node"]["size"] = {"width": 480, "height": 260}
+        assert client.put("/api/projects/demo", json=restored).status_code == 200
+        assert client.get("/api/projects/demo").json()["layout"]["node_ui"]["main"]["node"]["size"] == {"width": 480, "height": 260}
+        assert (tmp_path / "workspace/demo/project.yaml").read_bytes() == baseline
+        for size in ({"width": 0, "height": 260}, {"width": 480}, {"width": 480, "height": -1}):
+            restored["layout"]["node_ui"]["main"]["node"]["size"] = size
+            assert client.put("/api/projects/demo", json=restored).status_code == 400
+        restored["layout"]["node_ui"]["main"]["node"]["size"] = {"width": 480, "height": 260}
         restored["layout"]["node_ui"]["main"]["node"]["exposedPorts"] = ["out", "out"]
         assert client.put("/api/projects/demo", json=restored).status_code == 400
 
@@ -539,3 +548,12 @@ def test_api_layout_roundtrip_and_bad_position_returns_400(tmp_path):
         response = client.get("/api/projects/demo")
         assert response.status_code == 400, response.text
         assert "布局" in response.json()["detail"]
+
+def test_manual_node_size_requires_finite_dimensions_and_preserves_bridge_layout():
+    for invalid in (float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            validate_layout({"version": 1, "views": {}, "node_ui": {
+                "main": {"x": {"size": {"width": invalid, "height": 120}}}}})
+    size = {"size": {"width": 320.5, "height": 240}}
+    ui = {"main": {"bridge": size, "deleted": size}}
+    assert filter_node_ui({"graph": {"nodes": []}, "bridges": [{"id": "bridge"}]}, ui) == {"main": {"bridge": size}}

@@ -82,8 +82,8 @@
 .canvas-style-compact .node-header .node-indicators { height: 19px; gap: 3px; }
 .canvas-style-compact .node-actions { top: 4px; right: 3px; flex-direction: column; }
 .canvas-style-compact .node-actions button { padding: 2px 3px; font-size: 12px; }
-.canvas-style-compact .node-body { padding: 3px 0; gap: 0; }
-.canvas-style-compact .node-ports { gap: 2px; flex: 1; min-width: 0; }
+.canvas-style-compact .node-body { padding: 3px 0; gap: 0; contain-intrinsic-inline-size: 220px; }
+.canvas-style-compact .node-ports { gap: 2px; flex: 1 1 110px; min-width: 0; }
 .canvas-style-compact .audio-port-row {
   width: 110px;
   min-height: 28px;
@@ -91,6 +91,7 @@
   padding: 0 8px;
   font-size: 11px;
 }
+.canvas-style-compact .node-body .audio-port-row { width: 100%; }
 .canvas-style-compact .audio-port-row > .port-name {
   flex: 1 1 100%;
   min-width: 0;
@@ -178,7 +179,7 @@
 .canvas-style-minimal .node-actions { top: 3px; right: 3px; opacity: 0; background: #fff; border-radius: 4px; }
 .canvas-style-minimal .node-actions button { padding: 3px; }
 .canvas-style-minimal .orpheus-node:is(:hover,:focus-within,.selected) .node-actions { opacity: 1; }
-.canvas-style-minimal .node-body { padding: 3px 0; }
+.canvas-style-minimal .node-body { padding: 3px 0; contain-intrinsic-inline-size: 166px; }
 .canvas-style-minimal .node-body:not(:has(.port-row)) { display: none; }
 .canvas-style-minimal .node-ports { flex: 1 1 auto; min-width: 0; gap: 1px; }
 .canvas-style-minimal .audio-port-row { min-height: 20px; width: 100%; flex-wrap: nowrap; gap: 3px; padding: 0 6px; font-size: 12px; }

@@ -30,12 +30,21 @@
           "properties": {
             "exposedParameters": { "$ref": "#/definitions/interfaceIds" },
             "exposedPorts": { "$ref": "#/definitions/interfaceIds" },
-            "exposedBulkSlots": { "$ref": "#/definitions/interfaceIds" }
+            "exposedBulkSlots": { "$ref": "#/definitions/interfaceIds" },
+            "size": {
+              "type": "object",
+              "required": ["width", "height"],
+              "properties": {
+                "width": { "type": "number", "exclusiveMinimum": 0 },
+                "height": { "type": "number", "exclusiveMinimum": 0 }
+              },
+              "additionalProperties": false
+            }
           },
           "additionalProperties": false
         }
       },
-      "description": "按视图/节点保存接口显露；只影响画布，不改变参数或执行计划"
+      "description": "按视图/节点保存接口显露与手动尺寸；只影响画布，不改变参数或执行计划"
     },
     "views": {
       "type": "object",

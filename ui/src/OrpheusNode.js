@@ -339,6 +339,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           isVisible={selected && !data.editorReadOnly}
           minWidth={canvasStyle.minWidth}
           minHeight={canvasStyle.minHeight}
+          onResizeEnd={() => updateNodeInternals(id)}
           color="#4cc9f0"
         />
       )}

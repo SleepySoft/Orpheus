@@ -59,6 +59,7 @@ import {
   reorderDriveSequence,
   driveSequenceTargets,
   removeFlowEdgesForNodes,
+  manualNodeSizes,
 } from './graphUtils';
 import { historyReturnLanes, layoutCanvas, sameLayoutInput } from './canvasLayout';
 import OrpheusNode from './OrpheusNode';
@@ -388,6 +389,7 @@ function Editor() {
   const layoutPendingRef = useRef(0);
   const draggingRef = useRef(false);
   const dragPositionsRef = useRef(new Map());
+  const resizeChangesRef = useRef(new Set());
 
   const fullCatalog = useMemo(() => mergedCatalog(catalog, subsMeta), [catalog, subsMeta]);
   const catalogById = useMemo(
@@ -930,6 +932,7 @@ function Editor() {
       updateView(activeView, (v) => {
         const gone = new Set(removed);
         let nodes = applyNodeChanges(changes, v.nodes);
+        if (!debugging && canEditRef.current) nodes = manualNodeSizes(nodes, changes);
         if (gone.size) nodes = stripAlters(nodes, gone);
         return {
           nodes,
@@ -945,6 +948,16 @@ function Editor() {
         setDirty(true);
       }
       if (changes.some((c) => c.type === 'add')) setDirty(true);
+      // A resizer publishes dimensions with updateStyle, then a distinct end
+      // event. Persist exactly that manual action, not automatic measurements.
+      if (!debugging && canEditRef.current) {
+        for (const change of changes) {
+          if (change.type !== 'dimensions') continue;
+          const key = JSON.stringify([current, activeView, change.id]);
+          if (change.updateStyle && change.dimensions) resizeChangesRef.current.add(key);
+          if (change.resizing === false && resizeChangesRef.current.delete(key)) setDirty(true);
+        }
+      }
       const moved = changes.filter((c) => c.type === 'position');
       if (!moved.length) return;
       draggingRef.current = moved.some((change) => change.dragging);
@@ -960,7 +973,7 @@ function Editor() {
         return { id: change.id, position };
       }));
     },
-    [activeView, selectedId, updateView, canEditRef, saveViewPositions, debugging]
+    [activeView, selectedId, updateView, canEditRef, saveViewPositions, debugging, current]
   );
 
   /** 显式删除选中节点（多选/单选通用；连边一并清理）。 */
