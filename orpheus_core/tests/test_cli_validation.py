@@ -86,25 +86,36 @@ def test_validate_reports_parameter_without_compile(tmp_path: Path) -> None:
     assert any(issue["stage"] == "component" for issue in report["issues"])
 
 
-def test_full_build_includes_the_workbench_host(tmp_path: Path, monkeypatch) -> None:
+def test_full_build_uses_default_cmake_target_including_all_native_tests(tmp_path: Path, monkeypatch) -> None:
     from subprocess import CompletedProcess
-
     from orpheus_core.builder import ComponentBuilder
 
     (tmp_path / "components").mkdir()
-    targets = []
+    commands = []
     monkeypatch.setattr(ComponentBuilder, "configure", lambda self: None)
 
     def build(self, args):
-        assert args[:2] == ["cmake", "--build"]
-        assert args[3] == "--target"
-        targets.append(args[4])
+        commands.append(args)
         return CompletedProcess(args, 0)
 
     monkeypatch.setattr(ComponentBuilder, "_run_cmake", build)
     result = CliRunner().invoke(cli, ["--project-root", str(tmp_path), "build"])
     assert result.exit_code == 0, result.output
-    assert "orpheus_debug_host" in targets
+    assert commands == [["cmake", "--build", str(tmp_path / "build")]]
+
+
+def test_full_build_reports_native_build_error_from_stdout_and_stderr(tmp_path: Path, monkeypatch) -> None:
+    from subprocess import CompletedProcess
+    from orpheus_core.builder import ComponentBuilder
+
+    (tmp_path / "components").mkdir()
+    monkeypatch.setattr(ComponentBuilder, "configure", lambda self: None)
+    monkeypatch.setattr(ComponentBuilder, "_run_cmake", lambda self, args:
+                        CompletedProcess(args, 1, "compiler failure", "linker detail"))
+    result = CliRunner().invoke(cli, ["--project-root", str(tmp_path), "build"])
+    assert result.exit_code == 1
+    assert "compiler failure" in result.output
+    assert "linker detail" in result.output
 
 
 def test_validate_bulk_array_and_graph_parameter_slot_examples() -> None:

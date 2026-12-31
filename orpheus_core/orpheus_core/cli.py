@@ -508,21 +508,18 @@ def build(ctx: click.Context, component_ids: tuple[str, ...], build_dir: Path | 
             sys.exit(1)
 
     if full_build:
-        # 完整构建：组件 + runtime/宿主（README 承诺 cli build = 全部组件 + runtime）。
-        # 曾因只建组件导致 runtime 停留在旧 ABI，新组件读 config->state_block 越界（balance 异常）。
-        for target in (
-            "orpheus_runtime", "orpheus_rt_host", "orpheus_debug_host",
-            "abi_smoke", "loader_smoke",
-            "olink_cli",
-        ):
-            result = builder._run_cmake(["cmake", "--build", str(build_dir), "--target", target])
-            if result.returncode != 0:
-                click.echo(f"build error for {target}:\n{result.stderr}", err=True)
-                sys.exit(1)
-            executable = target + (".exe" if sys.platform == "win32" else "")
-            candidates = [build_dir / executable, build_dir / "tests" / executable]
-            output = next((path for path in candidates if path.exists()), candidates[0])
-            click.echo(f"{target} -> {output}")
+        # Building only a few named executables leaves additional registered CTest
+        # programs missing in a clean checkout. Let the configured CMake default
+        # target enumerate every enabled component, runtime, and native test.
+        try:
+            result = builder._run_cmake(["cmake", "--build", str(build_dir)])
+        except BuildError as exc:
+            click.echo(f"full build error: {exc}", err=True)
+            sys.exit(1)
+        if result.returncode != 0:
+            click.echo(f"full build error:\n{result.stdout or ''}\n{result.stderr or ''}", err=True)
+            sys.exit(1)
+        click.echo(f"all configured CMake targets -> {build_dir}")
 
 
 @cli.command()

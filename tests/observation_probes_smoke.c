@@ -61,7 +61,7 @@ static int waveform(unsigned channels, unsigned frames) {
     OrpheusContinuation continuation={.emit=emit, .user=&capture};
     OrpheusProcessContext ctx={.inputs=inputs, .outputs=outputs, .input_count=1, .output_count=1,
         .frame_count=frames, .continuation=&continuation};
-    float expected[1023]={0}; unsigned head=0;
+    float oracle_ring[1023]={0}, expected[1023]={0}; unsigned head=0;
     for (unsigned pass=0; pass<7; pass++) {
         for (size_t i=0; i<count; i++) {
             uint32_t bits[] = {0, 0x80000000, 0x7f800000, 0xff800000, 0x7fc12345, 0x7f812345, 1};
@@ -71,15 +71,20 @@ static int waveform(unsigned channels, unsigned frames) {
         memcpy(input, original, count*sizeof(float));
         out.data=pass==1 ? input : pass==2 ? input+channels : output;
         if (pass==3) { outputs[0]=NULL; capture.output=NULL; } else { outputs[0]=&out; capture.output=&out; }
+        /* Independent circular oracle: rotate the storage order to the public
+           chronological window (oldest first, including leading initial zeros). */
         for (unsigned f=0; f<frames; f++) {
-            memcpy(expected+head, original+(size_t)f*channels, sizeof(float)); head=(head+1)%1023;
+            memcpy(oracle_ring+head, original+(size_t)f*channels, sizeof(float));
+            head=(head+1)%1023;
         }
+        for (unsigned i=0; i<1023; i++)
+            memcpy(expected+i, oracle_ring+(head+i)%1023, sizeof(float));
         capture.calls=0; capture.error=pass==4 ? -77 : 0;
         CHECK(api->process(handle, &ctx) == capture.error && capture.calls == 1
-            && state.algorithm.head == head && !memcmp(expected, state.waveform, sizeof(expected)));
+            && state.algorithm.head == 0 && !memcmp(expected, state.waveform, sizeof(expected)));
         CHECK(!memcmp(&capture.seen, expected, sizeof(float)));
         if (outputs[0]) CHECK(out.frame_count == frames && !memcmp(out.data, original, count*sizeof(float)));
-        CHECK(api->reset(handle) == 0 && state.algorithm.head == head
+        CHECK(api->reset(handle) == 0 && state.algorithm.head == 0
             && !memcmp(expected, state.waveform, sizeof(expected)));
     }
     outputs[0]=&out; out.data=output; capture.output=&out; capture.calls=0; capture.error=0;
@@ -89,9 +94,10 @@ static int waveform(unsigned channels, unsigned frames) {
     CHECK(api->process(handle, &ctx) == ORPHEUS_ERR_INVALID_ARG && !capture.calls);
     out.frame_capacity=frames; ctx.frame_count=0;
     CHECK(api->process(handle, &ctx) == 0 && !capture.calls
-        && !memcmp(expected, state.waveform, sizeof(expected)) && state.algorithm.head == head);
+        && !memcmp(expected, state.waveform, sizeof(expected)) && state.algorithm.head == 0);
     params[0].value.i32=33;
-    CHECK(api->prepare(handle, &config) == ORPHEUS_ERR_INVALID_ARG && state.algorithm.head == head);
+    CHECK(api->prepare(handle, &config) == ORPHEUS_ERR_INVALID_ARG && state.algorithm.head == 0
+        && !memcmp(expected, state.waveform, sizeof(expected)));
     params[0].value.i32=channels;
     CHECK(api->prepare(handle, &config) == 0 && !state.algorithm.head);
     for (unsigned i=0; i<1023; i++) CHECK(state.waveform[i] == 0);
@@ -201,7 +207,7 @@ static int spectrum(unsigned channels, unsigned requested, bool sinusoid) {
 }
 
 int main(void) {
-    CHECK(waveform(1,1) == 0 && waveform(3,513) == 0 && waveform(32,4096) == 0);
+    CHECK(waveform(1,1) == 0 && waveform(3,513) == 0 && waveform(2,1023) == 0 && waveform(32,4096) == 0);
     CHECK(spectrum(1,64,true) == 0 && spectrum(3,65,false) == 0 && spectrum(32,4096,false) == 0);
     return 0;
 }
