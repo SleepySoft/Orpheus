@@ -1,0 +1,23 @@
+id: orpheus.builtin.sample_history
+name: 参考历史窗口
+category: 驱动与缓冲
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 单样本节拍下发布当前和指定延迟的多通道历史窗口，窗口由最新向最早排列，初始历史全零。
+algorithm: {lifecycle: [validate, prepare, reset, destroy]}
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: 1, process: false}
+  run: {direction: input, type: trigger, process: true}
+  current: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:length", drive_port_no: 1}
+  delayed: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:length", drive_port_no: 2}
+  tick: {direction: output, type: trigger, drive_port_no: 3}
+  channels: {export: true, name: 参考通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}
+  length: {export: true, name: 窗口样本数, type: int, default: 16, range: [1, 128], update_policy: restart_required, affects_signature: true}
+  delay_samples: {export: true, name: 延迟窗口样本偏移, type: int, default: 1, range: [0, 4096], update_policy: restart_required}
+  current_energy: {export: true, name: 当前窗口能量, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+  delayed_energy: {export: true, name: 延迟窗口能量, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+  filled_samples: {export: true, name: 已写入的有效历史样本数, type: int, default: 0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false, emission_order: {ports: [current, delayed, tick], may_skip: false}}

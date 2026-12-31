@@ -1,0 +1,20 @@
+id: orpheus.builtin.history_matrix_dot
+name: 历史向量矩阵点积
+category: 自适应与降噪
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 将当前历史向量与最新矩阵权值相乘，输出每个通道的一个实时样本；不修改权值。
+algorithm: {lifecycle: [validate, prepare]}
+interfaces:
+  history: {direction: input, type: bulk, sample_format: f32, channels: "param:references", block_size: "param:length", process: true}
+  weights: {direction: input, type: bulk, sample_format: f32, channels: "param:speakers", block_size: "param:weight_columns", process: false, timing: latest}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:speakers", block_size: 1, drive_port_no: 1}
+  references: {export: true, name: 参考通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}
+  length: {export: true, name: 历史窗口样本数, type: int, default: 16, range: [1, 128], update_policy: restart_required, affects_signature: true}
+  speakers: {export: true, name: 输出通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}
+  weight_columns: {export: true, name: 权值列数（参考数乘窗长）, type: int, default: 16, range: [1, 1024], update_policy: restart_required, affects_signature: true}
+  output_energy: {export: true, name: 输出向量能量, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

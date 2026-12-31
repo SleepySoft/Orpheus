@@ -1,0 +1,18 @@
+id: orpheus.builtin.white_noise
+name: 确定性白噪声源
+category: 输入与输出
+order: 52
+palette_level: common
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 显式触发生成多通道均匀伪随机白噪声；固定种子可重复实验，通道使用独立随机流。
+algorithm: {lifecycle: [prepare, reset, set_parameter]}
+interfaces:
+  tick: {name: 触发, direction: input, type: trigger, process: true}
+  out: {name: 白噪声输出, direction: output, type: audio, sample_format: f32, channels: "param:channels", drive_port_no: 1}
+  channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 32], update_policy: restart_required, affects_signature: true}
+  seed: {export: true, name: 随机种子, type: int, default: 1, range: [1, 2147483647], update_policy: restart_required}
+  amplitude: {export: true, name: 峰值幅度, type: float, default: 0.1, range: [0.0, 1.0], update_policy: block_boundary, readback: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: false, realtime_safe: true}

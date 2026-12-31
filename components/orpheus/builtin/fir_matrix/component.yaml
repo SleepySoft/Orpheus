@@ -1,0 +1,32 @@
+id: orpheus.builtin.fir_matrix
+name: 多输入多输出 FIR 矩阵
+category: 滤波与均衡
+order: 81
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 将每条输入至输出通路用独立的因果 FIR 建模，并将同一输出的各通路结果相加。
+algorithm: {lifecycle: [validate, prepare, reset]}
+interfaces:
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:inputs", process: false}
+  run: {direction: input, type: trigger, process: true}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:outputs", drive_port_no: 1}
+  inputs: {export: true, name: 输入通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}
+  outputs: {export: true, name: 输出通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}
+  taps: {export: true, name: 每条路径抽头数, type: int, default: 1, range: [1, 256], update_policy: restart_required, affects_signature: true}
+  coefficients:
+    tune: true
+    name: FIR 矩阵系数
+    type: string
+    capacity: 65536
+    default: ""
+    widget: text
+    kind: bulk
+    readback: false
+    update_policy: restart_required
+    shape: ["param:outputs", "param:inputs", "param:taps"]
+    description: 以输出、输入、延迟依次排列的逗号分隔系数；空串为对角单位冲激。
+    bulk: {update_policy: block_boundary, sample_format: f32, capacity: 16384, storage: algorithm.coefficients, double_bank: false}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, latency_samples: 0, supports_inplace: false, realtime_safe: true}

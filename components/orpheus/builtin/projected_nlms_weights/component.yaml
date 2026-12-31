@@ -1,0 +1,208 @@
+id: orpheus.builtin.projected_nlms_weights
+name: 误差投影 NLMS 权值学习
+category: 自适应与降噪
+palette_level: advanced
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 显式读出旧权值，使用外部已对齐的误差投影和参考历史做逐拍归一化梯度更新；不生成反噪声。
+algorithm:
+  lifecycle:
+  - validate
+  - prepare
+  - reset
+interfaces:
+  read:
+    direction: input
+    type: trigger
+    process: true
+  history:
+    direction: input
+    type: bulk
+    sample_format: f32
+    channels: param:references
+    block_size: param:length
+    process: false
+    timing: latest
+  error:
+    direction: input
+    type: bulk
+    sample_format: f32
+    channels: param:speakers
+    block_size: 1
+    process: false
+    timing: latest
+  learn:
+    direction: input
+    type: trigger
+    process: true
+  out:
+    direction: output
+    type: bulk
+    sample_format: f32
+    channels: param:speakers
+    block_size: param:weight_columns
+    drive_port_no: 1
+  references:
+    export: true
+    name: 参考通道数
+    type: int
+    default: 1
+    range:
+    - 1
+    - 8
+    update_policy: restart_required
+    affects_signature: true
+  speakers:
+    export: true
+    name: 控制输出通道数
+    type: int
+    default: 1
+    range:
+    - 1
+    - 8
+    update_policy: restart_required
+    affects_signature: true
+  length:
+    export: true
+    name: 每参考历史长度
+    type: int
+    default: 16
+    range:
+    - 1
+    - 128
+    update_policy: restart_required
+    affects_signature: true
+  weight_columns:
+    export: true
+    name: 权值列数（参考通道数×历史长度）
+    type: int
+    default: 16
+    range:
+    - 1
+    - 1024
+    update_policy: restart_required
+    affects_signature: true
+  step_size:
+    export: true
+    name: 归一化学习率
+    type: float
+    default: 0.08
+    range:
+    - 0.0
+    - 2.0
+    update_policy: block_boundary
+    readback: true
+  retention:
+    export: true
+    name: 权值保留率
+    type: float
+    default: 1.0
+    range:
+    - 0.0
+    - 1.0
+    update_policy: block_boundary
+    readback: true
+  epsilon:
+    export: true
+    name: 能量正则量
+    type: float
+    default: 1.0e-06
+    range:
+    - 1.0e-12
+    - 1.0
+    update_policy: block_boundary
+    readback: true
+  weight_limit:
+    export: true
+    name: 每控制通道权值范数上限
+    type: float
+    default: 2.0
+    range:
+    - 0.0
+    - 100.0
+    update_policy: block_boundary
+    readback: true
+  learning_enabled:
+    export: true
+    name: 学习使能
+    type: bool
+    default: true
+    update_policy: block_boundary
+    readback: true
+  weight_norm:
+    export: true
+    name: 全权值矩阵Frobenius范数
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  reference_energy:
+    export: true
+    name: 学习参考历史平方范数
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  gradient_norm:
+    export: true
+    name: 归一化梯度Frobenius范数
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  effective_mu:
+    export: true
+    name: 有效更新倍率 μ/(E+ε)
+    type: float
+    default: 0.0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  learning_ticks:
+    export: true
+    name: 学习调度次数
+    type: int
+    default: 0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  updates:
+    export: true
+    name: 权值更新次数
+    type: int
+    default: 0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+  limit_hits:
+    export: true
+    name: 权值上限命中次数（按输出通道）
+    type: int
+    default: 0
+    kind: probe
+    access: read
+    readback: true
+    persistent: false
+    update_policy: immediate
+memory:
+  alignment: 8
+execution:
+  sample_rate_independent: true
+  realtime_safe: true
+  supports_inplace: false

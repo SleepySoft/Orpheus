@@ -43,7 +43,7 @@ python scripts/update_builtin_component_index.py
 
 <!-- BEGIN GENERATED BUILTIN CATALOG -->
 
-当前 **135 个内置组件**：67 个常用、67 个高级、1 个隐藏兼容项。
+当前 **140 个内置组件**：68 个常用、71 个高级、1 个隐藏兼容项。
 可见与可新建还取决于目标平台；此页不包含项目定制组件与归档实现。
 
 ### 节拍与触发（6）
@@ -88,12 +88,13 @@ python scripts/update_builtin_component_index.py
 | [SPORT/TDM 输入](sport_tdm_in/README.md) | `sport_tdm_in` | SPORT/TDM DMA slot 到图内交错 f32 的输入边界；物理 slot 映射和格式由工程顶层 sport_bindings 配置 | 根/释放根 | 生成回放 | 高级 / adsp21593 |
 | [嵌入式音频输入](embed_in/README.md) | `embed_in` | 嵌入式平台完整块入口；宿主通过out的samples绑定提交交错f32并置ready， 再推进所属Task | 根/释放根 | 生成回放 | 高级 / dsp |
 
-### 输入与输出（4）
+### 输入与输出（5）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
 | [WAV 文件输出](wav_out/README.md) | `wav_out` | 离线WAV终点，in到达仅缓存音频，不续调；宿主收尾调用destroy时落盘 | — | 原图 | 常用 / 无平台限制 |
 | [声卡音频输出](device_out/README.md) | `device_out` | in为唯一驱动入口，校验本次真实交付；PC宿主在链返回后读取该输入缓冲交给播放设备 | — | 设备/合成 | 常用 / win |
+| [确定性白噪声源](white_noise/README.md) | `white_noise` | 显式触发生成多通道均匀伪随机白噪声；固定种子可重复实验，通道使用独立随机流 | — | 未列入 | 常用 / 无平台限制 |
 | [音频丢弃端](null_sink/README.md) | `null_sink` | 接收音频输入并丢弃，用于终止不需要的支路（如侧链电平检测） | — | 原图、宿主、设备/合成 | 常用 / 无平台限制 |
 | [嵌入式音频输出](embed_out/README.md) | `embed_out` | 嵌入式平台完整块出口；in为唯一驱动入口，每次真实到达复制到samples并置valid | — | 未列入 | 高级 / dsp |
 
@@ -134,7 +135,7 @@ python scripts/update_builtin_component_index.py
 | [逐样本增益包络](one_pole_envelope/README.md) | `one_pole_envelope` | 无跨调用状态；显式起始值按每样本(1-alpha)*target+alpha*gain递推，冻结时保持起始值 | — | 原图 | 高级 / 无平台限制 |
 | [逐样本变化率限制](noise_slew/README.md) | `noise_slew` | 逐样本变化率限幅；每通道保存上次输出，按rise/fall速率限制本次增量 | — | 未列入 | 高级 / 无平台限制 |
 
-### 滤波与均衡（9）
+### 滤波与均衡（10）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
@@ -146,6 +147,7 @@ python scripts/update_builtin_component_index.py
 | [双段二阶滤波器](biquad_bank/README.md) | `biquad_bank` | 两段级联二阶滤波，每段独立设置频率、Q和增益，也可提交五项原始系数；支持DF1或DF2T结构 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
 | [级联二阶滤波器组](iir_bank/README.md) | `iir_bank` | 可配置级数的DF2T级联，五项系数顺序为[b0,b1,b2,a1,a2]；与直接型多项式iir不同 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
 | [多通道FIR滤波器组](fir_bank/README.md) | `fir_bank` | 共享、逐通道或按索引选择系数集；保留反向累加与异构有效抽头，完成后显式交付下游 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
+| [多输入多输出 FIR 矩阵](fir_matrix/README.md) | `fir_matrix` | 将每条输入至输出通路用独立的因果 FIR 建模，并将同一输出的各通路结果相加 | — | 未列入 | 高级 / 无平台限制 |
 | [直接型任意阶IIR](iir/README.md) | `iir` | 归一化直接型II转置IIR，保持多项式阶数与状态递推，不转为二阶节级联 | — | 原图、宿主、设备/合成 | 高级 / 无平台限制 |
 
 ### 延迟与重采样（5）
@@ -227,7 +229,7 @@ python scripts/update_builtin_component_index.py
 | [数组方向保持限速](bulk_guarded_slew/README.md) | `bulk_guarded_slew` | 每个元素每次交付推进一次，独立保存前输出、前delta和前change，不沿数组行递推 | — | 原图 | 高级 / 无平台限制 |
 | [数组控制中继](bulk_relay/README.md) | `bulk_relay` | 固定容量、块边界原子提交的 float 数组控制源/目标 | — | 未列入 | 高级 / 无平台限制 |
 
-### 驱动与缓冲（10）
+### 驱动与缓冲（11）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
@@ -241,14 +243,17 @@ python scripts/update_builtin_component_index.py
 | [音频组块器](downrate/README.md) | `downrate` | in每次接收一个完整小块并追加到私有存储，不调用下游； tick纯触发入口独立读取完整大块并交付1号out | — | 未列入 | 高级 / 无平台限制 |
 | [音频拆块器](block_split/README.md) | `block_split` | 同采样率大块转小块 | — | 未列入 | 高级 / 无平台限制 |
 | [同拍音频就绪检查](audio_checkpoint/README.md) | `audio_checkpoint` | 音频到达时仅存块，检查触发到达时核对代次与帧位置 | — | 未列入 | 高级 / 无平台限制 |
+| [参考历史窗口](sample_history/README.md) | `sample_history` | 单样本节拍下发布当前和指定延迟的多通道历史窗口，窗口由最新向最早排列，初始历史全零 | — | 未列入 | 高级 / 无平台限制 |
 
-### 自适应与降噪（3）
+### 自适应与降噪（5）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
 | [归一化最小均方](nlms/README.md) | `nlms` | 逐通道外部误差NLMS；ref每次到达计算旧权重输出，再用外部误差err更新；未接err时不更新也不泄漏 | — | 未列入 | 常用 / 无平台限制 |
 | [FxLMS自适应FIR核心](adaptive_fir/README.md) | `adaptive_fir` | x每次到达以原始参考计算输出、以deriv更新权重；err为目标麦d，内部计算误差d-secondary_gain*y | — | 未列入 | 高级 / 无平台限制 |
 | [谐波复权值学习](harmonic_weight_lms/README.md) | `harmonic_weight_lms` | 快拍read发布旧复权值；独立learn触发读取当前I/Q基带及频率，以可调次级路径复频响归一化梯度更新下一拍权值 | — | 未列入 | 高级 / 无平台限制 |
+| [历史向量矩阵点积](history_matrix_dot/README.md) | `history_matrix_dot` | 将当前历史向量与最新矩阵权值相乘，输出每个通道的一个实时样本；不修改权值 | — | 未列入 | 高级 / 无平台限制 |
+| [误差投影 NLMS 权值学习](projected_nlms_weights/README.md) | `projected_nlms_weights` | 显式读出旧权值，使用外部已对齐的误差投影和参考历史做逐拍归一化梯度更新；不生成反噪声 | — | 未列入 | 高级 / 无平台限制 |
 
 ### 工程与平台（4）
 
