@@ -56,7 +56,9 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
       : port?.maps_to || (tick && inputs.length ? '@publish:inputs' : '@unbound:port'),
     channels: port?.channels || (bulk ? 1 : 2), sample_rate: meta?.drive?.reference_rate || port?.sample_rate || doc.sample_rate || 48000,
     block_size: meta?.drive?.period_frames || port?.block_size || (bulk ? 1 : doc.block_size || 128),
-    semantic: port?.semantic || ((port?.channels || 1) * (port?.block_size || 1) > 1 ? 'vector' : 'scalar'),
+    logical_type:port?.logical_type,
+    shape:port?.shape,
+    semantic: port?.semantic || (bulk ? ((port?.channels || 1) * (port?.block_size || 1) > 1 ? 'vector' : 'scalar') : undefined),
     shapeText: port?.shape?.join('×') || (port?.channels && port.block_size ? String(port.channels * port.block_size) : ''),
     unit: port?.unit || '',
     initialText: JSON.stringify(meta?.initial ?? (bulk && Number.isInteger(existingCount) && existingCount > 1 && existingCount <= 1024
@@ -69,7 +71,9 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
   const number = (key, title, max) => <label>{title}<input required type="number" min="1" max={max}
     value={d[key] || ''} onChange={e => patch({ [key]: Number(e.target.value) })} /></label>;
   const duplicate = !port && [...sub.ports, ...(sub.public_parameters || [])].some(p => p.id === d.id);
-  const oversized = audio && d.channels * d.block_size > 8192;
+  const typedAudio = audio && (d.logical_type || Array.isArray(d.shape));
+  const badAudioShape=typedAudio && Array.isArray(d.shape) && d.shape.every(Number.isSafeInteger) && Number.isSafeInteger(d.channels) && d.shape.reduce((a,b)=>a*b,1)*(d.logical_type==='complex<f32>'?2:1)!==d.channels;
+  const oversized = audio && (d.channels * d.block_size > 8192 || badAudioShape);
   const bulkValues = bulk ? bulkDraftValues(d) : null;
   const drivers = sub.ports.filter(p => p.direction === 'input' && p.model_port?.drive);
   const invalidBulk = bulk && (!bulkValues || direction === 'input' && (drivers.length > 1 || d.owner) && !drivers.some(p => p.id === d.owner));
@@ -90,10 +94,13 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
           const channels = item ? (bulk ? bulkDimension(item.port.channels, data) : Number(resolveExprValue(item.port.channels, data.params, data))) : NaN;
           const frames = item && bulk ? bulkDimension(item.port.frames ?? item.port.block_size, data) : NaN;
           const extents = Number.isInteger(channels) && Number.isInteger(frames) && channels > 0 && frames > 0;
-          const shape = item && bulk ? bulkDescriptor(item.port, data).shape : null;
+          const shape = item && (bulk||audio) ? bulkDescriptor(item.port, data).shape : null;
           const count = channels * frames;
           const semantic = item?.port.semantic || (count === 1 ? 'scalar' : 'vector');
           patch({ maps_to: e.target.value, ...(Number.isInteger(channels) ? { channels } : {}),
+            ...(item && audio ? { logical_type:item.port.logical_type, semantic:item.port.semantic,
+              shape:shape??undefined, unit:item.port.unit||'' } : {}),
+            ...(item && bulk ? {logical_type:item.port.logical_type} : {}),
             ...(bulk && extents && count <= 1024 ? { block_size: frames, semantic, unit: item.port.unit || '',
               shapeText: (shape || (count === 1 ? [] : [count])).join('×'),
               initialText: JSON.stringify(semantic === 'scalar' ? 0 : Array(count).fill(0)) } : {}) });
@@ -103,7 +110,8 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
           {options.map(o => <option key={o.id}>{o.id}</option>)}
         </select></label>
         {bulk && <>
-          <label>数据格式<span>f32 · 非 PCM · {direction === 'input' ? 'latest' : '同步发布'}</span></label>
+          <label>数据格式<span>{d.logical_type||'f32'} · 非 PCM · {direction === 'input' ? 'latest' : '同步发布'}</span></label>
+          {d.logical_type==='complex<f32>'&&<p role="alert">当前模型状态端口仅支持实数 f32，不能绑定复数 BULK。</p>}
           <label>数据语义<select value={d.semantic} onChange={e => {
             const semantic = e.target.value;
             patch({ semantic, ...(semantic === 'scalar' ? { channels: 1, block_size: 1, shapeText: '', initialText: '0' } : {}) });
@@ -127,7 +135,9 @@ export function PortEditor({ edit, sub, view, doc, close, save, remove, editable
             <small>最新状态输入，供数不会触发模型。环境必须绑定来源；初值用于独立模型供数。</small>
           </>}
         </>}
-        {audio && <><label>样本格式<span>f32 · 交错排列</span></label>{number('channels', '通道数', 64)}</>}
+        {audio && <><label>样本格式<span>{d.logical_type||'f32'} · {d.logical_type==='complex<f32>'?'相邻 Re/Im 存储':'交错排列'}</span></label>{number('channels', typedAudio?'存储宽度':'通道数', 64)}
+          {typedAudio&&<small>逻辑形状 {d.shape?.length?'['+d.shape.join('×')+']':'标量'}，每个采样瞬间。</small>}
+          {badAudioShape&&<p role="alert">存储宽度与逻辑形状不一致。</p>}</>}
         {d.release && ['source', 'target'].map(k => <label key={k}>{k === 'source' ? '来源驱动' : '目标驱动'}
           <select required value={d[k]} onChange={e => patch({ [k]: e.target.value })}>
             <option value="">请选择驱动输入</option>

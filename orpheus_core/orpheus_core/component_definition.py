@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from orpheus_core.port_metadata import PORT_METADATA, resolve_port_metadata, validate_port_metadata
+from orpheus_core.port_metadata import PORT_METADATA, physical_payload_count, resolve_port_metadata, validate_port_metadata
 
 import copy
 import json
@@ -841,10 +841,12 @@ def _validate(raw):
             for atom in expr.split("*"):
                 result *= (_parameter_default(interfaces[atom[6:]]) if atom.startswith("param:") else int(atom))
             return result
-        channels = default_signature(key, "channels") if "channels" in item else 1
+        channels = default_signature(key, "channels") if "channels" in item else (None if item.get("type") == "audio" else 1)
         frames = default_signature(key, "block_size") if "block_size" in item else 1
         try:
-            resolve_port_metadata(item, dimension, channels * frames if channels is not None and frames is not None else None)
+            count = (channels if item.get("type") == "audio" else
+                     physical_payload_count("bulk", channels, frames) if channels is not None and frames is not None else None)
+            resolve_port_metadata(item, dimension, count)
         except ValueError as exc:
             _fail(str(exc), f"interfaces.{key}.shape")
     slot_keys = set()

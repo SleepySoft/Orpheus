@@ -65,7 +65,13 @@ def main():
         for node, port in (("anc__demod", "out"), ("anc__weights", "baseband"),
                            ("anc__weights", "out"), ("anc__synth", "weight")):
             sig = plan.node_configs[node]["port_signatures"][port]
-            assert (sig["semantic"], sig["shape"]) == ("vector", [2])
+            assert (sig["logical_type"], sig["semantic"], sig["shape"]) == ("complex<f32>", "scalar", [])
+            assert (sig["channels"], sig["frames"]) == (1, 2)
+        for node, port in (("anc__reference", "out"), ("anc__demod", "reference"),
+                           ("anc__synth", "reference"), ("disturbance_reference", "out")):
+            sig = plan.node_configs[node]["port_signatures"][port]
+            assert (sig["logical_type"], sig["semantic"], sig["shape"]) == ("complex<f32>", "scalar", [])
+            assert (sig["channels"], sig["frames"]) == (2, 24)
         assert plan.node_configs["rpm"]["component"] == "orpheus.builtin.scalar_source"
         assert not {"pair", "split_pair"} & set(plan.node_configs)
         result = checked([runner, plan_path, libraries, "24", "12000",

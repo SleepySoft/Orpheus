@@ -6,6 +6,7 @@ block-end snapshot. This module never polls running graph memory.
 from __future__ import annotations
 
 import hashlib
+from copy import deepcopy
 import json
 import math
 import re
@@ -21,6 +22,7 @@ MAX_VALUES = 32768
 MAX_EVERY = 1_000_000
 MAX_SECONDS = 600
 _TAIL = 32768
+_HEADER_LIMIT = 128 * 1024
 
 
 def _key(item: dict) -> tuple:
@@ -143,6 +145,7 @@ def validate_observation(plan, request: Any, *, revision: str) -> dict:
     catalog = {_key(item): item for item in observation_targets(plan)}
     unique: set[tuple] = set()
     normalized = []
+    frozen_metadata = []
     for track in tracks:
         if not isinstance(track, dict) or set(track) - {"node", "name", "kind", "mode", "every"}:
             raise ValueError("Invalid observation selector")
@@ -158,9 +161,18 @@ def validate_observation(plan, request: Any, *, revision: str) -> dict:
         every = track.get("every", 1)
         if type(every) is not int or not 1 <= every <= MAX_EVERY:
             raise ValueError("Invalid observation sampling interval")
-        normalized.append({"node": target["node"], "name": target["name"], "kind": target["kind"],
-                           "mode": track["mode"], "every": every})
-    config = {"schema": 1, "tracks": normalized, "max_bytes": maximum,
+        selector = {"node": target["node"], "name": target["name"], "kind": target["kind"],
+                    "mode": track["mode"], "every": every}
+        normalized.append(selector)
+        # Freeze only trusted, resolved capture-time metadata. Never recover
+        # typing from the current editable graph after a recording.
+        metadata = {key: deepcopy(target[key]) for key in
+                    ("signal_type", "dtype", "channels", "frames", "component", *PORT_METADATA, "timing")
+                    if key in target}
+        if target["signal_type"] == "audio":
+            metadata["sample_rate"] = plan.node_configs[target["node"]]["port_signatures"][target["name"]]["sample_rate"]
+        frozen_metadata.append({**selector, **metadata})
+    config = {"schema": 1, "tracks": normalized, "track_metadata": frozen_metadata, "max_bytes": maximum,
               "model_revision": revision, "plan_identity": observation_identity(plan)}
     if frames:
         config["duration_frames"] = frames
@@ -187,6 +199,42 @@ def prepare_observation(plan, request: Any, directory: Path, run_id: str, revisi
     return request_path, output_path, config
 
 
+def recorded_track_metadata(stream, config: dict) -> list[dict]:
+    """Bind frozen sidecar metadata to the exact native header/track tuple.
+
+    Old request files without track_metadata retain their raw physical format;
+    no typing is reconstructed using a later plan or edited model.
+    """
+    metadata = config.get("track_metadata")
+    if not isinstance(metadata, list):
+        return []
+    line = stream.readline(_HEADER_LIMIT + 1)
+    if len(line) > _HEADER_LIMIT or not line.endswith(b"\n"):
+        raise ValueError("Observation header is incomplete or too large")
+    header = json.loads(line)
+    if header.get("record") != "header" or header.get("schema") != 1:
+        raise ValueError("Invalid native observation header")
+    identity = config.get("plan_identity", {})
+    if (set(identity) != {"graph_hash", "plan_hash", "id_map_hash"}
+            or any(str(header.get(key)) != str(value) for key, value in identity.items())
+            or header.get("max_bytes") != config["max_bytes"]):
+        raise ValueError("Observation recording identity mismatch")
+    tracks = header.get("tracks")
+    if not isinstance(tracks, list) or len(tracks) != len(metadata) or len(tracks) != len(config["tracks"]):
+        raise ValueError("Observation recording track count mismatch")
+    for actual, expected, selector in zip(tracks, metadata, config["tracks"]):
+        if any(actual.get(key) != selector[key] or expected.get(key) != selector[key]
+               for key in ("node", "name", "kind", "mode", "every")):
+            raise ValueError("Observation recording track identity mismatch")
+        if actual.get("dtype") != expected["dtype"] or actual.get("channels") != expected["channels"]:
+            raise ValueError("Observation recording physical payload mismatch")
+        capacity = actual.get("frame_capacity")
+        if (type(capacity) is not int or capacity < expected["frames"]
+                or (expected["signal_type"] != "audio" and capacity != expected["frames"])):
+            raise ValueError("Observation recording physical extent mismatch")
+    return deepcopy(metadata)
+
+
 def observation_summary(directory: Path, request_path: Path, output_path: Path, config: dict) -> dict:
     """Read a bounded footer, not the potentially large stream, after native exit."""
     result = {"request": request_path.relative_to(directory.resolve()).as_posix(),
@@ -200,6 +248,15 @@ def observation_summary(directory: Path, request_path: Path, output_path: Path, 
         return result
     try:
         with output_path.open("rb") as f:
+            metadata = []
+            if isinstance(config.get("track_metadata"), list):
+                try:
+                    metadata = recorded_track_metadata(f, config)
+                    result["metadata_status"] = "verified"
+                except (ValueError, KeyError, TypeError, AttributeError, UnicodeError) as exc:
+                    # Raw recording and its terminal footer remain useful.
+                    # Do not attach unverifiable logical typing to them.
+                    result.update(metadata_status="unverified", metadata_error=str(exc))
             f.seek(max(0, result["bytes"] - _TAIL))
             tail = f.read(_TAIL)
         if not tail.endswith(b"\n"):
@@ -211,6 +268,8 @@ def observation_summary(directory: Path, request_path: Path, output_path: Path, 
             return result
         result.update({key: final[key] for key in ("status", "run_complete", "run_rc",
                        "processed_frames", "rows", "track_summary")})
+        if metadata:
+            result.update(track_metadata=metadata, plan_identity=deepcopy(config["plan_identity"]))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass
     return result

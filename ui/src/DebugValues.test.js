@@ -58,3 +58,28 @@ test('debug values name matrix shape and show logical row and column positions',
   expect(markup).toContain('Pa');
   expect(markup).not.toContain('CH ');
 });
+
+
+test('explicit complex BULK renders logical pairs, matrix indexes and incomplete retained pair', () => {
+ const shape={type:'bulk',sample_format:'f32',logical_type:'complex<f32>',semantic:'matrix',shape:[1,2],channels:4,frames:1};
+ const selected={id:'split',inputs:[],outputs:['fast'],signatures:{fast:shape}};
+ const e=publish(1,'fast',[1,-2,3]);Object.assign(e.inspection.outputs[0],{channels:4,valid_frames:1});
+ const markup=renderToStaticMarkup(<DebugWaveforms node={selected} events={[e]} stop={e} links={[]}/>);
+ expect(markup).toContain('complex&lt;f32&gt;');expect(markup).toContain('[0,0]');expect(markup).toContain('[0,1]');
+ expect(markup).toContain('1 − 2j');expect(markup).toContain('最后一个复数缺少虚部');
+ expect(markup).not.toContain('3 + 0j');
+});
+test('complex delta counts paired logical values, ignores incomplete and nonfinite pairs', () => {
+ const a={samples:[1,2,4,8,10],channels:6,valid_frames:1,format:'f32'},b={...a,samples:[4,6,4,null,20]};
+ expect(portComparison(a,b,true)).toEqual({kind:'values',total:3,retained:2,finite:1,changed:1,max:5,
+   changes:[{index:0,before:[1,2],after:[4,6],delta:[3,4]}],complex:true});
+});
+test('explicit complex time stream shows real/imaginary samples, not two speaker channels or PCM dBFS', () => {
+ const signature={type:'audio',sample_format:'f32',logical_type:'complex<f32>',semantic:'scalar',shape:[],
+   channels:2,frames:2,sample_rate:48000};
+ const selected={id:'split',inputs:[],outputs:['fast'],signatures:{fast:signature}};
+ const e=publish(1,'fast',[1,-2,3,4]);Object.assign(e.inspection.outputs[0],{channels:2,valid_frames:2});
+ const markup=renderToStaticMarkup(<DebugWaveforms node={selected} events={[e]} stop={e} links={[]} dbfs/>);
+ expect(markup).toContain('[0] Re');expect(markup).toContain('[0] Im');expect(markup).toContain('分量（线性）');
+ expect(markup).not.toContain('声道 1 波形');
+});

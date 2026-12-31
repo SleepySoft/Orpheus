@@ -1,3 +1,4 @@
+import { bulkDescriptor, isComplexPort, physicalElementLabel } from './interfaceModel';
 import React, { memo, useEffect, useMemo, useState } from 'react';
 import * as api from './api';
 import './DebugRecording.css';
@@ -123,7 +124,7 @@ export default function DebugRecording({ project, s, send, disabled, close }) {
     const sig = signatures?.[port];
     return sig?.type === 'audio' && sig.sample_format === 'f32' && sig.channels * sig.frames <= 32768
       && !tracks.some((track) => track.node === id && track.port === port);
-  }).map((port) => ({ key: endpoint(id, port), label: `${id}:${port}` })));
+  }).map((port) => ({ key: endpoint(id, port), label: `${id}:${port}`+(isComplexPort(signatures?.[port])?' · '+bulkDescriptor(signatures[port]).text:'') })));
   const selected = options.some((item) => item.key === choice) ? choice : options[0]?.key;
   const epochs = useMemo(() => [...new Set(read.blocks.map((b) => b.epoch))].sort((a, b) => a - b), [read.blocks]);
   const selectedEpoch = epochs.includes(epoch) ? epoch : epochs[0];
@@ -189,7 +190,10 @@ export default function DebugRecording({ project, s, send, disabled, close }) {
       {tracks.map(({ node, port }, index) => {
         const key = endpoint(node, port);
         const path = timeline.groups.get(index);
-        const available = path?.sorted[0]?.channels || s.nodes.find((item) => item.id === node)?.signatures?.[port]?.channels || 0;
+        const signature=s.nodes.find((item)=>item.id===node)?.signatures?.[port];
+        const available = path?.sorted[0]?.channels || signature?.channels || 0;
+        const descriptor=isComplexPort(signature)?bulkDescriptor(signature):null;
+        const componentLabel=ch=>descriptor?physicalElementLabel(ch,descriptor):$t('声道')+' '+(ch+1);
         const visible = channels[key] || [0];
         return <section key={key} className="dbg-record-track" aria-label={$t("{0}:{1} 录制轨", [node, port])}>
           <strong>{node}:{port}</strong>
@@ -197,10 +201,10 @@ export default function DebugRecording({ project, s, send, disabled, close }) {
           <div className="dbg-record-channels">{Array.from({ length: available }, (_, ch) => <label key={ch}>
             <input type="checkbox" checked={visible.includes(ch)} onChange={(e) => setChannels({
               ...channels, [key]: e.target.checked ? [...visible, ch].sort((a, b) => a - b) : visible.filter((v) => v !== ch),
-            })} />{$t("声道")} {ch + 1}
+            })} />{componentLabel(ch)}
           </label>)}</div>
-          {path ? visible.map((ch) => <div key={ch}><small>{$t("声道")} {ch + 1}</small>
-            <Wave timeline={path} channel={ch} start={start} end={end} label={$t("{0}:{1} 声道 {2} 累积波形", [node, port, ch + 1])} />
+          {path ? visible.map((ch) => <div key={ch}><small>{componentLabel(ch)}</small>
+            <Wave timeline={path} channel={ch} start={start} end={end} label={descriptor?node+':'+port+' '+componentLabel(ch)+' '+$t('累积波形'):$t('{0}:{1} 声道 {2} 累积波形',[node,port,ch+1])} />
           </div>) : <p>{$t("此时间段暂无发布块。")}</p>}
         </section>;
       })}

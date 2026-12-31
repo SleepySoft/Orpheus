@@ -4,7 +4,7 @@ import * as api from './api';
 import { t as $t } from './i18n';
 import './TuningDataDialog.css';
 import './ObservationDialog.css';
-import { bulkDescriptor } from './interfaceModel';
+import { bulkDescriptor, hasLogicalPort } from './interfaceModel';
 import BenchReplay from './BenchReplay';
 import LiveRecordingViewer from './LiveRecordingViewer';
 import { defaultLiveTracks, liveEligible } from './liveRecordingModel';
@@ -12,7 +12,7 @@ import { defaultLiveTracks, liveEligible } from './liveRecordingModel';
 export const targetKey = target => JSON.stringify([target.node, target.kind, target.name]);
 const kindLabel = kind => ({ input: '输入端口', output: '输出端口', slot: '数据 ID', task: '任务' }[kind] || kind);
 export const observationSignalText = target => target.signal_type === 'audio'
-  ? [target.signal_type, target.dtype, target.channels + 'ch × ' + target.frames + ' 帧'].join(' · ')
+  ? (hasLogicalPort(target) ? bulkDescriptor({ ...target, type:'audio' }).text : [target.signal_type, target.dtype, target.channels + 'ch × ' + target.frames + ' 帧'].join(' · '))
   : target.signal_type === 'counter' ? '执行次数 · ' + target.dtype
     : bulkDescriptor({ ...target, type: 'bulk', semantic: target.semantic || (target.signal_type === 'scalar' ? 'scalar' : undefined) }).text;
 const modeLabel = mode => mode === 'publication' ? '每次实际发布' : '主块末快照';
@@ -109,7 +109,7 @@ export default function ObservationDialog({ project, revision, blocked, run, onC
       const response=await (liveMode?run(request,true):run(request));
       if (!mounted.current) return;
       if (!response.observation) throw new Error($t('运行未返回连续观测记录'));
-      setResult({ ...response.observation, run_status: response.status, selection: chosen });
+      setResult({ ...response.observation, run_status: response.status, selection: chosen, selection_scope: 'capture_request' });
       panel.current?.querySelector('.tuning-content')?.scrollTo?.(0, 0);
     } catch (e) { if (mounted.current) setError(details(e)); }
     finally { if (mounted.current) setPending(''); active.current = false; }

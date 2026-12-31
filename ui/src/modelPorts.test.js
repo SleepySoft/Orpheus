@@ -121,3 +121,12 @@ test('invalid data shape, allocation or initial values are rejected by the form'
     expect(bulkDraftValues({ ...bulk, ...change })).toBeNull();
   }
 });
+
+
+test('complex state model boundary explicitly rejected; audio metadata survives edit',()=>{
+ const complex={direction:'input',channels:2,block_size:1,semantic:'scalar',shapeText:'',logical_type:'complex<f32>',initialText:'[1,2]'};
+ expect(bulkDraftValues(complex)).toBeNull();
+ const audio={id:'carrier',name:'Carrier',type:'audio',direction:'output',maps_to:'n:out',
+   channels:2,block_size:24,sample_rate:48000,logical_type:'complex<f32>',semantic:'scalar',shape:[]};
+ expect(savedPort(null,audio)).toMatchObject({logical_type:'complex<f32>',semantic:'scalar',shape:[],channels:2,block_size:24});
+});

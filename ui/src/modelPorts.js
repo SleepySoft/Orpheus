@@ -167,6 +167,8 @@ export function endpointOptions(nodes, direction, type, exclude) {
 }
 
 export function bulkDraftValues(draft) {
+  // Latest state model boundaries currently support real f32 only.
+  if (draft.logical_type === 'complex<f32>') return null;
   const count = draft.channels * draft.block_size;
   const shape = draft.semantic === 'scalar' ? [] : String(draft.shapeText || '').trim().split(/[×x,，\s]+/).map(Number);
   const rank = { scalar: 0, vector: 1, matrix: 2 }[draft.semantic];
@@ -190,6 +192,12 @@ export function savedPort(port, draft) {
   if (draft.release) model_port.release = { ...port?.model_port?.release, ...draft.snapshots, source: draft.source, target: draft.target };
   const result = { ...port, id, type, direction, maps_to, model_port,
     ...(type === 'audio' ? { channels, sample_rate, block_size, sample_format: 'f32' } : {}) };
+  if (type === 'audio' && Object.prototype.hasOwnProperty.call(draft, 'logical_type')) {
+    for (const key of ['logical_type','semantic','shape','unit']) {
+      if (draft[key] !== undefined && draft[key] !== '') result[key]=draft[key];
+      else delete result[key];
+    }
+  }
   if (type === 'bulk') {
     delete result.sample_rate;
     delete result.semantic; delete result.shape; delete result.unit;
@@ -209,6 +217,7 @@ export function savedPort(port, draft) {
       result.shape = draft.shape;
     }
     if (draft.unit?.trim()) result.unit = draft.unit.trim();
+    if (draft.logical_type) result.logical_type = draft.logical_type;
   }
   return result;
 }

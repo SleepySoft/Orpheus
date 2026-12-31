@@ -12,7 +12,7 @@ interfaces:
   rpm: {name: RPM 状态, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, semantic: scalar, shape: [], unit: rpm, timing: latest, process: false, optional: true}
   run: {direction: input, type: trigger, process: true}
   frequency: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, semantic: scalar, shape: [], unit: Hz, drive_port_no: 1}
-  out: {direction: output, type: audio, sample_format: f32, channels: 2, drive_port_no: 2}
+  out: {direction: output, type: audio, sample_format: f32, channels: 2, logical_type: "complex<f32>", semantic: scalar, shape: [], drive_port_no: 2}
   tick: {direction: output, type: trigger, drive_port_no: 3}
   frequency_scale: {export: true, name: 输入单位到Hz的比例, type: float, default: 1.0, range: [0.0, 1000.0], update_policy: restart_required}
   harmonic_order: {export: true, name: 阶次倍率, type: int, default: 1, range: [1, 64], update_policy: restart_required}

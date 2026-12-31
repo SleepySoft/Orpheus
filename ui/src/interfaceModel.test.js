@@ -534,3 +534,28 @@ test('bulk signatures show declared logical shape and unit instead of PCM storag
   expect(portSignature({ ...matrix, shape: ['2*param:r', 3] }, { params: { r: 1 } })).toBe('矩阵 · [2×3] · f32');
   expect(portSignature({ ...matrix, shape: ['2*param:r', 3] }, {})).toBe('矩阵 · 6 项 · f32');
 });
+
+
+test('explicit logical complex stream shape excludes the time axis; unlabeled stereo stays PCM', () => {
+  const stream={type:'audio',logical_type:'complex<f32>',semantic:'scalar',shape:[],channels:2,frames:24,
+    sample_rate:48000,sample_format:'f32',resolution:{status:'resolved'}};
+  const text=portSignature(stream,{});
+  expect(text).toContain('complex<f32>');expect(text).toContain('标量');expect(text).toContain('24帧');
+  expect(text).toContain('48000Hz');expect(text).toContain('每帧 2 个 f32 存储字');expect(text).not.toContain('2ch');
+  const old={...stream};delete old.logical_type;delete old.semantic;delete old.shape;
+  expect(portSignature(old,{})).toBe('audio · f32 · 2ch · 24帧 · 48000Hz');
+  const weights={type:'bulk',logical_type:'complex<f32>',semantic:'matrix',shape:[2,3],channels:6,frames:2,sample_format:'f32'};
+  expect(portSignature(weights,{})).toContain('[2×3] · complex<f32> · 12 个 f32 存储字');
+  expect(portSignature(weights,{})).not.toContain('帧');
+});
+
+test('connection checks explicit logical contracts without rejecting an untyped compatible peer',()=>{
+ const complex={id:'out',type:'audio',logical_type:'complex<f32>',sample_format:'f32',semantic:'scalar',shape:[],channels:2};
+ const real={id:'in',type:'audio',logical_type:'f32',sample_format:'f32',semantic:'vector',shape:[2],channels:2};
+ const connection={source:'a',sourceHandle:'out',target:'b',targetHandle:'in'};
+ const check=(a,b)=>validateTriggerConnection([{id:'a',data:{ports:[a]}},{id:'b',data:{ports:[b]}}],connection);
+ expect(check(complex,real)).toContain('逻辑类型不匹配');
+ expect(check(complex,{id:'in',type:'audio',sample_format:'f32',channels:2})).toBeNull();
+ expect(check(complex,{...complex,id:'in'})).toBeNull();
+ expect(check({...complex,unit:'V'},{...complex,id:'in',unit:'A'})).toContain('逻辑数据声明不匹配');
+});

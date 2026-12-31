@@ -15,7 +15,8 @@ from orpheus_core.registry import ComponentInfo, Registry
 from orpheus_core.component_definition import ComponentDefinitionError, encode_array_initializer, validate_host_bindings
 from orpheus_core.parameter_catalog import component_data_points, id_form_of, id_kind_of, id_value
 from orpheus_core.bridge.identity import build_identity
-from orpheus_core.port_metadata import PORT_METADATA, resolve_port_metadata
+from orpheus_core.port_metadata import (PORT_METADATA, effective_logical_type,
+                                       physical_payload_count, resolve_port_metadata, validate_payload_shape)
 from orpheus_core.placeholder import COMPONENT_ID as PLACEHOLDER_ID, placeholder_ports, validate_routes
 
 Backend = Literal["dynamic", "generated"]
@@ -53,6 +54,7 @@ class ResolvedPort:
     semantic: str | None = None
     shape: tuple[int, ...] | None = None
     unit: str | None = None
+    logical_type: str | None = None
 
 
 def port_signature_to_dict(port: ResolvedPort) -> dict[str, Any]:
@@ -66,6 +68,7 @@ def port_signature_to_dict(port: ResolvedPort) -> dict[str, Any]:
         **({"timing": port.timing} if port.timing != "sync" else {}),
         **({"semantic": port.semantic, "shape": list(port.shape)} if port.semantic is not None else {}),
         **({"unit": port.unit} if port.unit is not None else {}),
+        **({"logical_type": port.logical_type} if port.logical_type is not None else {}),
     }
 
 
@@ -88,11 +91,16 @@ def _connection_differences(
         ("sample_format", source.sample_format, target.sample_format, "format mismatch"),
         ("channels", source.channels, target.channels, "channels mismatch"),
     ]
-    if source.type == target.type == "bulk":
-        for key in PORT_METADATA:
+    if source.type == target.type and source.type in ("bulk", "audio"):
+        left_type = effective_logical_type(source.logical_type, source.semantic, source.sample_format)
+        right_type = effective_logical_type(target.logical_type, target.semantic, target.sample_format)
+        label = source.type.upper()
+        if left_type is not None and right_type is not None:
+            fields.append(("logical_type", left_type, right_type, f"{label} logical_type mismatch"))
+        for key in ("semantic", "shape", "unit"):
             left, right = getattr(source, key), getattr(target, key)
             if left is not None and right is not None:
-                fields.append((key, left, right, f"BULK {key} mismatch"))
+                fields.append((key, left, right, f"{label} {key} mismatch"))
     if source.type == target.type == "audio":
         fields.append(("sample_rate", source.sample_rate, target.sample_rate, "sample rate mismatch"))
     if input_frames is not None and source.type == target.type:
@@ -325,6 +333,7 @@ def _resolve_port_signature(
         semantic=metadata.get("semantic"),
         shape=tuple(metadata["shape"]) if "shape" in metadata else None,
         unit=metadata.get("unit"),
+        logical_type=metadata.get("logical_type"),
     )
 
 
@@ -886,9 +895,12 @@ class GraphCompiler:
             for pm in expanded_ports[node_id]:
                 key = f"{node_id}:{pm['id']}"
                 port = resolved_ports[key]
-                if port.shape is not None and math.prod(port.shape) != port.channels * port.block_size:
-                    raise NodeSignatureError(node_id, f"节点 {key}：shape {list(port.shape)} contains "
-                        f"{math.prod(port.shape)} elements but BULK payload contains {port.channels * port.block_size}")
+                if port.shape is not None:
+                    try:
+                        validate_payload_shape(port.type, port.shape, port.logical_type,
+                                               physical_payload_count(port.type, port.channels, port.block_size))
+                    except ValueError as exc:
+                        raise NodeSignatureError(node_id, f"{key}: {exc}") from exc
                 if ("layout" in pm or "frame_size" in pm) and port.type == "audio":
                     raise CompileError(f"节点 {node_id}：layout/frame_size 仅用于非音频数据端口")
                 if "frame_size" not in pm:
@@ -968,18 +980,24 @@ class GraphCompiler:
                 )
 
         try:
-            metadata = resolve_port_metadata({**declared, "type": port.type},
+            metadata = resolve_port_metadata({**declared, "type": port.type, "sample_format": port.sample_format,
+                                              **({"layout": port.layout} if port.layout else {})},
                 lambda value: _resolve_value(value, binding["node"], node_task(binding["node"]), exact=True),
-                port.channels * port.block_size)
+                physical_payload_count(port.type, port.channels, port.block_size))
         except ValueError as exc:
             raise CompileError(f"接口 {binding['origin']}：{exc}") from exc
-        # 公开契约可为旧 BULK 实现补充逻辑说明，但不能覆盖实现或内层契约已明确的含义。
+        # A public contract may describe an untyped leaf, never override its declared meaning.
+        declared_type = effective_logical_type(metadata.get("logical_type"), metadata.get("semantic"), port.sample_format)
+        leaf_type = effective_logical_type(port.logical_type, port.semantic, port.sample_format)
+        if declared_type is not None and leaf_type is not None and declared_type != leaf_type:
+            raise CompileError(f"{binding['origin']}: {port.type.upper()} logical_type mismatch: "
+                               f"{declared_type} != {endpoint} {leaf_type}")
         updates = {}
         for key, value in metadata.items():
             value = tuple(value) if key == "shape" else value
             current = getattr(port, key)
             if current is not None and current != value:
-                raise CompileError(f"接口 {binding['origin']} 的 BULK {key} 声明 {value} 与实现 "
+                raise CompileError(f"接口 {binding['origin']} 的 {port.type.upper()} {key} 声明 {value} 与实现 "
                                    f"{endpoint} 的实际值 {current} 不一致")
             updates[key] = value
         if updates:

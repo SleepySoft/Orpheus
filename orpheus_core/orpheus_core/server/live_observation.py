@@ -50,6 +50,8 @@ def validate_live(plan, request, *, revision):
             or track['kind'] != 'output' or track['mode'] != 'publication' or track['every'] != 1):
             raise ValueError('Live recording requires f32 audio output publication, every=1')
         sig = plan.node_configs[track['node']]['port_signatures'][track['name']]
+        if sig.get('logical_type') == 'complex<f32>':
+            raise ValueError('Live recording of logical complex streams is not yet supported; select a real audio projection')
         rate = float(sig['sample_rate'])
         if not math.isfinite(rate) or rate <= 0:
             raise ValueError('Live recording requires a resolved positive sample rate')

@@ -143,3 +143,175 @@ def test_observation_catalog_preserves_explicit_metadata_without_inference(regis
     assert target["timing"] == "latest"
     profile = workbench_profile(plan, targets, {"blocks": 1, "tracks": ["source:out"], "tasks": []}, [])
     assert profile["tracks"][0]["shape"] == [4]
+
+
+def complex_metadata(shape=(), semantic="scalar"):
+    return {"logical_type": "complex<f32>", "semantic": semantic, "shape": list(shape)}
+
+
+def test_complex_definition_schema_and_physical_word_count():
+    raw = raw_source()
+    payload = raw["interfaces"]["out"]
+    payload.update(complex_metadata((2,), "vector"))
+    raw["interfaces"]["elements"]["default"] = 4
+    schema = json.loads((ROOT / "schemas/component_interface.schema.json").read_text(encoding="utf-8"))
+    jsonschema.validate(raw, schema)
+    result = next(p for p in normalize_component_definition(raw)["ports"] if p["id"] == "out")
+    assert result["logical_type"] == "complex<f32>" and result["shape"] == [2]
+    payload["shape"] = [4]
+    with pytest.raises(ComponentDefinitionError, match="requires 8 f32 words"):
+        normalize_component_definition(raw)
+
+
+@pytest.mark.parametrize("changes", [
+    {"logical_type": "complex<f32>"},
+    {"logical_type": "complex<f64>", "semantic": "scalar", "shape": []},
+    {**complex_metadata((2,), "vector"), "sample_format": "i32"},
+    {**complex_metadata((2,), "vector"), "layout": "halfcomplex"},
+    {"logical_type": "f32", "semantic": "scalar", "shape": [], "sample_format": "i16"},
+])
+def test_invalid_explicit_logical_type(changes):
+    raw = raw_source()
+    raw["interfaces"]["out"].update(changes)
+    schema = json.loads((ROOT / "schemas/component_interface.schema.json").read_text(encoding="utf-8"))
+    with pytest.raises(jsonschema.ValidationError):
+        jsonschema.validate(raw, schema)
+    with pytest.raises(ComponentDefinitionError):
+        normalize_component_definition(raw)
+
+
+def test_bulk_complex_logical_shape_and_legacy_real_incompatibility(registry):
+    metadata(registry.get("orpheus.builtin.bulk_constant"), "out", **complex_metadata((2,), "vector"))
+    plan = GraphCompiler(registry).compile(graph())
+    sig = plan.node_configs["source"]["port_signatures"]["out"]
+    assert sig["logical_type"] == "complex<f32>" and sig["shape"] == [2]
+    assert (sig["channels"], sig["frames"], sig["sample_format"]) == (1,4,"f32")
+    assert "logical_type" not in plan.node_configs["observer"]["port_signatures"]["in"]
+    # Legacy vector [4] is an explicit real-valued contract, not unspecified.
+    metadata(registry.get("orpheus.builtin.probe_bulk"), "in", semantic="vector", shape=[4])
+    with pytest.raises(CompileError, match="logical_type mismatch"):
+        GraphCompiler(registry).compile(graph())
+    metadata(registry.get("orpheus.builtin.probe_bulk"), "in", **complex_metadata((2,), "vector"))
+    plan = GraphCompiler(registry).compile(graph())
+    buf = next(b for b in plan.buffers.values() if b["from"] == "source:out")
+    assert buf["logical_type"] == "complex<f32>" and buf["shape"] == [2]
+
+
+def complex_audio_graph(observer_component="orpheus.builtin.probe_waveform"):
+    return Project(flow_mode="task_sequence", block_size=32, sample_rate=48000, graph=Graph(
+        nodes={
+            "source": Node("source","orpheus.builtin.signal_gen",params={"channels":2}),
+            "observer": Node("observer",observer_component,params={"channels":2}),
+        },connections=[edge("source:out","observer:in")]))
+
+
+def test_audio_complex_shape_is_per_sample_not_per_block(registry):
+    src = registry.get("orpheus.builtin.signal_gen")
+    dst = registry.get("orpheus.builtin.probe_waveform")
+    metadata(src, "out", **complex_metadata())
+    plan = GraphCompiler(registry).compile(complex_audio_graph())
+    signature = plan.node_configs["source"]["port_signatures"]["out"]
+    assert signature["shape"] == [] and signature["logical_type"] == "complex<f32>"
+    assert (signature["channels"], signature["frames"], signature["sample_rate"]) == (2,32,48000)
+    preview = preview_interfaces(complex_audio_graph(),registry)
+    assert next(p for p in preview["nodes"]["source"]["ports"] if p["id"] == "out")["logical_type"] == "complex<f32>"
+    metadata(dst, "in", logical_type="f32", semantic="vector", shape=[2])
+    with pytest.raises(CompileError, match="AUDIO logical_type mismatch"):
+        GraphCompiler(registry).compile(complex_audio_graph())
+    metadata(dst, "in", **complex_metadata())
+    assert GraphCompiler(registry).compile(complex_audio_graph()).node_configs["observer"]["port_signatures"]["in"]["shape"] == []
+    metadata(src, "out", **complex_metadata((2,), "vector"))
+    metadata(dst, "in", **complex_metadata((2,), "vector"))
+    with pytest.raises(CompileError, match="audio frame contains 2"):
+        GraphCompiler(registry).compile(complex_audio_graph())
+
+
+def test_audio_complex_composite_boundary_roundtrip_and_live_rejection(registry):
+    project = complex_audio_graph("observe_complex")
+    project.graph.nodes["observer"].params={}
+    project.subcomponents=[Subcomponent(id="observe_complex",ports=[
+        SubPort("in","input","leaf:in", signature={"type":"audio",**complex_metadata()})],
+        graph=Graph(nodes={"leaf":Node("leaf","orpheus.builtin.probe_waveform",params={"channels":2})}))]
+    metadata(registry.get("orpheus.builtin.signal_gen"), "out", **complex_metadata())
+    doc=project_to_dict(project)
+    reloaded=ProjectLoader(registry).load_document(doc,ROOT/"project.yaml")
+    assert reloaded.subcomponents[0].ports[0].signature["logical_type"] == "complex<f32>"
+    plan=GraphCompiler(registry).compile(flatten_project(reloaded,registry))
+    assert plan.node_configs["observer__leaf"]["port_signatures"]["in"]["logical_type"] == "complex<f32>"
+    from orpheus_core.server.observation import observation_targets
+    from orpheus_core.server.live_observation import validate_live
+    source=next(t for t in observation_targets(plan) if t["node"]=="source" and t["name"]=="out")
+    assert source["logical_type"]=="complex<f32>" and source["shape"]==[]
+    with pytest.raises(ValueError, match="logical complex"):
+        validate_live(plan, dict(schema=1, tracks=[dict(node="source",name="out",kind="output",mode="publication")]), revision="test")
+
+
+def test_complex_model_state_rejected_without_real_initializer_assumption():
+    from orpheus_core.model_ports import contract
+    sig={"type":"bulk","channels":1,"block_size":2,"timing":"latest","process":False,**complex_metadata()}
+    with pytest.raises(CompileError, match="complex<f32> state is not yet supported"):
+        contract("anc",[{"origin":"anc:w","endpoint":"leaf:in","direction":"input",
+                          "model_port":{"initial":[0.,0.]},"signature":sig}])
+
+def test_complex_audio_explicit_type_does_not_allow_latest():
+    raw = yaml.safe_load((ROOT / "components/orpheus/builtin/probe_waveform/component.yaml").read_text(encoding="utf-8"))
+    raw["interfaces"]["in"].update(complex_metadata(), timing="latest", process=False)
+    with pytest.raises(ComponentDefinitionError, match="latest"):
+        normalize_component_definition(raw)
+
+
+def test_complex_shape_parameter_resolves_dynamic_word_count(registry):
+    metadata(registry.get("orpheus.builtin.bulk_constant"), "out", **complex_metadata((2,2), "matrix"))
+    metadata(registry.get("orpheus.builtin.probe_bulk"), "in", **complex_metadata((2,2), "matrix"))
+    project=graph()
+    project.graph.nodes["source"].params.update(elements=8,values="1,2,3,4,5,6,7,8")
+    project.graph.nodes["observer"].params.update(elements=8)
+    plan=GraphCompiler(registry).compile(project)
+    assert plan.node_configs["source"]["port_signatures"]["out"]["shape"] == [2,2]
+    assert plan.node_configs["source"]["port_signatures"]["out"]["frames"] == 8
+
+def test_offline_archive_uses_frozen_logical_metadata_and_checks_header(registry,tmp_path):
+    from orpheus_core.server.observation import prepare_observation, observation_summary
+    metadata(registry.get("orpheus.builtin.signal_gen"), "out", **complex_metadata())
+    plan=GraphCompiler(registry).compile(complex_audio_graph())
+    plan_path=tmp_path/"plan.json"
+    plan_path.write_text(json.dumps(plan.__dict__),encoding="utf-8")
+    request=dict(schema=1, tracks=[dict(node="source",name="out",kind="output",mode="publication")])
+    sidecar, artifact, config=prepare_observation(plan,request,tmp_path,"a"*32,"test-revision",plan_path)
+    assert json.loads(sidecar.read_text(encoding="utf-8"))["track_metadata"][0]["logical_type"] == "complex<f32>"
+    native_track={**config["tracks"][0], "dtype":"f32","channels":2,"frame_capacity":32,
+                 "rate":48000,"interleaved":True}
+    header=dict(record="header",schema=1,max_bytes=config["max_bytes"],
+                tracks=[native_track],**config["plan_identity"])
+    footer=dict(record="footer",status="complete",run_complete=True,run_rc=0,
+                processed_frames=32,rows=1,track_summary=[dict(rows=1)])
+    def write():
+        artifact.write_text(json.dumps(header)+"\n"+json.dumps(footer)+"\n",encoding="utf-8",newline="\n")
+    write()
+    # A later editor change must not retype a recording.
+    plan.node_configs["source"]["port_signatures"]["out"]["shape"].append(99)
+    result=observation_summary(tmp_path,sidecar,artifact,config)
+    assert result["status"]=="complete" and result["track_metadata"][0]["shape"]==[]
+    assert result["track_metadata"][0]["signal_type"]=="audio"
+    assert result["track_metadata"][0]["logical_type"]=="complex<f32>"
+    assert result["track_metadata"][0]["sample_rate"]==48000
+    header["plan_hash"]="0"
+    write()
+    result=observation_summary(tmp_path,sidecar,artifact,config)
+    assert result["status"]=="complete" and result["metadata_status"]=="unverified" and "track_metadata" not in result
+    header["plan_hash"]=config["plan_identity"]["plan_hash"]
+    native_track["mode"]="block_end"
+    write()
+    result=observation_summary(tmp_path,sidecar,artifact,config)
+    assert result["status"]=="complete" and result["metadata_status"]=="unverified" and "track_metadata" not in result
+
+def test_recorded_task_counter_metadata_matches_native_shape():
+    from io import BytesIO
+    from orpheus_core.server.observation import recorded_track_metadata
+    selector=dict(node="task_root",kind="task",name="released_task",mode="block_end",every=2)
+    metadata={**selector,"dtype":"u64","signal_type":"counter","channels":1,"frames":1}
+    identity=dict(graph_hash="1",plan_hash="2",id_map_hash="3")
+    config=dict(track_metadata=[metadata],tracks=[selector],plan_identity=identity,max_bytes=131072)
+    header=dict(record="header",schema=1,tracks=[{**selector,"dtype":"u64","channels":1,"frame_capacity":1}],
+                max_bytes=131072,**identity)
+    assert recorded_track_metadata(BytesIO((json.dumps(header)+"\n").encode()),config)==[metadata]

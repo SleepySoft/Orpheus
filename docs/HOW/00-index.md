@@ -69,3 +69,5 @@ HOW 记录“怎么做”：架构、实现、验证和历史。
 - [[reference/example-series-coverage|示例系列逐组件覆盖规划]]
 
 - [图的编译宏：全量图、编译配置与有效图](reference/compile-macros.md)
+
+- [数值端口逻辑类型](reference/port-logical-types.md)

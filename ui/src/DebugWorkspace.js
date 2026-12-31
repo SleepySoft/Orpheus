@@ -271,7 +271,7 @@ function Execution({ project, compact, s, busy, disabled, send, stale, graph, re
     </div>
     <div role="tabpanel" id={`${tabsId}-waveform-panel`} aria-labelledby={`${tabsId}-waveform`}
       tabIndex={0} hidden={tab !== 'waveform'}>
-      {!unlinked && node && Object.values(node.signatures || {}).some((sig) => sig.type === 'audio')
+      {!unlinked && node && Object.values(node.signatures || {}).some((sig) => sig.type === 'audio' && sig.logical_type !== 'complex<f32>')
         && <div role="group" aria-label={$t("波形显示方式")} className="dbg-flex dbg-wave-mode">
         <button type="button" aria-pressed={!dbfs} onClick={() => setDbfs(false)}>{$t("线性波形")}</button>
         <button type="button" aria-pressed={dbfs} onClick={() => setDbfs(true)}>{$t("dBFS 电平")}</button>

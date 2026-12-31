@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { BlockPayload } from './DebugBlock';
 import { inspectPorts, parentPublication } from './audioDebugModel';
 import { axisTicks, projectValue } from './plot/plotScales';
-import { bulkDescriptor } from './interfaceModel';
+import { bulkDescriptor, hasLogicalPort, logicalIndexLabel, physicalElementLabel, isComplexPort } from './interfaceModel';
 import { t as $t } from './i18n';
 
 const DB_FLOOR = -120;
@@ -41,7 +41,7 @@ export function nodeWaveforms(node, links, events, stop) {
   const latest = (id, port, before = stop?.seq) => recent.find((event) =>
     event.kind === 'PUBLISH' && event.node === id && event.port === port && event.seq <= before);
   const row = (name, event, port, source) => ({
-    name, event, source, port: inspectPorts(event, 'outputs').find((data) => data.port === port),
+    name, event, source, signature:node.signatures?.[name], port: inspectPorts(event, 'outputs').find((data) => data.port === port),
   });
   const audio = (ports) => ports.filter((name) => node.signatures?.[name]?.type === 'audio');
   const inputs = audio(node.inputs).flatMap((name) => {
@@ -53,7 +53,7 @@ export function nodeWaveforms(node, links, events, stop) {
       && (data.samples?.length || data.snapshot_status === 'saved'));
     if (received) {
       const event = parentPublication(recent, entry);
-      return [{ name, port: received, event: entry, direction: 'input',
+      return [{ name, signature:node.signatures?.[name], port: received, event: entry, direction: 'input',
         source: event ? `${event.node}:${event.port}` : undefined }];
     }
     if (entry?.parent_emit_id) {
@@ -114,10 +114,24 @@ export function previousPort(events, event, name, direction) {
   return portHistory(events, event, name, direction)[0] || null;
 }
 
-export function portComparison(before, after) {
+export function portComparison(before, after, complex = false) {
   if (!before?.samples?.length || !after?.samples?.length) return { kind: 'unavailable' };
   if (before.channels !== after.channels || before.valid_frames !== after.valid_frames || before.format !== after.format) {
     return { kind: 'shape' };
+  }
+  if (complex) {
+    const total = after.channels * after.valid_frames / 2;
+    const retained = Math.floor(Math.min(before.samples.length, after.samples.length) / 2);
+    const changes = [];let changed=0, finite=0, max=0;
+    for(let i=0;i<retained;i++){
+      const a=before.samples.slice(2*i,2*i+2), b=after.samples.slice(2*i,2*i+2);
+      if (![...a,...b].every(Number.isFinite)) continue;
+      finite++;const delta=[b[0]-a[0],b[1]-a[1]], norm=Math.hypot(...delta);
+      if(norm)changed++;
+      max=Math.max(max,norm);
+      if(changes.length<8&&(norm||total===1))changes.push({index:i,before:a,after:b,delta});
+    }
+    return {kind:finite?'values':'unavailable',total,retained,finite,changed,max,changes,complex:true};
   }
   const total = after.channels * after.valid_frames;
   const retained = Math.min(before.samples.length, after.samples.length);
@@ -136,11 +150,17 @@ export function portComparison(before, after) {
 }
 
 const numeric = (value) => Number.isInteger(value) ? String(value) : String(Number(value.toPrecision(8)));
+const complexText = pair => {
+  const re=pair?.[0],im=pair?.[1];
+  return pair?.length!==2 ? $t('复数不完整') + ' · Re=' + (Number.isFinite(re)?numeric(re):$t('非有限值'))
+    : (Number.isFinite(re)?numeric(re):$t('非有限值')) + (Number.isFinite(im)&&im<0?' − ':' + ')
+      + (Number.isFinite(im)?numeric(Math.abs(im)):$t('非有限值'))+'j';
+};
 const eventPosition = (e) => Number.isSafeInteger(e.tick) ? $t("第 {0} 拍 · #{1}", [e.tick + 1, e.seq]) : `#${e.seq}`;
-function DeltaReadout({ previous, port, event, audio = false }) {
+function DeltaReadout({ previous, port, event, audio = false, descriptor }) {
   if (!event || !port) return null;
   if (!previous) return <small className="dbg-muted">{$t("无可比较的前次记录")}</small>;
-  const comparison = portComparison(previous.port, port);
+  const comparison = portComparison(previous.port, port, descriptor?.complex);
   return <div className="dbg-port-delta" aria-label={$t("与同端口前次记录比较")}>
     <small>{eventPosition(previous.event)} → {eventPosition(event)}</small>
     {comparison.kind === 'shape' ? <p>{$t("形状或格式不同，不逐项比较")}</p>
@@ -150,8 +170,8 @@ function DeltaReadout({ previous, port, event, audio = false }) {
           {comparison.changed > 0 ? $t(" · 最大 |Δ| {0}", [numeric(comparison.max)]) : ''}
           {comparison.retained !== comparison.total ? $t(" · 仅对照前 {0} / {1} 项", [comparison.retained, comparison.total]) : ''}</p>}
         {!audio && comparison.changes.map(({ index, before, after, delta }) => <div key={index}>
-          {comparison.total !== 1 ? `[${index}] ` : ''}<code>{numeric(before)} → {numeric(after)}</code>
-          {' · Δ '}<code>{delta > 0 ? '+' : ''}{numeric(delta)}</code>
+          {comparison.total !== 1 ? logicalIndexLabel(index, descriptor?.shape)+' ' : ''}<code>{comparison.complex?complexText(before):numeric(before)} → {comparison.complex?complexText(after):numeric(after)}</code>
+          {' · Δ '}<code>{comparison.complex?complexText(delta):(delta>0?'+':'')+numeric(delta)}</code>
         </div>)}
       </>}
   </div>;
@@ -164,7 +184,7 @@ function CurrentTransfer({ node, events, stop }) {
   if (!port) return null;
   const parent = input && parentPublication(events, stop);
   const signature = node.signatures?.[port];
-  const type = signature?.type === 'audio' ? $t('音频') : signature?.type === 'trigger' ? $t('触发 · 无数值载荷')
+  const type = signature?.type === 'audio' ? (hasLogicalPort(signature)?bulkDescriptor(signature).text:$t('音频')) : signature?.type === 'trigger' ? $t('触发 · 无数值载荷')
     : signature?.type === 'bulk' ? bulkDescriptor(signature).text
       : signature?.type;
   return <section className="dbg-card dbg-current-transfer" aria-label={$t("本步实际传递")}>
@@ -198,27 +218,30 @@ function ObservedSlots({ stop, node, events }) {
   </section>;
 }
 
-function DataPayload({ block, page, setPage, expanded, semantic, shape }) {
+function DataPayload({ block, page, setPage, expanded, semantic, shape, complex }) {
   const { samples = [], channels: width, valid_frames: rows } = block;
-  const count = width * rows;
+  const count = width * rows / (complex?2:1);
+  const elements = complex ? Array.from({length:Math.ceil(samples.length/2)},(_,i)=>samples.slice(2*i,2*i+2)) : samples;
+  const display = value => complex ? complexText(value) : value === null ? $t('非有限值') : String(value);
   if (!samples.length) return <small className="dbg-muted">{$t("无已记录数据")}</small>;
   const size = expanded ? 32 : 8;
-  const offset = expanded ? Math.min(page * size, Math.floor((samples.length - 1) / size) * size) : 0;
-  const values = samples.slice(offset, offset + size);
+  const offset = expanded ? Math.min(page * size, Math.floor((elements.length - 1) / size) * size) : 0;
+  const values = elements.slice(offset, offset + size);
   return <>
     {semantic === 'scalar' || (!semantic && count === 1)
-      ? <output className="dbg-scalar" aria-label={$t("标量值")}>{samples[0] === null ? $t('非有限值') : String(samples[0])}</output>
+      ? <output className="dbg-scalar" aria-label={$t("标量值")}>{display(elements[0])}</output>
       : <ol className="dbg-data-values" aria-label={$t("数组元素（索引从 0 开始）")}>
         {values.map((value, i) => <li key={offset + i}>
-          <span>{semantic === 'matrix' && shape?.length === 2 ? '[' + Math.floor((offset + i) / shape[1]) + ',' + (offset + i) % shape[1] + ']' : '[' + (offset + i) + ']'}</span> <code>{value === null ? $t('非有限值') : String(value)}</code>
+          <span>{logicalIndexLabel(offset+i,shape)}</span> <code>{display(value)}</code>
         </li>)}
       </ol>}
-    {samples.length !== count && <small className="dbg-muted">{$t("已保留")} {samples.length} / {count} {$t("个元素")}</small>}
-    {expanded && samples.length > size && <div className="dbg-flex">
+    {samples.length !== width*rows && <small className="dbg-muted">{$t("已保留")} {complex?Math.floor(samples.length/2):samples.length} / {count} {$t("个元素")}</small>}
+    {complex && samples.length%2!==0 && <small className="dbg-muted">{$t('最后一个复数缺少虚部')}</small>}
+    {expanded && elements.length > size && <div className="dbg-flex">
       <button type="button" onClick={() => setPage(offset / size - 1)} disabled={!offset}>{$t("上一页元素")}</button>
       <small>{$t("索引")} {offset}–{offset + values.length - 1}</small>
       <button type="button" onClick={() => setPage(offset / size + 1)}
-        disabled={offset + size >= samples.length}>{$t("下一页元素")}</button>
+        disabled={offset + size >= elements.length}>{$t("下一页元素")}</button>
     </div>}
   </>;
 }
@@ -240,26 +263,26 @@ function DataPort({ row, reader, events, stop }) {
         : port?.status === 'budget' ? $t('记录预算已满，未保留数据')
           : event?.inspection?.truncated ? $t('本次观测不完整，未保留此值')
     : direction === 'input' ? $t('未记录本次绑定值') : $t('本拍无发布记录');
-  const history = !trigger && descriptor.semantic === 'scalar' && port?.samples?.length ? portHistory(events, event, name, direction, 5) : [];
+  const history = !trigger && !descriptor.complex && descriptor.semantic === 'scalar' && port?.samples?.length ? portHistory(events, event, name, direction, 5) : [];
   const current = stop?.seq === event?.seq && (direction === 'input' ? stop?.kind === 'ENTER' && (stop.inspection?.driver?.port || stop.port) === name
     : stop?.kind === 'PUBLISH' && stop.port === name);
   return <div className={'dbg-data-port' + (current ? ' dbg-active-delivery' : '')} aria-label={$t("{0}数据 {1}", [direction === 'input' ? $t('输入') : $t('输出'), name])}>
     <div className="dbg-flex">
       <strong>{name}</strong>{current && <small>{$t("本步")}</small>}
-      <small>{label}{format ? ` · ${format}` : ''}{!trigger && descriptor.semantic !== 'scalar' && count > 0 ? $t(" · {0} 项", [count]) : ''}
-        {!trigger && descriptor.shape?.length > 0 ? ' [' + descriptor.shape.join('×') + ']' : ''}{!trigger && signature.unit ? ' · ' + signature.unit : ''}</small>
+      <small>{descriptor.complex?descriptor.text:<>{label}{format ? ` · ${format}` : ''}{!trigger && descriptor.semantic !== 'scalar' && count > 0 ? $t(" · {0} 项", [count]) : ''}
+        {!trigger && descriptor.shape?.length > 0 ? ' [' + descriptor.shape.join('×') + ']' : ''}{!trigger && signature.unit ? ' · ' + signature.unit : ''}</>}</small>
     </div>
     {trigger ? <small>{fired ? $t('已触发 · 无数值载荷') : $t('未观察到触发')}</small>
       : port && (port.samples?.length || port.snapshot_status === 'saved') ? <>
         <BlockPayload event={event} port={port} direction={direction} reader={expanded || count <= 8 ? reader : null}>
-          {(block) => <DataPayload {...{ block, page, setPage, expanded }} semantic={descriptor.semantic} shape={descriptor.shape}/>}
+          {(block) => <DataPayload {...{ block, page, setPage, expanded }} semantic={descriptor.semantic} shape={descriptor.shape} complex={descriptor.complex}/>}
         </BlockPayload>
         {count > 8 && <button type="button" aria-expanded={expanded} onClick={() => {
           setPage(0);
           setExpanded(!expanded);
         }}>{expanded ? $t('收起数组') : $t('查看数组元素')}</button>}
       </> : <small className="dbg-muted">{missing}</small>}
-    {!trigger && <DeltaReadout previous={previousPort(events, event, name, direction)} port={port} event={event} />}
+    {!trigger && <DeltaReadout previous={previousPort(events, event, name, direction)} port={port} event={event} descriptor={descriptor} />}
     {history.length >= 2 && <ol className="dbg-value-history" aria-label={$t("最近同端口标量记录")}>
       {[...history, { event, port }].map(({ event: sampleEvent, port: samplePort }) => <li key={sampleEvent.seq}>
         <small>{eventPosition(sampleEvent)}</small>
@@ -271,10 +294,11 @@ function DataPort({ row, reader, events, stop }) {
   </div>;
 }
 
-function Channels({ block, expanded, dbfs }) {
+function Channels({ block, expanded, dbfs, descriptor }) {
   const { samples, channels, format, valid_frames: frames } = block;
   if (!samples?.length) return <p className="dbg-muted">{$t("无可用样本")}</p>;
-  const fullScale = fullScaleFor(format);
+  dbfs = dbfs && !descriptor?.complex;
+  const fullScale = descriptor?.complex?1:fullScaleFor(format);
   const peak = dbfs ? 1 : samples.reduce((max, value) =>
     Number.isFinite(value) ? Math.max(max, Math.abs(value) / fullScale) : max, 1);
   const { domain: yDomain, clipped } = dbfs ? dbViewport(samples, format) : { domain: [-peak, peak], clipped: false };
@@ -303,10 +327,10 @@ function Channels({ block, expanded, dbfs }) {
     {samples.length !== frames * channels && <small className="dbg-muted">{$t("仅保留部分样本")}</small>}
     {clipped && <p className="dbg-muted">{$t("低于")} {yDomain[0]} {$t("dBFS 的样本绘在底边")}</p>}
     {paths.map((path, i) => <div className="dbg-channel" key={i}>
-      <span>{$t("声道")} {i + 1}</span>
-      {path ? <svg role="img" aria-label={$t("声道 {0} 波形", [i + 1])} viewBox="0 0 420 148">
+      <span>{descriptor?.complex?physicalElementLabel(i, descriptor):$t('声道')+' '+(i+1)}</span>
+      {path ? <svg role="img" aria-label={descriptor?.complex?physicalElementLabel(i,descriptor)+' '+$t('波形'):$t('声道 {0} 波形',[i+1])} viewBox="0 0 420 148">
         <title>{dbfs ? $t('采样点从 1 开始；幅值以 dBFS 表示，静音按 −120 dBFS 计')
-          : $t('采样点从 1 开始；保留 PCM 样本正负，±1 表示满幅')}</title>
+          : descriptor?.complex?$t('真实存储分量，非 PCM 声压或满幅'): $t('采样点从 1 开始；保留 PCM 样本正负，±1 表示满幅')}</title>
         <g className="dbg-grid">
           {xTicks.map((point) => <line key={point} x1={x(point)} x2={x(point)} y1={PLOT.top} y2={PLOT.bottom} />)}
           {yTicks.map((db) => <line key={db} x1={PLOT.left} x2={PLOT.right} y1={y(db)} y2={y(db)} />)}
@@ -320,7 +344,7 @@ function Channels({ block, expanded, dbfs }) {
         <g className="dbg-ticks" textAnchor="end" dominantBaseline="middle">
           {yTicks.map((db) => <text key={db} x={PLOT.left - 6} y={y(db)}>{db}</text>)}
           <text transform={`translate(14 ${(PLOT.top + PLOT.bottom) / 2}) rotate(-90)`} textAnchor="middle">
-            {dbfs ? $t('幅值（dBFS）') : $t('PCM（线性）')}
+            {dbfs ? $t('幅值（dBFS）') : descriptor?.complex?$t('分量（线性）'):$t('PCM（线性）')}
           </text>
         </g>
         <path className="dbg-signal" d={path} />
@@ -333,12 +357,12 @@ function Ports({ title, rows, data, reader, expanded, dbfs, events, stop, featur
   return <section className="dbg-card dbg-wave-ports" aria-label={title}>
     <h3>{title}</h3>
     {!rows.length && !data.length && !featured && <p className="dbg-muted">{title === '输入' ? $t('无已连接的音频输入') : $t('无输出端口')}</p>}
-    {rows.map(({ name, source, port, event, direction = 'output' }) => <div key={name}>
-      <strong>{name}</strong>{source && <small title={$t("上游发布")}>{' ← ' + source}</small>}
+    {rows.map(({ name, source, port, event, signature, direction = 'output' }) => <div key={name}>
+      <strong>{name}</strong>{hasLogicalPort(signature)&&<small> · {bulkDescriptor(signature).text}</small>}{source && <small title={$t("上游发布")}>{' ← ' + source}</small>}
       {port ? <BlockPayload event={event} port={port} reader={reader} direction={direction}>
-        {(block) => <Channels block={block} expanded={expanded} dbfs={dbfs} />}
+        {(block) => <Channels block={block} expanded={expanded} dbfs={dbfs} descriptor={isComplexPort(signature)?bulkDescriptor(signature):undefined} />}
       </BlockPayload> : <p className="dbg-muted">{$t("本拍无发布记录")}</p>}
-      {port && <DeltaReadout previous={previousPort(events, event, port.port, direction)} port={port} event={event} audio />}
+      {port && <DeltaReadout previous={previousPort(events, event, port.port, direction)} port={port} event={event} audio descriptor={isComplexPort(signature)?bulkDescriptor(signature):undefined} />}
     </div>)}
     {data.map((row) => <DataPort key={row.name} {...{ row, reader, events, stop }} />)}
   </section>;

@@ -9,8 +9,8 @@ description: 单路实信号乘同拍 cos/sin 共轭参考，逐样本一阶低�
 algorithm: {lifecycle: [prepare, reset]}
 interfaces:
   signal: {direction: input, type: audio, sample_format: f32, channels: 1, process: false}
-  reference: {direction: input, type: audio, sample_format: f32, channels: 2, process: true}
-  out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 2, semantic: vector, shape: [2], drive_port_no: 1}
+  reference: {direction: input, type: audio, sample_format: f32, channels: 2, logical_type: "complex<f32>", semantic: scalar, shape: [], process: true}
+  out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 2, logical_type: "complex<f32>", semantic: scalar, shape: [], drive_port_no: 1}
   cutoff_hz: {export: true, name: 基带低通截止, type: float, default: 3.0, range: [0.1, 2000.0], unit: Hz, update_policy: block_boundary, readback: true}
   baseband_re: {export: true, name: 基带实部, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}
   baseband_im: {export: true, name: 基带虚部, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}

@@ -107,11 +107,25 @@ export function bulkDimension(expr, data = {}) {
   return factors.every(n => Number.isSafeInteger(n) && n > 0) && Number.isSafeInteger(value) ? value : undefined;
 }
 
-// The storage extents of BULK are not PCM channels or a sample rate.
+// Declared logical elements and physical f32 words are distinct. For AUDIO
+// shape describes a single sampling instant; for BULK the entire payload.
+export const isComplexPort = port => port?.logical_type === 'complex<f32>';
+export const hasLogicalPort = port => !!(port?.logical_type || port?.semantic || Array.isArray(port?.shape));
+export function logicalIndexLabel(index, shape) {
+  return shape?.length === 2 ? '[' + Math.floor(index / shape[1]) + ',' + index % shape[1] + ']' : '[' + index + ']';
+}
+export function physicalElementLabel(index, descriptor) {
+  return descriptor?.complex ? logicalIndexLabel(Math.floor(index / 2), descriptor.shape) + (index % 2 ? ' Im' : ' Re')
+    : logicalIndexLabel(index, descriptor?.shape);
+}
 export function bulkDescriptor(port, data = {}) {
   const channels = bulkDimension(port.channels, data);
   const frames = bulkDimension(port.frames ?? port.block_size, data);
-  const count = Number.isInteger(channels) && Number.isInteger(frames) ? channels * frames : undefined;
+  const streaming = port.type === 'audio' || port.signal_type === 'audio';
+  const storageCount = streaming ? channels : Number.isInteger(channels) && Number.isInteger(frames) ? channels * frames : undefined;
+  const complex = isComplexPort(port);
+  const wordsPerElement = complex ? 2 : 1;
+  const count = storageCount !== undefined && storageCount % wordsPerElement === 0 ? storageCount / wordsPerElement : undefined;
   const dimensions = Array.isArray(port.shape) ? port.shape.map(dim => bulkDimension(dim, data)) : null;
   const shape = dimensions?.every(Number.isSafeInteger) ? dimensions : null;
   const semantic = port.semantic || (count === 1 ? 'scalar' : undefined);
@@ -119,8 +133,12 @@ export function bulkDescriptor(port, data = {}) {
     : semantic === 'matrix' ? $t('矩阵') : $t('数据数组');
   const dims = shape?.length ? '[' + shape.join('×') + ']' : '';
   const size = semantic === 'scalar' ? '' : dims || (count === undefined ? $t('尺寸解析中') : $t('{0} 项', [count]));
-  return { semantic, shape, count, label, text: [label, size, configuredPortValue(port, 'sample_format', data) || port.dtype,
-    port.unit].filter(Boolean).join(' · ') };
+  const format = port.logical_type || configuredPortValue(port, 'sample_format', data) || port.dtype;
+  const physical = complex && storageCount !== undefined ? $t(streaming?'每帧 {0} 个 f32 存储字（Re/Im）':'{0} 个 f32 存储字（Re/Im）', [storageCount]) : '';
+  const time = streaming ? [frames === undefined ? $t('块长解析中') : $t('{0}帧', [frames]),
+    configuredPortValue(port, 'sample_rate', data) ? configuredPortValue(port, 'sample_rate', data) + 'Hz' : ''].filter(Boolean).join(' · ') : '';
+  return { semantic, shape, count, storageCount, complex, label, text: [label, size, format, time,
+    port.unit, physical].filter(Boolean).join(' · ') };
 }
 
 export function portSignature(port, data, brief = false) {
@@ -131,7 +149,7 @@ export function portSignature(port, data, brief = false) {
     return $t("触发（无 PCM）{0}", [error]);
   }
   if (data.portResolution?.status === 'error') return $t("解析失败：{0}", [data.portResolution.message]);
-  if (port.type === 'bulk') {
+  if (port.type === 'bulk' || (port.type === 'audio' && hasLogicalPort(port))) {
     const text = bulkDescriptor(port, data).text;
     return text + (port.resolution?.status === 'conflict' ? $t(' · 约束冲突')
       : data.portResolution?.status === 'pending' && !brief ? $t(' · 连线校验中') : '');
@@ -157,10 +175,10 @@ export function portSignature(port, data, brief = false) {
 }
 
 export function validateTriggerConnection(nodes, connection, edges = []) {
-  const source = nodes.find((node) => node.id === connection.source)?.data.ports
-    ?.find((port) => port.id === connection.sourceHandle);
-  const target = nodes.find((node) => node.id === connection.target)?.data.ports
-    ?.find((port) => port.id === connection.targetHandle);
+  const sourceData = nodes.find((node) => node.id === connection.source)?.data;
+  const targetData = nodes.find((node) => node.id === connection.target)?.data;
+  const source = sourceData?.ports?.find((port) => port.id === connection.sourceHandle);
+  const target = targetData?.ports?.find((port) => port.id === connection.targetHandle);
   if (source?.model_port?.release || target?.model_port?.drive?.mode === 'triggered')
     return $t('请在环境面板配置任务释放交付，需触发型入口不能接普通驱动线');
   // 环境可将已绑定音频的同次发布显式接到依赖它的驱动输入。
@@ -170,6 +188,21 @@ export function validateTriggerConnection(nodes, connection, edges = []) {
   if ((source?.type === 'trigger' || target?.type === 'trigger')
     && (source?.type !== 'trigger' || target?.type !== 'trigger')) {
     return $t('纯触发接口不传输 PCM，当前只支持触发 → 触发连接；不能直接连到音频或其它类型接口，也不是旧的虚拟执行引脚');
+  }
+  // Same policy as compiler: untyped legacy endpoints are wildcards, but
+  // declared real shape is not a complex shape even at equal storage width.
+  // Leave parameter-dependent dimensions for backend preview when unresolved.
+  if (source?.type === target?.type && ['audio','bulk'].includes(source?.type)) {
+    const effective = (p,data) => p.logical_type ?? (p.semantic ? configuredPortValue(p,'sample_format',data) : undefined);
+    const a=effective(source,sourceData), b=effective(target,targetData);
+    if (a!=null && b!=null && a!==b) return $t('逻辑类型不匹配：{0} → {1}',[a,b]);
+    for (const key of ['semantic','unit']) {
+      if(source[key]!=null&&target[key]!=null&&source[key]!==target[key])
+        return $t('逻辑数据声明不匹配：{0} · {1} → {2}',[key,source[key],target[key]]);
+    }
+    const lhs=bulkDescriptor(source,sourceData).shape, rhs=bulkDescriptor(target,targetData).shape;
+    if(lhs!==null&&rhs!==null&&(lhs.length!==rhs.length||lhs.some((v,i)=>v!==rhs[i])))
+      return $t('逻辑形状不匹配：{0} → {1}',['['+lhs.join('×')+']','['+rhs.join('×')+']']);
   }
   return null;
 }

@@ -1,4 +1,4 @@
-import { mergeRecordedTrack, parseRecording, replayValues } from './BenchReplay';
+import { mergeRecordedTrack, parseRecording, replayValues, recordingTrackDescriptor } from './BenchReplay';
 import { savedPort } from './modelPorts';
 
 test('首个真实任务执行定位到原根拍，空拍、无效值和重复发布各自保留语义', () => {
@@ -54,6 +54,32 @@ test('legacy recordings remain PCM unless exact target metadata identifies a BUL
   expect(mergeRecordedTrack(audio, [bulk]).signal_type).toBe('audio');
   expect(mergeRecordedTrack(audio, selection).signal_type).toBe('audio');
   const recorded = { node: 'osc', kind: 'output', name: 'rpm' };
-  expect(mergeRecordedTrack(recorded, selection)).toMatchObject({ semantic:'scalar', shape:[], signal_type:'bulk', unit:'rpm', selection:bulk });
-  expect(mergeRecordedTrack({ ...recorded, signal_type: 'audio' }, selection).signal_type).toBe('audio');
+  expect(mergeRecordedTrack(recorded, selection).signal_type).toBe('audio');
+  expect(mergeRecordedTrack(recorded, selection, undefined, true).signal_type).toBe('bulk');
+  expect(mergeRecordedTrack(recorded, selection, [], true).signal_type).toBe('audio');
+  expect(mergeRecordedTrack(recorded, selection, selection)).toMatchObject({ semantic:'scalar', shape:[], signal_type:'bulk', unit:'rpm', selection:bulk });
+  expect(mergeRecordedTrack({ ...recorded, signal_type: 'audio' }, selection, selection).signal_type).toBe('audio');
+});
+
+
+test('archive preserves explicitly declared complex logical metadata and returns selected physical word',()=>{
+ const target={node:'n',kind:'output',name:'out',signal_type:'bulk',logical_type:'complex<f32>',semantic:'vector',shape:[2]};
+ const track=mergeRecordedTrack({node:'n',kind:'output',name:'out',channels:4,frame_capacity:1},[target],[target]);
+ expect(track).toMatchObject({signal_type:'bulk',logical_type:'complex<f32>',shape:[2]});
+ expect(replayValues(track,{values:[1,-2,10,20]},1)).toEqual([-2]);
+});
+
+test('legacy capture without capture-time declaration stays raw stereo, no complex inference',()=>{
+ const old={node:'n',kind:'output',name:'out',channels:2,frame_capacity:24};
+ const t=mergeRecordedTrack(old,[{...old,logical_type:'complex<f32>',semantic:'scalar',shape:[]}]);
+ expect(t.signal_type).toBe('audio');expect(t.logical_type).toBeUndefined();
+});
+
+test('unverified capture metadata cannot silently fall back to a frozen complex choice',()=>{
+ const raw={node:'n',kind:'output',name:'out',channels:2,frame_capacity:24};
+ const selection=[{...raw,logical_type:'complex<f32>',semantic:'scalar',shape:[]}];
+ const result={selection,selection_scope:'capture_request'};
+ expect(recordingTrackDescriptor(raw,result).logical_type).toBe('complex<f32>');
+ expect(recordingTrackDescriptor(raw,{...result,metadata_status:'unverified'}).logical_type).toBeUndefined();
+ expect(recordingTrackDescriptor(raw,{...result,metadata_status:'verified',track_metadata:selection}).logical_type).toBe('complex<f32>');
 });

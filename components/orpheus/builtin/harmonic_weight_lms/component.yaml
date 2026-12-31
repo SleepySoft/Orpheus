@@ -21,8 +21,9 @@ interfaces:
     sample_format: f32
     channels: 1
     block_size: 2
-    semantic: vector
-    shape: [2]
+    logical_type: "complex<f32>"
+    semantic: scalar
+    shape: []
     process: false
     timing: latest
   frequency:
@@ -46,8 +47,9 @@ interfaces:
     sample_format: f32
     channels: 1
     block_size: 2
-    semantic: vector
-    shape: [2]
+    logical_type: "complex<f32>"
+    semantic: scalar
+    shape: []
     drive_port_no: 1
   step_size:
     export: true

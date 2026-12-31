@@ -278,6 +278,7 @@
               "properties": {
                 "id": { "type": "string" },
                 "direction": { "enum": ["input", "output"] },
+                "logical_type": {"enum": ["f32", "complex<f32>"]},
                 "semantic": {"enum": ["scalar", "vector", "matrix"]},
                 "shape": {"type": "array", "maxItems": 2, "items": {"oneOf": [{"type": "integer", "minimum": 1, "maximum": 4294967294}, {"type": "string", "pattern": "^(?:param:[A-Za-z][A-Za-z0-9_]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))*|[1-9][0-9]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))+)$"}]}},
                 "unit": {"type": "string", "minLength": 1, "maxLength": 128},
@@ -312,7 +313,9 @@
                 "ui_role": { "enum": ["primary", "auxiliary"] }
               },
               "allOf": [
-                {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}]}, "then": {"required": ["type"], "properties": {"type": {"const": "bulk"}}}},
+                {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}, {"required": ["logical_type"]}]}, "then": {"required": ["type"], "properties": {"type": {"enum": ["audio", "bulk"]}}}},
+                {"if": {"required": ["type"], "properties": {"type": {"const": "audio"}}, "anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}, {"required": ["logical_type"]}]}, "then": {"required": ["logical_type", "semantic", "shape"]}},
+                {"if": {"required": ["logical_type"]}, "then": {"required": ["semantic", "shape"], "properties": {"sample_format": {"const": "f32"}, "format": {"const": "f32"}, "layout": {"not": {"const": "halfcomplex"}}}}},
                 {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}]}, "then": {"required": ["semantic", "shape"]}},
                 {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "scalar"}}}, "then": {"properties": {"shape": {"minItems": 0, "maxItems": 0}}}},
                 {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "vector"}}}, "then": {"properties": {"shape": {"minItems": 1, "maxItems": 1}}}},

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { bulkDescriptor } from './interfaceModel';
+import { bulkDescriptor, hasLogicalPort, physicalElementLabel } from './interfaceModel';
 import { projectFileUrl } from './api';
 import './BenchReplay.css';
 
@@ -32,17 +32,27 @@ export function parseRecording(text, tickFrames) {
   return { tracks, end };
 }
 
-// Match metadata by the recording's exact target identity, never by its list
-// position. Older headers and catalogs lacking semantic metadata used PCM for
-// all ordinary input/output tracks; retain that legacy fallback only then.
-export function mergeRecordedTrack(track, selection = []) {
-  const target = selection.find(item => item.node === track.node && item.kind === track.kind && item.name === track.name);
-  const semantic = track.semantic || target?.semantic;
-  const shape = track.shape || target?.shape;
-  const unit = track.unit || target?.unit;
-  const signal_type = track.signal_type || target?.signal_type || (semantic || shape || unit ? 'bulk'
+// The header and verified server capture-time metadata describe the same
+// artifact. UI selection is normally label/channel preference only; older
+// servers can use the explicitly frozen same-run request selection fallback.
+// A newly edited graph cannot retroactively reinterpret an old capture.
+export function mergeRecordedTrack(track, selection = [], trackMetadata, frozenSelection = false) {
+  const match = item => item.node === track.node && item.kind === track.kind && item.name === track.name;
+  const target = selection.find(match);
+  const captured = Array.isArray(trackMetadata) ? trackMetadata.find(match) : trackMetadata === undefined && frozenSelection ? target : undefined;
+  const semantic = track.semantic ?? captured?.semantic;
+  const shape = track.shape ?? captured?.shape;
+  const unit = track.unit ?? captured?.unit;
+  const logical_type = track.logical_type ?? captured?.logical_type;
+  const signal_type = track.signal_type || captured?.signal_type || (semantic || shape || unit || logical_type ? 'bulk'
     : ['input', 'output'].includes(track.kind) ? 'audio' : track.kind === 'task' ? 'counter' : 'bulk');
-  return { ...track, signal_type, semantic, shape, unit, selection: target };
+  return { ...track, signal_type, semantic, shape, unit, ...(logical_type ? {logical_type} : {}), selection: target };
+}
+
+export function recordingTrackDescriptor(track,result) {
+  // A new server's explicit failure is not equivalent to an older server.
+  return mergeRecordedTrack(track,result.selection,result.metadata_status==='unverified'?[]:result.track_metadata,
+    result.metadata_status==null && result.selection_scope==='capture_request');
 }
 
 // Interpret non-audio payload as a collection of elements at publication
@@ -75,9 +85,8 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
   const audio = track.signal_type === 'audio';
   const scalar = !audio;
   const count = audio ? track.channels : track.channels * track.frame_capacity;
-  const descriptor = !audio && bulkDescriptor({ ...track, frames: track.frame_capacity });
-  const indexLabel = i => descriptor?.semantic === 'matrix' && descriptor.shape?.length === 2
-    ? '[' + Math.floor(i / descriptor.shape[1]) + ',' + i % descriptor.shape[1] + ']' : '[' + i + ']';
+  const descriptor = (!audio || hasLogicalPort(track)) && bulkDescriptor({ ...track, frames: track.frame_capacity });
+  const indexLabel = i => physicalElementLabel(i, descriptor);
   const max = series.peak || 1;
   const y = v => 36 - 32 * v / max;
   const x = i => 720 * (i + 0.5) / (end + 1);
@@ -103,10 +112,10 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
   return <div className={'bench-row' + (scalar ? ' bench-counter' : '')}>
     <div title={track.node + ':' + track.name}><b>{label}</b>
       {count > 1 && (audio ? <select aria-label={label + ' 通道'} value={channel} onChange={e => select(Number(e.target.value))}>
-        {Array.from({ length: track.channels }, (_, i) => <option key={i} value={i}>CH {i + 1}</option>)}
+        {Array.from({ length: track.channels }, (_, i) => <option key={i} value={i}>{descriptor?.complex ? indexLabel(i) : 'CH ' + (i + 1)}</option>)}
       </select> : <label>元素 {indexLabel(channel)} <input aria-label={label + ' 元素索引'} type="number" min="0" max={count - 1}
         value={channel} onChange={e => select(Math.max(0, Math.min(count - 1, Math.floor(Number(e.target.value)) || 0)))}/></label>)}
-      {!audio && track.kind !== 'task' && <small>{descriptor.text}</small>}
+      {descriptor && track.kind !== 'task' && <small>{descriptor.text}</small>}
       <small>{track.mode === 'publication' ? '发布' : '快照'} · {track.samples.size} 拍</small>
     </div>
     <svg className="bench-wave" viewBox="0 0 720 72" preserveAspectRatio="none" onClick={e => {
@@ -123,7 +132,7 @@ function Wave({ track, label, channel, select, tick, end, seek }) {
           <polyline fill="none" stroke="currentColor" strokeWidth="2" points={current.values.map((v, i, a) =>
             (160 * i / Math.max(1, a.length - 1)) + ',' + y(v)).join(' ')}/>
         </svg>
-        <small>RMS {format(current.rms)}</small></>}
+        <small>{descriptor?.complex?'分量 RMS':'RMS'} {format(current.rms)}</small></>}
       {!scalar && <small>全程峰值 {format(series.peak)}</small>}
     </div>
   </div>;
@@ -152,13 +161,14 @@ export default function BenchReplay({ result, project, tickFrames, rate }) {
       }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [project, result, tickFrames]);
-  const tracks = useMemo(() => (data?.tracks || []).map(t => mergeRecordedTrack(t, result.selection)),
-    [data, result.selection]);
+  const tracks = useMemo(() => (data?.tracks || []).map(t => recordingTrackDescriptor(t,result)),
+    [data, result]);
   if (error) return <p role="alert">{error}</p>;
   if (!data) return <p>正在读取记录…</p>;
   const { end } = data;
   const move = t => seek(Math.max(0, Math.min(end, t)));
   return <section className="bench-replay" aria-label="逐拍回放">
+    <p hidden={result.metadata_status!=='unverified'} role="alert">无法验证录制的逻辑类型元数据；仅显示原始存储数据。{result.metadata_error}</p>
     <div className="bench-nav">
       <button disabled={!tick} onClick={() => move(tick - 1)}>上一拍</button>
       <b>根拍 {tick} / {end}</b>

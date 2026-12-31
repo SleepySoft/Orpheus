@@ -78,3 +78,5 @@
 - UI 只给音频/采样流显示通道及时间维度；状态标量显示类型/单位，数组矩阵显示形状/元素数，未声明语义的旧 BULK 显示通用元素数而非冒充 PCM。
 
 详见 [模型端口与环境](../HOW/reference/model-ports.md#模型状态端口)。此变更不实现多核部署映射，逻辑视图与部署的长期设计见 [ADR-0027](0027-graph-views-and-deployment-mapping.md)。
+
+后续端口逻辑元素类型及复数采样流与既有 transport 的分离见 [ADR-0029](0029-port-logical-types.md)。
