@@ -4,7 +4,7 @@ export const EMPTY_FAULTS = Object.freeze([]);
 export function mergeRuntimeSnapshot(previous, snapshot = {}, stopped = false) {
   const changed = snapshot.session_id && previous.sessionId && snapshot.session_id !== previous.sessionId;
   const next = changed ? { logs: [], probes: {}, faults: [] } : { ...previous };
-  const keys = { running:'running', starting:'starting', logs:'logs', probes:'probes', faults:'faults',
+  const keys = { running:'running', starting:'starting', logs:'logs', probes:'probes', probe_meta:'probeMeta', observation:'observation', faults:'faults',
     session_id:'sessionId', log_start_seq:'logStartSeq', log_end_seq:'logEndSeq', execution:'execution', exit_code:'exitCode', fault_supported:'faultSupported', fault_ready:'faultReady',
     endpoint_faulted:'endpointFaulted', fault_query_error:'faultError',
     fault_final_complete:'faultFinalComplete', fault_final_error:'faultFinalError' };

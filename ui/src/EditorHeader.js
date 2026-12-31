@@ -81,7 +81,7 @@ export default function EditorHeader({ activity, project, projects, examples, ed
   const { canEdit, leaseStatus, leaseMessage, dirty, notesDirty, saving, autoSave, externalChange } = editing;
   const { selectedCount, nodeCount, hasAlters, ready, arranging, flowMode, driveDisplay, showControlLinks,
     componentDebugAvailable } = canvas;
-  const { running, starting, recoveryUnknown, graphMismatch, faulted, buildingComponents, environmentOperation, environment, environmentConfirmed, target, ports, baud, pace, debugMode } = execution;
+  const { running, starting, recoveryUnknown, graphMismatch, faulted, buildingComponents, environmentOperation, environment, environmentConfirmed, hasRecording, target, ports, baud, pace, debugMode } = execution;
   const busy = !!pending || saving || arranging || buildingComponents || environmentOperation || starting;
   const noProject = !project ? $t('请先打开工程') : '';
   const readOnly = !canEdit ? $t('当前页面只读，请先接管编辑权') : '';
@@ -256,7 +256,7 @@ export default function EditorHeader({ activity, project, projects, examples, ed
         <MenuGroup title={$t("音频调试")}>
           {actions.modelBench && command('模型工作台', '按活动环境预设录制模型端口、任务和探针，逐拍查看波形', 'modelBench',
             buildReason || (dirty ? $t('请先保存工程') : '') || (isSerial ? $t('仅支持本机离线') : ''))}
-          {actions.observation && command($t('连续观测'), $t('本机离线持续记录指定端口与数据ID'), 'observation', buildReason || (dirty ? $t('请先保存工程') : '') || (isSerial ? $t('仅支持本机离线') : ''))}
+          {actions.observation && command($t('连续观测'), $t('本机离线观测，或实时推进中按固定目标录波并回看'), 'observation', hasRecording ? noProject : buildReason || (dirty ? $t('请先保存工程') : '') || (isSerial ? $t('仅支持本机离线') : ''))}
           {command($t('音频调试工作台'), $t('选择观察点、断点和单步。独立会话，不启动普通播放。'), 'debugWorkspace',
             buildReason || (dirty ? $t('请先保存工程') : '') || (isSerial ? $t('调试工作台仅支持本机') : ''))}
           {command($t('单组件调试'), $t('复制所选节点到临时测试图，不改变原工程。'), 'debugComponent',

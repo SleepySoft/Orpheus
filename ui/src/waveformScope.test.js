@@ -122,3 +122,15 @@ test('auto range expands quickly but only shrinks after 12 consistently quiet wi
   expect(scopeVertical(quiet, 1.2, 'auto', true).range).toBe(2);
   expect(scopeVertical(quiet, 20, 'fixed', true).range).toBe(1);
 });
+
+
+test('same Bridge read generation does not advance display; stale and HOLD retain honest identity', () => {
+  const {advanceScopeRead, DEFAULT_SCOPE_SETTINGS}=require('./waveformScope');
+  const settings={...DEFAULT_SCOPE_SETTINGS,mode:'latest'};
+  let a=advanceScopeRead(null,[1,2,3],1000,settings,false,{generation:5},'run-a');
+  expect(a.displayedGeneration).toBe(5);
+  expect(advanceScopeRead(a,[1,2,3],1000,settings,false,{generation:5,stale:true},'run-a')).toBe(a);
+  const b=advanceScopeRead(a,[1,2,3],1000,settings,false,{generation:6},'run-a');
+  expect(b.displayedGeneration).toBe(6);expect(b).not.toBe(a);
+  expect(advanceScopeRead(b,[2,3,4],1000,settings,true,{generation:7},'run-a')).toBe(b);
+});

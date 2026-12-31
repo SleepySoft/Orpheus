@@ -47,6 +47,7 @@ HOW 记录“怎么做”：架构、实现、验证和历史。
 - [模型资源设计与场景推演](reference/model-resource-design.md)
 - [调音数据包 v1（实验）](reference/tuning-package.md)
 - [连续观测：类型化端口、Data ID 离线记录与事件时序](reference/offline-observation.md)
+- [实时连续观测：同一发布流的示波与录波](reference/live-observation.md)
 - [运行时调音热切换与平台静音](reference/hot-tuning-switch.md)
 - [[reference/sport-boundary|SPORT Boundary、Clock Domain 与 Trigger Group]]
 - [[reference/pc-generated-app|PC 配置好即完整程序]]

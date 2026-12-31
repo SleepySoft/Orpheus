@@ -100,6 +100,7 @@ export const startProjectJob = (name, operation, extra = {}) =>
   unwrap(api.post(`${projectPath(name)}/jobs`, { operation, ...extra }));
 export const getJob = (jobId) => unwrap(api.get(`/jobs/${jobId}`));
 export const getObservationTargets = (name) => unwrap(api.post(`${projectPath(name)}/observations/targets`));
+export const getLiveObservation = (name, runId, track, params, config) => unwrap(api.get(`${projectPath(name)}/observations/${encodeURIComponent(runId)}/live`, { ...config, params: { track, ...params } }));
 export const deleteComponent = (id) => unwrap(api.delete(`/components/${id}`));
 export const promoteComponent = (id) => unwrap(api.post(`/components/${id}/promote`));
 export const listProjects = (config) => unwrap(api.get('/projects', config));

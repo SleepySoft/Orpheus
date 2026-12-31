@@ -3,7 +3,7 @@ import Plot from './plot/Plot';
 import { useMonitorField } from './monitorSession';
 import { t as $t } from './i18n';
 import {
-  advanceScope, DEFAULT_SCOPE_SETTINGS, scopeTimebases, waveformSampleRate, WAVEFORM_CAPACITY,
+  advanceScopeRead, DEFAULT_SCOPE_SETTINGS, scopeTimebases, waveformSampleRate, WAVEFORM_CAPACITY,
 } from './waveformScope';
 import './WaveformWidget.css';
 
@@ -35,16 +35,21 @@ function ModeButtons({ mode, paused, setMode, togglePause, canPause }) {
 export default function WaveformWidget({ data, large, monitor, active = true }) {
   const raw = data.probe?.waveform;
   const fs = waveformSampleRate(data);
+  const meta = data.probeMeta?.waveform;
+  const generation = meta?.generation;
+  const age = Number.isFinite(meta?.age_ms) ? meta.age_ms : null;
+  const oldSession = !!data.probeRunning && !!data.currentProbeSession && data.probeSession !== data.currentProbeSession;
+  const stale = oldSession || !!meta?.stale || !!meta?.error;
   const availableCount = Array.isArray(raw) ? Math.min(raw.length, WAVEFORM_CAPACITY) : 0;
   const [settings, setSettings] = useMonitorField(monitor, 'scope.settings', DEFAULT_SCOPE_SETTINGS);
   const [paused, setPaused] = useMonitorField(monitor, 'scope.paused', false);
-  const [scope, setScope] = useMonitorField(monitor, 'scope.frame', () => advanceScope(null, raw, fs, DEFAULT_SCOPE_SETTINGS));
+  const [scope, setScope] = useMonitorField(monitor, 'scope.frame', () => advanceScopeRead(null, raw, fs, DEFAULT_SCOPE_SETTINGS, false, meta, data.probeSession));
   const options = scopeTimebases(paused ? scope.frame.sourceCount : availableCount, paused ? scope.frame.fs : fs);
   const timebase = options.some(option => option.value === settings.timebase) ? settings.timebase : 'auto';
 
   React.useEffect(() => {
-    if (active) setScope(previous => advanceScope(previous, raw, fs, { ...settings, timebase }, paused));
-  }, [raw, fs, settings, timebase, paused, active, setScope]);
+    if (active) setScope(previous => advanceScopeRead(previous, raw, fs, { ...settings, timebase }, paused, meta, data.probeSession));
+  }, [raw, fs, settings, timebase, paused, active, setScope, meta, data.probeSession]);
 
   const set = (key, value) => setSettings(previous => ({ ...previous, [key]: value }));
   const setNumber = (key, event, min = -Infinity, max = Infinity) => {
@@ -56,7 +61,7 @@ export default function WaveformWidget({ data, large, monitor, active = true }) 
   const vertical = scope.vertical.range;
   const peak = frame.stats.peak;
   const clipped = peak !== null && peak > vertical;
-  const hasWaveform = frame.values.length >= 2 && frame.stats.valid > 0;
+  const hasWaveform = !oldSession && frame.values.length >= 2 && frame.stats.valid > 0;
   const label = paused ? $t('显示冻结') : {
     triggered: $t('已触发'), hold: $t('保持上一触发窗'),
     auto: $t('自动：无完整触发窗'), latest: $t('最新窗'), empty: $t('等待有效波形'),
@@ -75,6 +80,13 @@ export default function WaveformWidget({ data, large, monitor, active = true }) 
       <span className="scope-channel">Ch1 (0)</span>
       <span className={'scope-state scope-state-' + status} title={label}>{large ? label : compactLabel}</span>
       <span className="scope-rate">{frame.fs !== null ? formatRate(frame.fs) + ' Hz' : $t('采样率未知')}</span>
+    </div>
+    <div className={'scope-freshness'+(stale?' stale':'')} data-probe-generation={Number.isSafeInteger(generation)?generation:''}
+      title={meta?.error || $t('读取代次是成功 Bridge 读取的序号，不是采样帧序号。保持或暂停时显示的是较早读取的窗口。')}>
+      {!data.probeRunning ? $t('已停止或离线记录') : oldSession ? $t('等待当前会话首次读取') : meta ? stale ? $t('读取陈旧') : $t('读取正常') : $t('宿主未提供读取状态')}
+      {Number.isSafeInteger(generation) && ' · #' + generation}
+      {age!==null && ' · ' + Math.round(age) + ' ms'}
+      {(scope.status==='hold'||paused) && Number.isSafeInteger(scope.displayedGeneration) && ' · ' + $t('显示 #{0}',[scope.displayedGeneration])}
     </div>
     <Plot
       variant={large ? 'panel' : 'node'}

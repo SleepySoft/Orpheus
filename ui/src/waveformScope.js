@@ -202,3 +202,19 @@ export function advanceScope(previous, raw, fs, settings = DEFAULT_SCOPE_SETTING
   }
   return { key, frame, status, lastTrigger, vertical };
 }
+
+
+/** Read generation belongs to the Bridge read, not a native capture sequence.
+ * Repeated/stale HTTP snapshots do not advance hold or autoscale counters. */
+export function advanceScopeRead(previous, raw, fs, settings=DEFAULT_SCOPE_SETTINGS, paused=false, metadata, session) {
+  if (paused && previous?.frame) return previous;
+  const generation = Number.isSafeInteger(metadata?.generation) && metadata.generation >= 0 ? metadata.generation : null;
+  const identity = generation === null ? null : JSON.stringify([session || '', generation]);
+  const settingsKey = JSON.stringify([fs,settings]);
+  if (identity !== null && previous?.readIdentity === identity && previous?.readSettingsKey === settingsKey) return previous;
+  // A new session cannot inherit a frozen trigger window from an old one.
+  const sourcePrevious = previous?.readSession && session && previous.readSession !== session ? null : previous;
+  const next=advanceScope(sourcePrevious,raw,fs,settings,paused);
+  return { ...next, readIdentity:identity, readSession:session, readSettingsKey:settingsKey,
+    displayedGeneration:next.status==='hold'?sourcePrevious?.displayedGeneration??null:generation };
+}

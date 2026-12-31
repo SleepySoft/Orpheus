@@ -241,6 +241,7 @@ function Editor() {
   const [showParams, setShowParams] = useState(false);
   const [tuningProject, setTuningProject] = useState(null);
   const [observationProject, setObservationProject] = useState(null);
+  const [lastRecording, setLastRecording] = useState(null);
   const [applicationProject, setApplicationProject] = useState(null);
   const [debug, setDebug] = useState(null);
   const [recordingDock, setRecordingDock] = useState(null);
@@ -386,6 +387,9 @@ function Editor() {
   const rtRef = useRef(rt);
   const rtPollEpochRef = useRef(0);
   rtRef.current = rt;
+  useEffect(() => {
+    if (current && rt.observation?.run_id) setLastRecording({ project: current, recording: rt.observation });
+  }, [current, rt.observation]);
   const withProjectTransition = useCallback(async action => {
     if (rtRef.current.running || rtRef.current.starting || rtRef.current.stopping || environmentOperationRef.current) {
       setStatus($t('运行或工程操作期间不能切换工程，请先停止或等待完成。'));
@@ -575,6 +579,7 @@ function Editor() {
     setNodeNotes(notes.notes || {});
     setNodeReading(null);
     if (!preserveView) {
+      setLastRecording(runtimeSnapshot?.observation?.run_id ? { project: name, recording: runtimeSnapshot.observation } : null);
       setOutputs([]);
       setGeneratedInfo(null);
       setIdMap([]);
@@ -762,14 +767,14 @@ function Editor() {
           : $t('已恢复正在运行的会话。'));
         setRt(previous => ({ ...mergeRuntimeSnapshot(previous, s),
           graphMismatch: previous.graphMismatch || mismatch, recovering: previous.recovering && !!s.starting }));
-        if (!mismatch && editingActiveRef.current && Object.keys(s.probes || {}).length > 0) {
+        if (!mismatch && editingActiveRef.current && (Object.keys(s.probes || {}).length > 0 || Object.keys(s.probe_meta || {}).length > 0)) {
           setViews((prev) => {
             const next = {};
             for (const [key, v] of Object.entries(prev)) {
               next[key] = {
                 ...v,
                 nodes: v.nodes.map((nd) =>
-                  s.probes[nd.id] ? { ...nd, data: { ...nd.data, probe: s.probes[nd.id] } } : nd
+                  (s.probes?.[nd.id] || s.probe_meta?.[nd.id]) ? { ...nd, data: { ...nd.data, probe: s.probes?.[nd.id] || nd.data.probe, probeMeta: s.probe_meta?.[nd.id], probeSession: s.session_id } } : nd
                 ),
               };
             }
@@ -2250,7 +2255,7 @@ function Editor() {
       if (job.state === 'error') throw new Error($t("{0}失败：{1}", [title, job.error]));
     }
   }, [current]);
-  const doObservationRun = useCallback(async (observation) => {
+  const doObservationRun = useCallback(async (observation, paced = false) => {
     if (!canEditRef.current || !current || jobProgress || rt.running || dirtyRef.current ||
         (snapshotRef.current?.revision !== observation.revision)) throw new Error($t('工程尚未保存或版本已变化，请刷新观测端口。'));
     setJobProgress({ title: $t('连续观测'), text: $t('准备中…') });
@@ -2258,12 +2263,21 @@ function Editor() {
       const { result } = await runProjectJob('run', (job) => {
         const [done, total] = job.progress || [];
         setJobProgress({ title: job.title, text: job.steps[job.steps.length - 1] || $t('准备中…'), done, total });
-      }, { pace: false, observation });
-      setOutputs(result.outputs || []);
+      }, { pace: paced, observation });
+      if (paced) {
+        if (result.mode !== 'offline_live') throw Error($t('宿主未返回实时录波会话。'));
+        setRt({ running: true, logs: [], probes: {}, observation: result.observation,
+          sessionId: result.session_id || result.tuning?.live?.session_id,
+          execution: result.execution || { mode: result.mode }, requestedEnvironment: activeEnv });
+        if (!result.observation?.run_id) throw Error($t('宿主已启动，但未返回录波记录；可以停止当前运行。'));
+        setLastRecording({project:current, recording:result.observation});
+        setStatus($t('实时录波已启动，关闭窗口不会停止运行。'));
+        setLogCollapsed(false);
+      } else setOutputs(result.outputs || []);
       setLog({ title: $t('运行输出'), lines: [result.stdout, result.stderr].filter(Boolean) });
       return result;
     } finally { setJobProgress(null); }
-  }, [current, jobProgress, rt.running, runProjectJob]);
+  }, [current, jobProgress, rt.running, runProjectJob, activeEnv]);
   const doBuildComponents = useCallback(async () => {
     if (!current || buildingComponents || jobProgress || !canEditRef.current) return;
     setBuildingComponents(true);
@@ -2816,6 +2830,8 @@ function Editor() {
         data: {
           ...node.data,
           editorReadOnly: !canEdit,
+          probeRunning: !!rt.running && editingActive,
+          currentProbeSession: rt.sessionId,
           runtimeFaults: nodeFaults(activeRuntimeFaults, node.id, activeView, viewPath,
             catalogById[node.data.component]?.package_type === 'composite' || node.data.packageType === 'composite' || node.data.component?.startsWith('sub:')),
           triggerCadence: catalogById[node.data.component]?.trigger_cadence,
@@ -2845,7 +2861,7 @@ function Editor() {
       decorated.data.interfaces = interfaceState(decorated, view.edges);
       return decorated;
     });
-  }, [canEdit, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath, timingNodes, portTraceFocus, current, policy]);
+  }, [canEdit, rt.running, rt.sessionId, editingActive, activeSub, highlightedExport, view.nodes, view.edges, flowMode, memberships, portInterfaces, driveDisplay, catalogById, activeRuntimeFaults, activeView, viewPath, timingNodes, portTraceFocus, current, policy]);
 
   const stepTargets = connectingStep && sequenceNodes.some(({ id }) => id === connectingStep.nodeId)
     ? driveSequenceTargets(displayNodes, view.edges.filter(({ id }) => id !== connectingStep.handleId), connectingStep.nodeId)
@@ -3200,7 +3216,7 @@ function Editor() {
         execution={{ running: rt.running, starting: rt.starting, faulted: rt.endpointFaulted, buildingComponents, environmentOperation,
           environment: rt.running ? (rt.execution?.environment || rt.requestedEnvironment || null) : activeEnv,
           environmentConfirmed: !rt.running || !!rt.execution?.environment, recoveryUnknown: rt.recoveryUnknown,
-          graphMismatch: !editingActive, target: rtTarget, ports: serialPorts,
+          graphMismatch: !editingActive, hasRecording: lastRecording?.project === current && !!lastRecording.recording?.run_id, target: rtTarget, ports: serialPorts,
           baud: serialBaud, pace: paceRun, debugMode: !!runtimeDocument?.debug_mode }}
         hasLesson={!!doc?.lesson} status={rt.running && rt.liveMessage ? [rt.liveMessage, status].filter(Boolean).join($t(' ｜ ')) : status}
         resolving={!!(current && interfaceDocument && !portInterfaces)} diagnostics={portInterfaces?.diagnostics || []}
@@ -3578,7 +3594,10 @@ function Editor() {
           : rt.running || jobProgress || buildingComponents || loading ? $t('运行、构建或载入进行中，请等待停止。') : ''}
         onClose={() => setApplicationProject(null)} />}
       {!debug && current && observationProject === current && <ObservationDialog key={current} project={current}
-        revision={snapshotRef.current?.revision} run={observation => withEnvironmentLock(() => doObservationRun(observation))} environment={activeEnv}
+        revision={snapshotRef.current?.revision} run={(observation, paced) => withEnvironmentLock(() => doObservationRun(observation, paced))} environment={activeEnv}
+        recording={lastRecording?.project === current ? lastRecording.recording : null}
+        recordingRunning={!!rt.running && rt.observation?.run_id === lastRecording?.recording?.run_id}
+        runtimeRunning={rt.running} stopRecording={canEdit && !rt.stopping ? doRtStop : null}
         saveProfile={policy.separated && editingActive && canEdit ? profile => {
           setDoc(prev => ({ ...prev, workbench: profile }));
           setDirty(true);
