@@ -19,6 +19,7 @@ from orpheus_core.project import (
 )
 from orpheus_core.registry import Registry
 from orpheus_core.subgraph import flatten_project
+from test_interface_delivery import runtime_library_dir
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURE = Path(__file__).parent / "fixtures" / "data_ports"
@@ -341,7 +342,7 @@ def test_data_ports_dynamic_generated_values_and_timeline(compiler, tmp_path, ca
         if line.startswith("CMAKE_CXX_COMPILER:") and "=" in line
     )
     archives = [
-        ROOT / "build" / "orpheus_runtime" / "liborpheus_runtime_lib.a",
+        runtime_library_dir(ROOT / "build") / "liborpheus_runtime_lib.a",
         ROOT / "build" / "orpheus_abi" / "liborpheus_bridge_endpoint.a",
         ROOT / "build" / "orpheus_abi" / "liborpheus_olink.a",
     ]

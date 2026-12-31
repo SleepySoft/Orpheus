@@ -22,6 +22,12 @@ from orpheus_core.task_flow import resolve_drive_connections
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def runtime_library_dir(build_dir: Path) -> Path:
+    # Match the CMake runtime binary-dir convention; POSIX reserves
+    # build/orpheus_runtime for the executable itself.
+    return build_dir / ("orpheus_runtime" if os.name == "nt" else "runtime_objects")
+
+
 def audio(direction, **fields):
     return {"direction": direction, "type": "audio", "sample_format": "f32",
             "channels": 1, **fields}
@@ -227,7 +233,7 @@ def compile_delivery_backends(directory, registry, project, manifests, harness=H
     CodeGenerator(registry, ROOT).generate(plan, directory / "generated")
     (directory / "harness.c").write_text(harness, encoding="utf-8")
     (directory / "harness.cpp").write_text(harness, encoding="utf-8")
-    runtime_lib = next(path for path in (ROOT / "build" / "orpheus_runtime").glob("*orpheus_runtime_lib.*")
+    runtime_lib = next(path for path in runtime_library_dir(ROOT / "build").glob("*orpheus_runtime_lib.*")
                        if path.suffix in {".a", ".lib"})
     bridge_lib = next(path for path in (ROOT / "build" / "orpheus_abi").glob("*orpheus_bridge_endpoint.*")
                       if path.suffix in {".a", ".lib"})

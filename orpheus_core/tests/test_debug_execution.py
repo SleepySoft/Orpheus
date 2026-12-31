@@ -13,7 +13,7 @@ from orpheus_core.compiler import GraphCompiler
 from orpheus_core.project import Connection, Graph, Node, PortRef, Project
 from orpheus_core.registry import Registry
 from test_interface_delivery import (
-    ROOT, SOURCE, CAPTURE, TRIGGER_SOURCE, TRIGGER_CAPTURE, audio, create_component, scalar,
+    ROOT, SOURCE, CAPTURE, TRIGGER_SOURCE, TRIGGER_CAPTURE, audio, create_component, scalar, runtime_library_dir,
 )
 
 
@@ -100,7 +100,7 @@ def debug_delivery(tmp_path_factory, request):
 
     # 可使用单独构建的运行库，避免误连旧缓存；只在临时目录编译此测试的组件和宿主。
     native = Path(os.environ.get("ORPHEUS_DEBUG_BUILD_DIR", ROOT / "build")).resolve()
-    runtime = _archive(native / "orpheus_runtime", "orpheus_runtime_lib")
+    runtime = _archive(runtime_library_dir(native), "orpheus_runtime_lib")
     bridge = _archive(native / "orpheus_abi", "orpheus_bridge_endpoint")
     cmake = [
         "cmake_minimum_required(VERSION 3.16)", "project(debug_delivery C CXX)",
