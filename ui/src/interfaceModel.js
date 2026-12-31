@@ -137,8 +137,21 @@ export function bulkDescriptor(port, data = {}) {
   const physical = complex && storageCount !== undefined ? $t(streaming?'每帧 {0} 个 f32 存储字（Re/Im）':'{0} 个 f32 存储字（Re/Im）', [storageCount]) : '';
   const time = streaming ? [frames === undefined ? $t('块长解析中') : $t('{0}帧', [frames]),
     configuredPortValue(port, 'sample_rate', data) ? configuredPortValue(port, 'sample_rate', data) + 'Hz' : ''].filter(Boolean).join(' · ') : '';
-  return { semantic, shape, count, storageCount, complex, label, text: [label, size, format, time,
-    port.unit, physical].filter(Boolean).join(' · ') };
+  // Canvas text is mathematical first; physical storage and rate remain in details.
+  // For sampled values, shape is the per-sample shape, not the time axis.
+  const logicalLabel = complex
+    ? (streaming
+      ? semantic === 'scalar' ? $t('复数流') : semantic === 'vector' ? $t('复数向量流') : $t('复数矩阵流')
+      : semantic === 'scalar' ? $t('复数标量') : semantic === 'vector' ? $t('复数向量') : $t('复数矩阵'))
+    : streaming
+      ? semantic === 'scalar' ? $t('标量流') : semantic === 'vector' ? $t('向量流') : $t('矩阵流')
+      : label;
+  const compactSize = semantic === 'scalar' ? '' : shape?.length ? shape.join('×')
+    : hasLogicalPort(port) ? $t('尺寸待定') : size;
+  const compactTime = streaming ? frames === undefined ? $t('块长待定') : $t('{0}帧', [frames]) : '';
+  const summary = [logicalLabel, compactSize, compactTime, port.unit].filter(Boolean).join(' · ');
+  return { semantic, shape, count, storageCount, complex, label: logicalLabel, summary,
+    text: [logicalLabel, size, format, time, port.unit, physical].filter(Boolean).join(' · ') };
 }
 
 export function portSignature(port, data, brief = false) {
@@ -150,7 +163,8 @@ export function portSignature(port, data, brief = false) {
   }
   if (data.portResolution?.status === 'error') return $t("解析失败：{0}", [data.portResolution.message]);
   if (port.type === 'bulk' || (port.type === 'audio' && hasLogicalPort(port))) {
-    const text = bulkDescriptor(port, data).text;
+    const descriptor = bulkDescriptor(port, data);
+    const text = brief ? descriptor.summary : descriptor.text;
     return text + (port.resolution?.status === 'conflict' ? $t(' · 约束冲突')
       : data.portResolution?.status === 'pending' && !brief ? $t(' · 连线校验中') : '');
   }

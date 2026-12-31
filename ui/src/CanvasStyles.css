@@ -206,3 +206,24 @@
 .canvas-style-minimal .mp-node { padding: 5px 10px; gap: 2px; border-radius: 5px; min-width: 116px; font-size: 13px; }
 .canvas-style-minimal .mp-node span { font-size: 11px; }
 .canvas-style-minimal .signal-tag { font-size: 11px; padding: 1px 5px; }
+
+/* Logical labels carry shape and time only on the canvas. Let even narrow
+   columns wrap instead of clipping; full physical signature remains on hover. */
+.audio-port-row .logical-signature.ch-badge,
+.canvas-style-classic .audio-port-row .logical-signature.ch-badge,
+.canvas-style-compact .audio-port-row .logical-signature.ch-badge {
+  display: block;
+  height: auto;
+  min-width: 0;
+  white-space: normal;
+  overflow: visible;
+  overflow-wrap: anywhere;
+  -webkit-line-clamp: unset;
+  color: #526a80;
+}
+.canvas-style-minimal .audio-port-row .logical-signature {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

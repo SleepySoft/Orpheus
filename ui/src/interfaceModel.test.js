@@ -528,6 +528,7 @@ test('bulk signatures show declared logical shape and unit instead of PCM storag
   const matrix = { id: 'w', type: 'bulk', channels: 3, frames: 2, semantic: 'matrix',
     shape: [2,3], sample_format: 'f32', resolution: { status: 'resolved' } };
   expect(portSignature(rpm, {})).toBe('标量 · f32 · rpm');
+  expect(portSignature(rpm, {}, true)).toBe('标量 · rpm');
   expect(portSignature(matrix, {})).toBe('矩阵 · [2×3] · f32');
   expect(portSignature({ ...matrix, semantic: undefined, shape: undefined }, {})).toBe('数据数组 · 6 项 · f32');
   expect(portSignature({ ...matrix, shape: ['param:r', 3] }, { params: { r: 2 } })).toBe('矩阵 · [2×3] · f32');
@@ -540,13 +541,20 @@ test('explicit logical complex stream shape excludes the time axis; unlabeled st
   const stream={type:'audio',logical_type:'complex<f32>',semantic:'scalar',shape:[],channels:2,frames:24,
     sample_rate:48000,sample_format:'f32',resolution:{status:'resolved'}};
   const text=portSignature(stream,{});
-  expect(text).toContain('complex<f32>');expect(text).toContain('标量');expect(text).toContain('24帧');
+  expect(text).toContain('complex<f32>');expect(text).toContain('复数流');expect(text).toContain('24帧');
+  expect(portSignature(stream,{},true)).toBe('复数流 · 24帧');
   expect(text).toContain('48000Hz');expect(text).toContain('每帧 2 个 f32 存储字');expect(text).not.toContain('2ch');
   const old={...stream};delete old.logical_type;delete old.semantic;delete old.shape;
   expect(portSignature(old,{})).toBe('audio · f32 · 2ch · 24帧 · 48000Hz');
   const weights={type:'bulk',logical_type:'complex<f32>',semantic:'matrix',shape:[2,3],channels:6,frames:2,sample_format:'f32'};
   expect(portSignature(weights,{})).toContain('[2×3] · complex<f32> · 12 个 f32 存储字');
   expect(portSignature(weights,{})).not.toContain('帧');
+  expect(portSignature(weights,{},true)).toBe('复数矩阵 · 2×3');
+  expect(portSignature({...weights,semantic:'scalar',shape:[],channels:1,frames:2},{},true)).toBe('复数标量');
+  expect(portSignature({...weights,semantic:'vector',shape:[3],channels:2,frames:3},{},true)).toBe('复数向量 · 3');
+  expect(portSignature({...stream,semantic:'vector',shape:[2],channels:4},{},true)).toBe('复数向量流 · 2 · 24帧');
+  expect(portSignature({...weights,logical_type:'f32',shape:[2,3],channels:3,frames:2},{},true)).toBe('矩阵 · 2×3');
+  expect(portSignature({...stream,semantic:'matrix',shape:[2,3],channels:12},{},true)).toBe('复数矩阵流 · 2×3 · 24帧');
 });
 
 test('connection checks explicit logical contracts without rejecting an untyped compatible peer',()=>{

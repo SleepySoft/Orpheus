@@ -118,14 +118,15 @@ export default function OrpheusNode({ id, data, selected }) {
     const status = data.portResolution?.status;
     const classicAudio = canvasStyle.id === 'classic' && p.type === 'audio' && !hasLogicalPort(p);
     const checked = resolved && !['pending', 'blocked', 'error'].includes(status);
-    return <span className={`ch-badge${p.type === 'trigger' ? ' trigger-signature' : ''}`}
+    const logical = p.type === 'bulk' || hasLogicalPort(p);
+    return <span className={`ch-badge${p.type === 'trigger' ? ' trigger-signature' : ''}${logical ? ' logical-signature' : ''}`}
       title={detail ? `${signature}\n${detail}` : signature}>
       {classicAudio && checked ? <>
         <strong>{p.channels}ch × {$t('{0}帧', [p.frames])}</strong>{' '}
         <span>{p.resolution.status === 'conflict' ? $t('约束冲突') : p.sample_format + ' · ' + p.sample_rate + 'Hz'}</span>
       </> : classicAudio && !['blocked', 'error'].includes(status)
         ? <><span>{portSignature(p, data, true)}</span><span>{$t('连线校验中')}</span></>
-        : canvasStyle.id === 'compact' ? compactSignature
+        : canvasStyle.id === 'compact' || logical ? compactSignature
         : data.portResolution?.status === 'error' && p.type !== 'trigger' ? $t('解析失败') : signature}
     </span>;
   };
@@ -278,7 +279,7 @@ const BodyWidget = NODE_WIDGETS[data.component];
           {$t("驱动")} {p.drive_port_no}{p.drive_divide !== undefined ? $t(" · 设计 1/{0}", [p.drive_divide]) : ''}
         </small>
       )}
-      {minimal ? ((p.type === 'bulk' || hasLogicalPort(p)) ? <span className="minimal-ch">{portSignature(p, data, true)}</span>
+      {minimal ? ((p.type === 'bulk' || hasLogicalPort(p)) ? <span className="minimal-ch logical-signature" title={portSignature(p, data)}>{portSignature(p, data, true)}</span>
         : p.type === 'audio' && Number.isInteger(p.channels) && p.channels > 1
           && <span className="minimal-ch">{p.channels}ch</span>) : channelBadge(p)}
       {p.host_binding && <small>{bindingStatus(p, data)}</small>}
