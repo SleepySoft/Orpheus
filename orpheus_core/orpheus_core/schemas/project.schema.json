@@ -376,7 +376,8 @@
         "from": { "type": "string" },
         "to": { "type": "string" },
         "every": { "type": "integer", "minimum": 1, "default": 1 },
-        "phase": { "type": "integer", "minimum": 0 }
+        "phase": { "type": "integer", "minimum": 0 },
+        "call_order": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
       },
       "additionalProperties": false
     },
@@ -436,13 +437,14 @@
             "properties": {
               "from": { "type": "string" },
               "to": { "type": "string" },
-              "propagate_drive": { "type": "boolean" }
-            },
-            "drive_connections": {
-              "type": "array",
-              "items": { "$ref": "#/definitions/drive_connection" }
+              "propagate_drive": { "type": "boolean" },
+              "call_order": { "type": "integer", "minimum": 0, "maximum": 2147483647 }
             }
           }
+        },
+        "drive_connections": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/drive_connection" }
         }
       }
     }

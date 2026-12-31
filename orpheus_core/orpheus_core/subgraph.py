@@ -309,6 +309,7 @@ def _expand_graph(
             from orpheus_core.task_flow import resolve_drive_connections
             boundary_connections = resolve_drive_connections(
                 replace(context, graph=inner, drive_connections=inner.drive_connections), registry,
+                validate_order=False,
             )
         elif context.flow_mode == "task_sequence" and inner.connections and not boundary_connections:
             raise CompileError("自动推导复合组件驱动入口需要组件 Registry；请传入 flatten_project(project, registry)")
@@ -353,7 +354,8 @@ def _expand_graph(
         return port.propagate_drive is False or boundary_blocks_in_sub(child, port.maps_to)
 
     for conn in graph.connections:
-        mapped = Connection(from_ref=map_endpoint(conn.from_ref), to_ref=map_endpoint(conn.to_ref))
+        mapped = Connection(from_ref=map_endpoint(conn.from_ref), to_ref=map_endpoint(conn.to_ref),
+                            call_order=conn.call_order)
         flat.connections.append(mapped)
         if (boundary_blocks(conn.from_ref) or boundary_blocks(conn.to_ref)
                 or (str(conn.from_ref), str(conn.to_ref)) in graph.drive_barriers):
@@ -365,16 +367,21 @@ def _expand_graph(
         if conn.from_ref.port_id != "out" or conn.to_ref.port_id != "in":
             flat.drive_connections.append(DriveConnection(
                 map_endpoint(conn.from_ref), map_endpoint(conn.to_ref), conn.every, conn.phase,
+                call_order=conn.call_order,
             ))
             continue
         sources = drive_boundaries[source][1] if source in drive_boundaries else [prefix + source]
         targets = drive_boundaries[target][0] if target in drive_boundaries else [prefix + target]
         if not sources or not targets:
             raise CompileError(f"子组件驱动边界为空或存在循环：{source} → {target}")
+        if conn.call_order is not None and len(set(targets)) > 1:
+            raise CompileError(f"call_order on {conn.from_ref} -> {conn.to_ref} expands to multiple calls per outlet; "
+                               "rank the individual target calls inside the composite instead")
         for src in sources:
             for dst in targets:
                 flat.drive_connections.append(DriveConnection(
                     PortRef(src, "out"), PortRef(dst, "in"), conn.every, conn.phase,
+                    call_order=conn.call_order,
                 ))
 
     return flat

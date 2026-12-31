@@ -321,7 +321,12 @@
         "realtime_safe": { "type": "boolean" }
       }
     },
-    "graph": { "type": "object" },
+    "graph": { "type": "object", "properties": {
+      "connections": { "type": "array", "items": { "type": "object",
+        "properties": { "call_order": { "type": "integer", "minimum": 0, "maximum": 2147483647 } } } },
+      "drive_connections": { "type": "array", "items": { "type": "object",
+        "properties": { "call_order": { "type": "integer", "minimum": 0, "maximum": 2147483647 } } } }
+    } },
     "task_entries": {
       "type": "array",
       "items": {

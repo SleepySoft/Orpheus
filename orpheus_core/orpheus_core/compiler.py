@@ -517,7 +517,7 @@ class GraphCompiler:
             return prepared, []
         if prepared.flow_mode == "task_sequence":
             from orpheus_core.task_flow import resolve_drive_connections
-            flow_connections = resolve_drive_connections(prepared, self.registry)
+            flow_connections = resolve_drive_connections(prepared, self.registry, validate_order=False)
         connected = {
             node_id
             for connection in flow_connections
@@ -1146,6 +1146,8 @@ class GraphCompiler:
         if project.flow_mode == "task_sequence":
             from orpheus_core.task_flow import build_task_flow
             task_flow = build_task_flow(project, self.registry)
+        elif any(edge.call_order is not None for edge in graph.connections + project.drive_connections + graph.drive_connections):
+            raise CompileError("call_order is only supported in task_sequence mode")
         resolved_platform = _resolution.platform
         default_task = project.get_default_task()
         task_values = list(project.tasks.values()) or [default_task]

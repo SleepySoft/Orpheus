@@ -55,6 +55,18 @@ class Node:
 class Connection:
     from_ref: PortRef
     to_ref: PortRef
+    # Explicit outlet-local rank; keyword-only preserves all legacy positional
+    # DriveConnection(from_ref, to_ref, every, phase) calls.
+    call_order: int | None = field(default=None, kw_only=True)
+
+
+def parse_call_order(data: dict[str, Any]) -> int | None:
+    if "call_order" not in data:
+        return None
+    value = data["call_order"]
+    if type(value) is not int or not 0 <= value <= 2147483647:
+        raise ValueError("call_order must be a nonnegative integer <= 2147483647")
+    return value
 
 
 @dataclass
@@ -70,6 +82,7 @@ def _parse_drive_connections(data: list[dict[str, Any]]) -> list[DriveConnection
             to_ref=PortRef.parse(c["to"]),
             every=c.get("every", 1),
             phase=c.get("phase", c.get("every", 1) - 1),
+            call_order=parse_call_order(c),
         )
         for c in data
     ]
@@ -81,6 +94,7 @@ def _drive_connections_to_dict(connections: list[DriveConnection]) -> list[dict[
             "from": str(c.from_ref), "to": str(c.to_ref),
             **({"every": c.every} if c.every != 1 else {}),
             **({"phase": c.phase} if c.phase != c.every - 1 else {}),
+            **({"call_order": c.call_order} if c.call_order is not None else {}),
         }
         for c in connections
     ]
@@ -312,6 +326,7 @@ def _parse_graph(
             Connection(
                 from_ref=PortRef.parse(c["from"]),
                 to_ref=PortRef.parse(c["to"]),
+                call_order=parse_call_order(c),
             )
         )
         if c.get("propagate_drive") is False:
@@ -344,6 +359,7 @@ def _graph_to_dict(graph: Graph) -> dict[str, Any]:
         ],
         "connections": [
             {"from": str(c.from_ref), "to": str(c.to_ref),
+             **({"call_order": c.call_order} if c.call_order is not None else {}),
              **({"propagate_drive": False}
                 if (str(c.from_ref), str(c.to_ref)) in graph.drive_barriers else {})}
             for c in graph.connections

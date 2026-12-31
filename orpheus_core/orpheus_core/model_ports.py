@@ -205,6 +205,10 @@ def bind_environment(project, *, host_replay=False):
             source = trigger.from_ref
             # 同一个源的音频输出也可以显式绑定为触发，先完成该路准备。
             automatic = [k for k in tick["requires"] if incoming[k].from_ref == source]
+            if automatic and trigger.call_order is not None:
+                raise CompileError(f"call_order on {trigger.from_ref} -> {trigger.to_ref} is ambiguous: "
+                                   "the model audio input and trigger share an outlet and are lowered into one call. "
+                                   "Rank the audio publication or separate the trigger outlet instead.")
             if len(automatic) > 1:
                 raise CompileError(f"驱动 {instance}:{key} 的音频触发来源重复")
             # 唯一的音频发布本身就是这次驱动，且入口没有附加动作。
@@ -219,8 +223,14 @@ def bind_environment(project, *, host_replay=False):
             # 回放校验器仍会校验供数端、唯一根及所有调用边。
             if host_replay and len(tick["requires"]) == 1:
                 provider = incoming[tick["requires"][0]].from_ref.node_id
-                if any(c.from_ref == source and c.to_ref.node_id == provider
-                       for c in graph.connections[:graph.connections.index(trigger)]):
+                siblings = [c for c in graph.connections if c.from_ref == source]
+                # The replay shortcut uses the same authored outlet ordering.
+                # Unranked graphs retain the old connection-list order.
+                from .task_flow import validate_call_order
+                for sibling in siblings:
+                    validate_call_order(sibling)
+                siblings.sort(key=lambda c: (c.call_order is None, c.call_order or 0))
+                if any(c.to_ref.node_id == provider for c in siblings[:siblings.index(trigger)]):
                     continue
             releases = {}
             for audio in automatic + [k for k in tick["requires"] if k not in automatic]:
@@ -239,7 +249,8 @@ def bind_environment(project, *, host_replay=False):
                                            params={"channels": port["channels"], "mode": 0})
                 link.to_ref = PortRef(gate, "in")
                 if audio not in automatic:
-                    graph.connections.append(Connection(source, PortRef(gate, "tick")))
+                    graph.connections.append(Connection(source, PortRef(gate, "tick"),
+                        call_order=trigger.call_order if source == trigger.from_ref else None))
                 source = PortRef(gate, "ready")
                 graph.connections.append(Connection(PortRef(gate, "stored"), PortRef(reader, "in")))
                 graph.drive_barriers.add((f"{gate}:stored", f"{reader}:in"))

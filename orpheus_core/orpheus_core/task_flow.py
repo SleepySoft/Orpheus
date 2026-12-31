@@ -59,13 +59,53 @@ def validate_reblock_cadence(plan: ExecutionPlan) -> None:
             raise CompileError(f"节点 {node} 每周期剩余 {level} 帧，持续运行会溢出；请调整拍型或块长")
 
 
-def resolve_drive_connections(project: Project, registry: Registry) -> list[DriveConnection]:
-    """显式入口优先；只沿声明允许的计算数据端口派生续接。"""
+def validate_call_order(edge: DriveConnection) -> None:
+    value = edge.call_order
+    if value is not None and (type(value) is not int or not 0 <= value <= 2147483647):
+        raise CompileError(f"Invalid call_order for {edge.from_ref} -> {edge.to_ref}: expected nonnegative integer <= 2147483647")
+
+
+def order_outlet_calls(edges: list[DriveConnection]) -> list[DriveConnection]:
+    """Rank only effective calls of the same actual outlet.
+
+    Preserve legacy global positions between outlets; publication order across
+    different output ports still belongs to the component algorithm.
+    """
+    if not any(edge.call_order is not None for edge in edges):
+        return edges
+    result = list(edges)
+    groups = {}
+    for index, edge in enumerate(edges):
+        validate_call_order(edge)
+        groups.setdefault(str(edge.from_ref), []).append(index)
+    for outlet, indices in groups.items():
+        ranked = {}
+        for index in indices:
+            edge = edges[index]
+            rank = edge.call_order
+            if rank is None:
+                continue
+            if rank in ranked and str(ranked[rank].to_ref) != str(edge.to_ref):
+                raise CompileError(
+                    f"Duplicate call_order {rank} on outlet {outlet}: "
+                    f"{ranked[rank].to_ref} and {edge.to_ref}")
+            ranked[rank] = edge
+        sorted_edges = sorted((edges[i] for i in indices),
+                              key=lambda edge: (edge.call_order is None, edge.call_order or 0))
+        for index, edge in zip(indices, sorted_edges):
+            result[index] = edge
+    return result
+
+
+def resolve_drive_connections(project: Project, registry: Registry, *,
+                              validate_order: bool = True) -> list[DriveConnection]:
+    """Resolve declared calls and legacy explicit drive overrides first."""
     edges = list(project.drive_connections)
     inferred: list[DriveConnection] = []
     explicit_targets = {edge.to_ref.node_id for edge in edges}
     pairs = {(edge.from_ref.node_id, edge.to_ref.node_id) for edge in edges}
-    endpoints = {(str(edge.from_ref), str(edge.to_ref)) for edge in edges}
+    effective = {(str(edge.from_ref), str(edge.to_ref)): (edges, index)
+                 for index, edge in enumerate(edges)}
     ports = {}
     declared_nodes: set[str] = set()
     for node in project.graph.nodes.values():
@@ -77,9 +117,33 @@ def resolve_drive_connections(project: Project, registry: Registry) -> list[Driv
         task = project.tasks.get(node.task, project.get_default_task())
         for port in _expand_port_manifests(node, info, task):
             ports[f"{node.id}:{port['id']}"] = port
+
+    def passive(connection):
+        if validate_order and connection.call_order is not None:
+            raise CompileError(f"call_order requires an effective drive call: {connection.from_ref} -> {connection.to_ref}")
+
+    def merge_rank(identity, connection):
+        if not validate_order or connection.call_order is None:
+            return
+        items, index = effective[identity]
+        existing = items[index]
+        if existing.call_order is not None and existing.call_order != connection.call_order:
+            raise CompileError(f"Conflicting call_order on same drive endpoint {identity[0]} -> {identity[1]}: "
+                               f"{existing.call_order} != {connection.call_order}")
+        if existing.call_order is None:
+            items[index] = replace(existing, call_order=connection.call_order)
+
+    def infer(source, target, connection):
+        identity = (str(source), str(target))
+        effective[identity] = (inferred, len(inferred))
+        inferred.append(DriveConnection(source, target, call_order=connection.call_order))
+
     for connection in project.graph.connections:
+        if validate_order:
+            validate_call_order(connection)
         src, dst = connection.from_ref.node_id, connection.to_ref.node_id
         if (str(connection.from_ref), str(connection.to_ref)) in project.graph.drive_barriers:
+            passive(connection)
             continue
         source_port = ports.get(str(connection.from_ref))
         target_port = ports.get(str(connection.to_ref))
@@ -88,24 +152,34 @@ def resolve_drive_connections(project: Project, registry: Registry) -> list[Driv
         declared = src in declared_nodes
         if declared:
             identity = (str(connection.from_ref), str(connection.to_ref))
-            if identity in endpoints:
-                continue
             if "drive_port_no" not in source_port or target_port.get("process") is not True:
+                passive(connection)
                 continue
-            inferred.append(DriveConnection(connection.from_ref, connection.to_ref))
-            endpoints.add(identity)
+            if identity in effective:
+                merge_rank(identity, connection)
+                continue
+            infer(connection.from_ref, connection.to_ref, connection)
             continue
         if (target_port.get("process") is False
                 or (dst in declared_nodes and target_port.get("process") is not True)):
-            continue
-        if dst in explicit_targets or (src, dst) in pairs:
+            passive(connection)
             continue
         if not all(port.get("propagate_drive", port["type"] in ("audio", "bulk"))
                    for port in (source_port, target_port)):
+            passive(connection)
             continue
-        inferred.append(DriveConnection(PortRef(src, "out"), PortRef(dst, "in")))
+        source, target = PortRef(src, "out"), PortRef(dst, "in")
+        identity = (str(source), str(target))
+        if dst in explicit_targets or (src, dst) in pairs:
+            if identity in effective:
+                merge_rank(identity, connection)
+            else:
+                passive(connection)
+            continue
+        infer(source, target, connection)
         pairs.add((src, dst))
-    return inferred + edges
+    effective_edges = inferred + edges
+    return order_outlet_calls(effective_edges) if validate_order else effective_edges
 
 
 @dataclass
