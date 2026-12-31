@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { environmentKey } from './workspacePages';
+import { environmentKey, workspacePageNodes } from './workspacePages';
 import './WorkspaceNavigator.css';
 
 const titles = { model: '模型', environment: '环境', component: '工程组件', resource: '工程资源' };
@@ -79,7 +79,7 @@ function PageDialog({ dialog, close, apply, active }) {
   </div>, document.body);
 }
 
-export default function WorkspaceNavigator({ pages, selected, active, editable, open, apply, resources, views, locate, setActive }) {
+export default function WorkspaceNavigator({ pages, selected, active, editable, open, apply, resources, views, document, selectedId, locate, setActive }) {
   const [fold, setFold] = useState({ component: true, resource: true });
   const [dialog, setDialog] = useState(null);
   const [options, setOptions] = useState(null);
@@ -103,7 +103,7 @@ export default function WorkspaceNavigator({ pages, selected, active, editable, 
           const { key, name, sub } = item;
           const current = key === selected;
           const running = key === environmentKey(active);
-          const children = views[key]?.nodes || [];
+          const children = workspacePageNodes(document, views, key);
           const canManage = editable && !sub?.read_only && kind !== 'component';
           return <div key={key}>
             <div className={'ws-entry' + (current ? ' selected' : '')}>
@@ -127,6 +127,7 @@ export default function WorkspaceNavigator({ pages, selected, active, editable, 
                 onClick={() => start('delete', kind, item)}>移除</button>
             </div>}
             {fold[key] && children.map(n => <button key={n.id} className="ws-leaf" title={n.data.component}
+              aria-pressed={current && selectedId === n.id}
               onClick={() => locate(key, n.id)}>{n.data.label || n.id}</button>)}
           </div>;
         })}

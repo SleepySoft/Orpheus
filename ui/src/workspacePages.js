@@ -53,6 +53,17 @@ export function restorePages(project, doc) {
     document: envs.includes(editor) ? switchEnvironment(doc, editor) : doc };
 }
 
+// 环境页 ID 与实际画布 ID 不同：当前环境是实时 main，其他环境是已保存快照。
+export function workspacePageNodes(doc, views, key) {
+  if (!isEnvironment(key)) return views[key]?.nodes || [];
+  const name = environmentOf(key);
+  if (name === environmentName(doc)) return views.main?.nodes || [];
+  const nodes = doc?.environments?.find(env => env.name === name)?.settings?.graph?.nodes || [];
+  return nodes.map(node => ({
+    id: node.id, data: { label: node.label || node.id, component: node.component },
+  }));
+}
+
 export function pageList(doc, subs, models) {
   return [
     ...environmentNames(doc).map(name => ({ key: environmentKey(name), name, kind: 'environment' })),

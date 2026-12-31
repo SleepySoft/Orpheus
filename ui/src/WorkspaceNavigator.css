@@ -26,6 +26,7 @@
 .ws-project .ws-options button { color: #1e6396; font-size: 12px; padding: 4px; }
 .ws-project .ws-options button:disabled { color: #869bb0; cursor: default; }
 .ws-project .ws-leaf, .ws-resource, .ws-empty { display: block; padding: 5px 8px 5px 45px; text-align: left; max-width: 100%; font-size: 12px; color: #607790; }
+.ws-project .ws-leaf[aria-pressed=true] { background: #e1eefb; color: #175b96; font-weight: 600; border-radius: 4px; }
 .ws-project .ws-leaf:hover { color: #075b9e; text-decoration: underline; }
 .ws-empty, .ws-resource { padding-left: 24px; }
 .ws-resource svg { vertical-align: middle; margin-right: 6px; }

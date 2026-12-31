@@ -122,6 +122,7 @@ test('普通复合定义可在环境和模型间复用且保留公开端口', as
     await page.keyboard.press('Control+c');
     await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await page.getByRole('button', { name: '打开模型 双声道增益', exact: true }).click();
+    await page.getByRole('button', { name: '组件库', exact: true }).click();
     await expect(page.locator('.palette h3')).toHaveText('算法与功能组件');
     await search.fill('demo.environment_source');
     await expect(item('demo.environment_source')).toHaveCount(0);
@@ -250,6 +251,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await expect(active).toHaveValue('音频回调');
     await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('打开环境 音频回调').click();
+    await page.getByRole('button', { name: '组件库', exact: true }).click();
     await open();
     await button('检查当前环境').click();
     await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });
@@ -291,6 +293,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await page.locator('.mp-dialog [aria-label="关闭"]').click();
     await page.getByRole('button', { name: '工程导航', exact: true }).click();
     await button('打开环境 音频回调').click();
+    await page.getByRole('button', { name: '组件库', exact: true }).click();
     await open();
     await expect(page.locator('.mp-stale')).toContainText('amp:out');
   } finally {

@@ -430,10 +430,10 @@ function Editor() {
   const editorEnv = policy.separated ? environmentName(doc) : null;
   const activeEnv = policy.separated ? runEnvironment || editorEnv : null;
   const editorPage = policy.environment ? environmentKey(editorEnv) : activeView;
-  // 切换工程或编辑页后让出导航区，保留组件库中的搜索和分组状态。
+  // 切换工程时重置导航；同一工程内切换画布保持用户当前侧栏。
   useEffect(() => {
     setLeftTab(tab => tab === 'project' ? 'palette' : tab);
-  }, [current, editorPage, policy.separated]);
+  }, [current, policy.separated]);
   const pages = policy.separated ? pageList(doc, subsMeta, policy.ids) : [];
   const runtimeDocument = useMemo(() => activeEnv ? executionDocument(interfaceDocument, activeEnv) : interfaceDocument,
     [activeEnv, interfaceDocument]);
@@ -1535,23 +1535,33 @@ function Editor() {
   );
 
   /** 工程树定位：切到节点所在视图并选中该节点。 */
-  const onLocateNode = useCallback((viewKey, nodeId, path) => {
+  const selectLocatedNode = useCallback((viewKey, nodeId, trail) => {
     updateView(viewKey, (currentView) => ({
       ...currentView,
       nodes: currentView.nodes.map((node) => ({ ...node, selected: node.id === nodeId })),
+      edges: currentView.edges.map((edge) => edge.selected ? { ...edge, selected: false } : edge),
     }));
-    activateView(viewKey, path);
+    setHighlightedExport(null);
+    setEdgeInspection(null);
     setSelectedId(nodeId);
     setSelectedIds([nodeId]);
     setRightOpen(true);
-  }, [activateView, updateView]);
+    setViewPaths(previous => ({ ...previous, [viewKey]: trail }));
+    setClockLocate({ viewKey, leaf: nodeId, trail, project: current });
+  }, [current, updateView]);
+
+  const onLocateNode = useCallback((viewKey, nodeId, path) => {
+    if (!views[viewKey]?.nodes.some(node => node.id === nodeId)) return;
+    const trail = resolveViewPath(views, viewKey, path || viewPaths[viewKey]);
+    activateView(viewKey, trail);
+    selectLocatedNode(viewKey, nodeId, trail);
+  }, [activateView, selectLocatedNode, viewPaths, views]);
 
   const locateClockNode = (path) => {
     const address = resolveClockAddress(views, path, clockScope.rootView);
     if (!address) return;
     setShowClockTree(false);
     onLocateNode(address.viewKey, address.leaf, address.trail);
-    setClockLocate({ ...address, project: current });
   };
   useEffect(() => {
     if (!clockLocate || clockLocate.project !== current || !nodesInitialized || activeView !== clockLocate.viewKey
@@ -1750,6 +1760,8 @@ function Editor() {
     setViews((prev) => ({ ...prev, [subViewKey(id)]: EMPTY_VIEW }));
     setOpenTabs((tabs) => [...tabs, subViewKey(id)]);
     setActiveView(subViewKey(id));
+    // 新模型创建后才主动打开组件库；单纯导航不改变侧栏。
+    if (asModel === true) setLeftTab('palette');
     setDirty(true);
   }, [promptSubId]);
 
@@ -2909,6 +2921,17 @@ function Editor() {
     setSelectedId(null);
     setSelectedIds([]);
   };
+  const locateWorkspaceNode = (key, nodeId) => {
+    if (!isEnvironment(key)) {
+      onLocateNode(key, nodeId);
+      return;
+    }
+    // 所有环境页都共用 main 画布；先切换编辑环境，再按新图定位。
+    const target = switchEnvironment(interfaceDocument, environmentOf(key));
+    if (!target.graph?.nodes?.some(node => node.id === nodeId)) return;
+    openPage(key);
+    selectLocatedNode('main', nodeId, resolveViewPath(views, 'main'));
+  };
   const closePage = key => {
     if (openTabs.length <= 1) return;
     const remaining = openTabs.filter(t => t !== key);
@@ -2946,6 +2969,7 @@ function Editor() {
         changeEnvironment(next);
         setOpenTabs(tabs => [...tabs, key]);
         setActiveView('main');
+        setLeftTab('palette');
       }
       setDirty(true);
       dirtyRef.current = true;
@@ -3147,8 +3171,9 @@ function Editor() {
                 title={$t("工程笔记（workspace/<工程>/notes.md）")}>{$t("笔记")}</button>
             </div>
             {policy.separated && leftTab === 'project' && <WorkspaceNavigator key={current} pages={pages} selected={editorPage}
-              active={activeEnv} editable={managePages} open={key => { openPage(key); setLeftTab('palette'); }}
-              apply={managePage} resources={doc.resources} views={views} locate={onLocateNode} setActive={selectRunEnvironment}/>}
+              active={activeEnv} editable={managePages} open={openPage}
+              apply={managePage} resources={doc.resources} views={views} document={interfaceDocument}
+              selectedId={selectedId} locate={locateWorkspaceNode} setActive={selectRunEnvironment}/>}
             <div className="library-panel" hidden={leftTab !== 'palette'}>
               {current && interfaceDocument && <ModelPortPanel key={current + ':' + editorPage}
                 project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}

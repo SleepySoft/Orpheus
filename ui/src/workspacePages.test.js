@@ -1,4 +1,4 @@
-import { editEnvironment, environmentNames, executionDocument, rememberPages, restorePages } from './workspacePages';
+import { editEnvironment, environmentNames, executionDocument, rememberPages, restorePages, workspacePageNodes } from './workspacePages';
 import { switchEnvironment } from './modelPorts';
 
 function project() {
@@ -47,4 +47,18 @@ test('恢复标签只改变编辑页，忽略已移除的页面并按工程隔�
   expect(restored.document).toEqual(switchEnvironment(doc, '部署'));
   expect(restorePages('乙', doc).page).toBe('env:电脑');
   expect(doc.active_environment).toBe('电脑');
+});
+
+test('工程导航区分当前环境实时节点、其他环境快照及子图', () => {
+  const doc = project();
+  const active = [{ id: 'shared', data: { label: '未保存名称', component: 'gain' } }];
+  const child = [{ id: 'shared', data: { label: '模型内部', component: 'gain' } }];
+  const other = doc.environments[0].settings.graph.nodes[0];
+  other.label = '另一个环境'; other.component = 'tone';
+  const views = { main: { nodes: active }, 'sub:demo.amp': { nodes: child } };
+  expect(workspacePageNodes(doc, views, 'env:' + doc.active_environment)).toBe(active);
+  expect(workspacePageNodes(doc, views, 'env:' + doc.environments[0].name))
+    .toEqual([{ id: 'shared', data: { label: '另一个环境', component: 'tone' } }]);
+  expect(workspacePageNodes(doc, views, 'sub:demo.amp')).toBe(child);
+  expect(workspacePageNodes(doc, views, 'env:missing')).toEqual([]);
 });
