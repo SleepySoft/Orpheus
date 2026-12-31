@@ -41,6 +41,7 @@ struct NodeConfig {
     std::vector<std::string> output_ports;
     std::vector<std::string> audio_output_ports;
     std::map<std::string, std::string> port_types;  // declared transport: audio, bulk, trigger
+    std::map<std::string, double> port_sample_rates; // resolved individual audio port rates
     std::map<std::string, uint32_t> output_drive_ports;
     std::vector<std::string> trigger_output_ports;
     std::vector<HostPortConfig> host_ports;

@@ -5,6 +5,7 @@
 #include "orpheus_runtime/runtime_bridge.h"
 #include "orpheus_runtime/wav_io.h"
 #include "orpheus_runtime/offline_observation.h"
+#include "orpheus_runtime/live_observation.h"
 
 #include <atomic>
 #include <algorithm>
@@ -30,6 +31,7 @@ void print_usage(const char* prog) {
               << "\n       " << prog << " <plan.json> <component_dir> --benchmark-task <id> <blocks>"
               << "\n       " << prog << " <plan.json> <component_dir> [--echo-hook <id>] --msg <hex>"
               << "\n       " << prog << " <plan.json> <component_dir> --observe-config <file.json> --observe-output <new.jsonl> [--bridge-stdio]"
+              << "\n       " << prog << " <plan.json> <component_dir> --bridge-stdio --pace --live-observe-config <file.json> --live-observe-output <new.olv>"
               << "\n       " << prog << " <plan.json> <component_dir> --bridge-stdio [--pace]" << std::endl;
 }
 
@@ -181,11 +183,16 @@ int main(int argc, char** argv) {
     uint32_t benchmark_blocks = 0;
     std::string load_tuning, dump_tuning, dump_category = "tuning";
     std::string snapshot_start, snapshot_end, tuning_receipt;
-    std::string observe_config, observe_output;
+    std::string observe_config, observe_output, live_observe_config, live_observe_output;
     std::vector<std::string> tuning_groups;
     for (int i = 3; i < argc; ++i) {
         const std::string arg=argv[i];
-        if(arg=="--observe-config" || arg=="--observe-output") {
+        if(arg=="--live-observe-config" || arg=="--live-observe-output") {
+            if (i+1 >= argc || !argv[i+1][0] || std::string(argv[i+1]).compare(0,2,"--")==0) return 1;
+            auto& value = arg=="--live-observe-config" ? live_observe_config : live_observe_output;
+            if (!value.empty()) return 1;
+            value=argv[++i];
+        } else if(arg=="--observe-config" || arg=="--observe-output") {
             if (i+1 >= argc || !argv[i+1][0] || std::string(argv[i+1]).compare(0,2,"--")==0) return 1;
             auto& value = arg=="--observe-config" ? observe_config : observe_output;
             if (!value.empty()) return 1;
@@ -269,6 +276,14 @@ int main(int argc, char** argv) {
         std::cerr << "Observation requires both files and an unpaced offline run without other commands" << std::endl;
         return 1;
     }
+    if (live_observe_config.empty() != live_observe_output.empty() || (!live_observe_config.empty() &&
+        (!pace || !bridge_stdio || !observe_config.empty() || probe_interval_ms || dump_map ||
+         have_resolve || have_rw || have_rr || have_rwb || have_gb || have_rgb || have_echo ||
+         have_msg || run_blocks || !task_runs.empty() || !benchmark_task.empty() ||
+         !dump_tuning.empty() || live_observe_config == live_observe_output))) {
+        std::cerr << "Live observation requires both files and a paced bridge-stdio run without other commands" << std::endl;
+        return 1;
+    }
     if(!tuning_groups.empty() && load_tuning.empty()) { std::cerr << "--tuning-group requires --load-tuning" << std::endl; return 1; }
     if(dump_category!="tuning" && dump_tuning.empty() && snapshot_start.empty() && snapshot_end.empty()) { std::cerr << "--dump-category requires --dump-tuning" << std::endl; return 1; }
     if(!dump_tuning.empty() && dump_tuning==load_tuning) { std::cerr << "Dump must use a new output file" << std::endl; return 1; }
@@ -303,6 +318,11 @@ int main(int argc, char** argv) {
         if (!observe_config.empty()) {
             observation.reset(new orpheus::OfflineRecording(runtime, plan, observe_config, observe_output));
             if (!runtime.set_offline_observer(observation.get())) return 1;
+        }
+        std::unique_ptr<orpheus::LiveRecording> live_observation;
+        if (!live_observe_config.empty()) {
+            live_observation.reset(new orpheus::LiveRecording(runtime,plan,live_observe_config,live_observe_output));
+            if (!runtime.set_offline_observer(live_observation.get())) return 1;
         }
         if (!task_runs.empty()) {
             for (const auto& run : task_runs) {
@@ -419,6 +439,11 @@ int main(int argc, char** argv) {
             if (observation) {
                 runtime.set_offline_observer(nullptr);
                 observation_saved = observation->finish(observed_processed.load(),completed_full.load(),process_result.load());
+            }
+            if (live_observation) {
+                runtime.set_offline_observer(nullptr);
+                if (!live_observation->finish(observed_processed.load(),completed_full.load(),process_result.load()))
+                    std::cerr << "Live observation could not finalize artifact" << std::endl;
             }
             if(completed_full && process_result==ORPHEUS_OK && !snapshot_end.empty()){
                 runtime.quiesce();

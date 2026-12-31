@@ -1119,3 +1119,8 @@ if(UNIX)
         target_link_libraries(${math_test} PRIVATE m)
     endforeach()
 endif()
+
+# Uses an actual dynamically compiled plan from the opt-in native integration test.
+add_executable(live_observation_smoke live_observation_smoke.cpp)
+target_link_libraries(live_observation_smoke PRIVATE orpheus_runtime_lib)
+set_target_properties(live_observation_smoke PROPERTIES CXX_STANDARD 11 CXX_STANDARD_REQUIRED ON)

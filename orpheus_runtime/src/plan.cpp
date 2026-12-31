@@ -154,8 +154,12 @@ static Plan load_plan(const std::string& path, bool replay) {
                 std::find(audio_payloads.begin(), audio_payloads.end(), port_id) != audio_payloads.end());
         }
         const auto signatures = it.value().value("port_signatures", json::object());
-        for (auto signature = signatures.begin(); signature != signatures.end(); ++signature)
+        for (auto signature = signatures.begin(); signature != signatures.end(); ++signature) {
             cfg.port_types.emplace(signature.key(), signature.value().value("type", ""));
+            const auto rate = signature.value().find("sample_rate");
+            if (rate != signature.value().end() && rate->is_number())
+                cfg.port_sample_rates.emplace(signature.key(), rate->get<double>());
+        }
         for (const auto& pid : it.value().value("output_ports", json::array())) {
             const auto port_id = pid.get<std::string>();
             cfg.output_ports.push_back(port_id);
