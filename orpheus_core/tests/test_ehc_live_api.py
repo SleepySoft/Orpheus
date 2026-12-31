@@ -79,6 +79,7 @@ def test_ehc_live_control_ids_match_shell_registration():
     binding = inspect_model(project, project.registry or registry, backend="dynamic", compiled_plan=plan)
     original_identity = dict(plan.bridge_identity)
     plan.execution_environment = "Renamed display environment"
+    plan.execution_project_revision = '"test-revision"'
     renamed = inspect_model(project, project.registry or registry, backend="dynamic", compiled_plan=plan)
     assert renamed.compatibility == binding.compatibility
     assert plan.bridge_identity == original_identity
@@ -115,6 +116,7 @@ def test_server_compile_reports_selected_environment_not_native_identity(tmp_pat
                 response = ok(client.post(f"/api/projects/{project}/compile", params={"backend": backend}))
                 plan = json.loads(Path(response["plan_path"]).read_text(encoding="utf8"))
                 assert response["execution_environment"] == plan["execution_environment"] == name
+                assert response["execution_project_revision"] == plan["execution_project_revision"] == client.get(f"/api/projects/{project}").headers["ETag"]
                 assert plan["duration_frames"] == seconds * 48000
 
         # Legacy graph without Environment must report null rather than invent
@@ -180,6 +182,7 @@ def test_ehc_real_paced_live_api(tmp_path):
         active = _live_doc()["active_environment"]
         assert compiled["execution_environment"] == plan["execution_environment"] == active
         assert execution["environment"] == active
+        assert execution["project_revision"] == compiled["execution_project_revision"]
         assert execution["mode"] == "offline_live" and execution["planned_frames"] == 14_400_000
         assert execution["sample_rate"] == 48000 and execution["planned_seconds"] == 300
         assert execution["duration_source"] == "plan" and execution["time_cap_seconds"] == 300.5
@@ -237,6 +240,22 @@ def test_ehc_real_paced_live_api(tmp_path):
 
         learn, step, rpm = keys
         try:
+            # Live PID already adopted. A same-project duplicate launch must
+            # be rejected before touching its actual host plan or outputs.
+            running = status()
+            assert running["execution"]["project_revision"] == compiled["execution_project_revision"]
+            for operation in ("run", "run-generated", "rt-start", "debug-open"):
+                conflict = client.post(base + "/jobs", json={"operation": operation, "pace": True})
+                assert conflict.status_code == 409, conflict.text
+            assert client.post(base + "/run", params={"pace": True}).status_code == 409
+            response = client.get(base)
+            wrong_environment = ok(response)
+            wrong_environment["active_environment"] = "not-the-running-environment"
+            conflict = client.put(base, headers={"If-Match": response.headers["ETag"]},
+                                  json=wrong_environment)
+            assert conflict.status_code == 409, conflict.text
+            assert client.delete(base).status_code == 409
+            assert status()["pid"] == initial["pid"]
             assert read(learn) is False
             assert math.isclose(read(step), .002, abs_tol=1e-6) and read(rpm) == 850
             off, probes, waves = capture("disabled startup", 3)
@@ -257,6 +276,16 @@ def test_ehc_real_paced_live_api(tmp_path):
             assert frozen[5] == frozen2[5] and abs(frozen[4] - frozen2[4]) < 1e-7
 
             write(rpm, 1200)
+            # UI persists an ordinary hot parameter while running. Save the
+            # same selected Environment; do not conflate its new design
+            # revision with the original native session launch revision.
+            response = client.get(base)
+            saved = ok(response)
+            next(n for n in saved["graph"]["nodes"] if n["id"] == "rpm")["params"]["value"] = 1200
+            updated = ok(client.put(base, headers={"If-Match": response.headers["ETag"]}, json=saved))
+            assert updated["revision"] != compiled["execution_project_revision"]
+            assert status()["execution"]["project_revision"] == compiled["execution_project_revision"]
+            assert read(rpm) == 1200
             shifted, _, waves = capture("live RPM 1200", 3)
             assert abs(shifted[7] - 40) < 1e-3 and chronology_error(waves[0], 40) < 5e-5
             write(step, .004)
@@ -283,8 +312,12 @@ def test_ehc_real_paced_live_api(tmp_path):
         doc = ok(response)
         clock = next(n for n in doc["graph"]["nodes"] if n["id"] == "clock")
         clock["params"]["duration_s"] = 1
+        # Explicit Stop releases the environment guard, so the user may
+        # rename the selected environment and launch it again.
+        doc["active_environment"] = "short-restart-after-stop"
         ok(client.put(base, headers={"If-Match": response.headers["ETag"]}, json=doc))
         launch = ok(client.post(base + "/run", params={"pace": True}))
+        assert launch["execution"]["environment"] == "short-restart-after-stop"
         assert launch["execution"]["planned_frames"] == 48000
         assert launch["execution"]["time_cap_seconds"] == 1.5
         deadline = time.monotonic() + 5

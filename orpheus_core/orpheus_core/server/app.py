@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 from typing import Any
@@ -204,6 +205,7 @@ class RtParamRequest(BaseModel):
 
 
 class RtBulkRequest(BaseModel):
+    session_id: str | None = None
     node: str
     key: str
     values: list[StrictInt | float]
@@ -219,6 +221,7 @@ class RtWriteRequest(BaseModel):
 
 
 class RtWriteBulkRequest(BaseModel):
+    session_id: str | None = None
     id: int
     values: list[StrictInt | float]
 
@@ -345,6 +348,7 @@ def create_app(project_root: Path, *,
         激活、平台交集校验）在 GraphCompiler.compile 内部完成。"""
         try:
             source_project = rec.project
+            source_revision = rec.revision
             # Freeze the selected environment with the project being compiled,
             # before any local lowering or asynchronous build/launch. It is
             # host diagnostic metadata, not part of the native plan identity.
@@ -355,6 +359,7 @@ def create_app(project_root: Path, *,
             flat = flatten_project(project)
             plan = GraphCompiler(project_registry).compile(flat, target=target, backend=backend)
             plan.execution_environment = execution_environment
+            plan.execution_project_revision = source_revision
         except CompileError as exc:
             raise HTTPException(status_code=400, detail=f"compile error: {exc}") from exc
         compat = project is not source_project
@@ -411,7 +416,8 @@ def create_app(project_root: Path, *,
                 configure(mode="offline_live" if paced else "realtime",
                           planned_frames=frames, sample_rate=plan.sample_rate,
                           duration_source=duration_source, time_cap_seconds=auto_stop_after,
-                          environment=getattr(plan, "execution_environment", None))
+                          environment=getattr(plan, "execution_environment", None),
+                          project_revision=getattr(plan, "execution_project_revision", None))
             session.execution_note = LOCAL_INLINE_WARNING if LOCAL_INLINE_WARNING in plan.warnings else None
             session.uses_audio_device = device
             session.uses_local_component_build = Path(argv[0]).resolve().is_relative_to((root / "build").resolve())
@@ -480,6 +486,27 @@ def create_app(project_root: Path, *,
         except (BuildStateError, OSError) as exc:
             raise HTTPException(409, f"生成工程失败：{exc}") from exc
         return plan, gen_dir, changes
+
+    def require_project_idle(name: str) -> None:
+        debug.check_run(name)
+        if rt_sessions.is_busy(name):
+            raise HTTPException(409, "请先停止当前工程正在运行或启动的会话")
+
+    def reserve_project_launch(name: str, *, debug_open: bool = False):
+        if not debug_open:
+            debug.check_run(name)
+        try:
+            return rt_sessions.reserve(name, runtime=not debug_open)
+        except RuntimeError as exc:
+            raise HTTPException(409, "请先停止当前工程正在运行或启动的会话") from exc
+
+    @contextmanager
+    def project_launch(name: str, *, debug_open: bool = False):
+        token = reserve_project_launch(name, debug_open=debug_open)
+        try:
+            yield
+        finally:
+            rt_sessions.release(name, token)
 
     def require_build_idle():
         names = rt_sessions.running_names() + debug.running_names()
@@ -1189,6 +1216,9 @@ def create_app(project_root: Path, *,
         except ProjectError as exc:
             raise HTTPException(exc.status_code, exc.message) from exc
         job_id = uuid.uuid4().hex
+        launch_operation = operation in {"run", "run-generated", "debug-open", "rt-start"}
+        reservation = (reserve_project_launch(name, debug_open=operation == "debug-open")
+                       if launch_operation else None)
         titles = {"build-components": "构建组件", "components-generate": "生成组件代码",
                   "generate": "生成独立 C 工程", "run": "运行", "run-generated": "生成并编译运行",
                   "debug-open": "打开调试", "rt-start": "启动实时宿主"}
@@ -1196,6 +1226,11 @@ def create_app(project_root: Path, *,
             _jobs[job_id] = {"id": job_id, "title": titles[operation], "operation": operation,
                              "state": "running", "steps": [], "progress": None,
                              "error": None, "result": None, "created": time.time()}
+
+        def finish_job(**fields):
+            if reservation is not None:
+                rt_sessions.release(name, reservation)
+            _job_post(job_id, **fields)
 
         def worker():
             try:
@@ -1278,15 +1313,21 @@ def create_app(project_root: Path, *,
                             raise HTTPException(status_code=409, detail=str(exc)) from exc
                         result = {"status": "started", "pid": session.proc.pid,
                                  "log_path": "logs/dynamic-local.log", **session_execution(session)}
-                _job_post(job_id, state="done", result=result)
+                finish_job(state="done", result=result)
             except HTTPException as exc:
-                _job_post(job_id, state="error", error=exc.detail)
+                finish_job(state="error", error=exc.detail)
             except Exception as exc:  # noqa: BLE001 — 后台线程统一转为任务失败
-                _job_post(job_id, state="error", error=str(exc))
+                finish_job(state="error", error=str(exc))
             finally:
+                if reservation is not None:
+                    rt_sessions.release(name, reservation)
                 _job_gc()
 
-        threading.Thread(target=worker, daemon=True, name=f"orpheus-job-{operation}").start()
+        try:
+            threading.Thread(target=worker, daemon=True, name=f"orpheus-job-{operation}").start()
+        except BaseException:
+            finish_job(state="error", error="Unable to start project worker")
+            raise
         return {"job_id": job_id, "title": titles[operation]}
 
     @app.get("/api/components/{component_id}/readme")
@@ -1511,6 +1552,13 @@ def create_app(project_root: Path, *,
     def put_project(name: str, doc: dict[str, Any] = Body(...),
                     if_match: str | None = Header(default=None)) -> dict[str, Any]:
         try:
+            if rt_sessions.is_reserved(name):
+                raise HTTPException(409, "当前工程正在准备运行；请等待启动完成后再保存")
+            current = manager.get(name).project.extra
+            current_environment = current.get("active_environment") or ("默认环境" if "models" in current else None)
+            next_environment = doc.get("active_environment") or ("默认环境" if "models" in doc else None)
+            if current_environment != next_environment:
+                require_project_idle(name)
             rec = manager.put(name, doc, expected_revision=if_match, require_revision=True)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
@@ -1647,9 +1695,9 @@ def create_app(project_root: Path, *,
     @app.delete("/api/projects/{name:project_name}")
     def delete_project(name: str) -> dict[str, Any]:
         try:
-            debug.check_run(name)
-            rt_sessions.stop(name)
+            require_project_idle(name)
             manager.delete(name)
+            rt_sessions.forget_stopped(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
         return {"status": "deleted", "name": name}
@@ -1673,6 +1721,7 @@ def create_app(project_root: Path, *,
             "status": "ok",
             "plan_path": str(plan_path),
             "execution_environment": getattr(plan, "execution_environment", None),
+            "execution_project_revision": getattr(plan, "execution_project_revision", None),
             "nodes": len(plan.nodes),
             "execution_order": plan.execution_order,
             "flow_mode": plan.flow_mode,
@@ -1897,8 +1946,8 @@ def create_app(project_root: Path, *,
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        debug.check_run(name)
-        return execute_run(name, rec, pace)
+        with project_launch(name):
+            return execute_run(name, rec, pace)
 
     def execute_run_generated(name: str, rec, on_progress=None) -> dict[str, Any]:
         """Codegen run: generate a standalone C project, build it statically, run it."""
@@ -2016,8 +2065,8 @@ def create_app(project_root: Path, *,
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        debug.check_run(name)
-        return execute_run_generated(name, rec)
+        with project_launch(name):
+            return execute_run_generated(name, rec)
 
     @app.get("/api/application-templates")
     def list_application_templates():
@@ -2152,9 +2201,10 @@ def create_app(project_root: Path, *,
     def debug_open(name: str, request: Request, response: Response, body: dict = Body(...)):
         editor_tuning_guard(editor_tuning_record(name),"调试")
         owner = debug_owner(request, response)
-        return debug.open(name, owner, body, ensure_target_built, ensure_components_built,
-                          build_runtime_components=lambda r, p, target, exe:
-                              ensure_dynamic_built(r, p, target, exe)[0])
+        with project_launch(name, debug_open=True):
+            return debug.open(name, owner, body, ensure_target_built, ensure_components_built,
+                              build_runtime_components=lambda r, p, target, exe:
+                                  ensure_dynamic_built(r, p, target, exe)[0])
 
     @app.get("/api/projects/{name:project_name}/debug/status")
     def debug_status(name: str, request: Request, response: Response, since: int = 0, limit: int = 64):
@@ -2181,35 +2231,35 @@ def create_app(project_root: Path, *,
             rec = manager.get(name)
         except ProjectError as exc:
             raise HTTPException(status_code=exc.status_code, detail=exc.message) from exc
-        debug.check_run(name)
-        target = (req.target if req else "local") or "local"
-        if target == "serial":
-            editor_tuning_guard(rec,"串口运行")
-            return _rt_start_serial(name, rec, req)
-        if target in ("tcp", "pipe"):
-            editor_tuning_guard(rec,"远程运行")
-            return _rt_start_hlos(name, rec, req, target)
-        if target != "local":
-            raise HTTPException(
-                status_code=400,
-                detail=f"未知目标: {target}（可选 local / serial / tcp / pipe）",
-            )
-        editor_tuning_guard(rec,"高级实时会话")
-        plan, plan_path = compile_record(rec, backend="dynamic")
-        require_single_source_host(plan)
-        suffix = ".exe" if sys.platform == "win32" else ""
-        rt_exe, _ = ensure_dynamic_built(rec, plan, "orpheus_rt_host", f"orpheus_rt_host{suffix}")
-        try:
-            session = start_process_bridge(
-                name, rec,
-                [str(rt_exe), str(plan_path), str(root / "build" / "components"),
-                 str(plan.sample_rate), str(plan.block_size)],
-                plan, "dynamic-local",
-            )
-        except RuntimeError as exc:
-            raise HTTPException(status_code=409, detail=str(exc)) from exc
-        return {"status": "started", "pid": session.proc.pid,
-            "log_path": "logs/dynamic-local.log", **session_execution(session)}
+        with project_launch(name):
+            target = (req.target if req else "local") or "local"
+            if target == "serial":
+                editor_tuning_guard(rec,"串口运行")
+                return _rt_start_serial(name, rec, req)
+            if target in ("tcp", "pipe"):
+                editor_tuning_guard(rec,"远程运行")
+                return _rt_start_hlos(name, rec, req, target)
+            if target != "local":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"未知目标: {target}（可选 local / serial / tcp / pipe）",
+                )
+            editor_tuning_guard(rec,"高级实时会话")
+            plan, plan_path = compile_record(rec, backend="dynamic")
+            require_single_source_host(plan)
+            suffix = ".exe" if sys.platform == "win32" else ""
+            rt_exe, _ = ensure_dynamic_built(rec, plan, "orpheus_rt_host", f"orpheus_rt_host{suffix}")
+            try:
+                session = start_process_bridge(
+                    name, rec,
+                    [str(rt_exe), str(plan_path), str(root / "build" / "components"),
+                     str(plan.sample_rate), str(plan.block_size)],
+                    plan, "dynamic-local",
+                )
+            except RuntimeError as exc:
+                raise HTTPException(status_code=409, detail=str(exc)) from exc
+            return {"status": "started", "pid": session.proc.pid,
+                "log_path": "logs/dynamic-local.log", **session_execution(session)}
 
     def _rt_start_serial(name: str, rec, req: RtStartRequest) -> dict[str, Any]:
         """串口目标：对运行生成代码的远程设备开控制会话（不需要本地编译/rt_host）。"""
@@ -2334,11 +2384,16 @@ def create_app(project_root: Path, *,
 
     @app.get("/api/projects/{name:project_name}/rt/status")
     def rt_status(name: str) -> dict[str, Any]:
-        session = rt_sessions.get(name)
+        session, starting = rt_sessions.status(name)
+        if starting and (session is None or not session.running):
+            # The new launch has not adopted a host. Do not return the
+            # previous session's stopped environment or probe/log snapshot.
+            return {"running": False, "starting": True, "logs": [], "probes": {}}
         if session is None:
-            return {"running": False, "logs": [], "probes": {}}
+            return {"running": False, "starting": False, "logs": [], "probes": {}}
         note = getattr(session, "execution_note", None)
-        return {**session.snapshot(), **({"execution_note": note} if note else {})}
+        return {**session.snapshot(), "starting": False,
+                **({"execution_note": note} if note else {})}
 
     @app.get("/api/projects/{name:project_name}/rt/faults")
     def rt_faults(name: str) -> dict[str, Any]:
@@ -2382,6 +2437,8 @@ def create_app(project_root: Path, *,
         session = rt_sessions.get(name)
         if session is None or not session.running:
             raise HTTPException(status_code=400, detail="realtime session not running")
+        if req.session_id is not None and req.session_id != session.session_id:
+            raise HTTPException(status_code=409, detail="运行会话已更新，请重新确认写入")
         try:
             session.write_bulk(req.node, req.key, req.values)
         except RuntimeError as exc:
@@ -2439,6 +2496,8 @@ def create_app(project_root: Path, *,
         session = rt_sessions.get(name)
         if session is None or not session.running:
             raise HTTPException(status_code=400, detail="realtime session not running")
+        if req.session_id is not None and req.session_id != session.session_id:
+            raise HTTPException(status_code=409, detail="运行会话已更新，请重新确认写入")
         try:
             session.write_bulk_id(req.id, req.values)
         except RuntimeError as exc:

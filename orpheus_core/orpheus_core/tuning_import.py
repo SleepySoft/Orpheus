@@ -145,7 +145,7 @@ def _inspect(flat, sources, registry, target, backend, compiled_plan=None):
     slots.sort(key=lambda r:(r['instance_path'],r['slot']))
     # Bridge graph/plan hashes intentionally include configured values, unlike tuning compatibility.
     # Recompute from the structural plan; do not reuse those value-sensitive hashes.
-    structure={k:v for k,v in plan.__dict__.items() if k not in ('backend','implementations','warnings','id_map','node_configs','bridge_identity','execution_environment')}
+    structure={k:v for k,v in plan.__dict__.items() if k not in ('backend','implementations','warnings','id_map','node_configs','bridge_identity','execution_environment','execution_project_revision')}
     # 路径已纳入 graph_sha256，不重复写入计划指纹，保持旧工程兼容。
     structure.pop('model_port_sources', None)
     # 没有模型释放的已有工程保持原有调音包指纹。

@@ -128,12 +128,14 @@ class ProcessBridgeSession(BridgeSession):
     def configure_execution(self, *, mode: str, planned_frames: int | None,
                             sample_rate: int | None, duration_source: str,
                             time_cap_seconds: float | None = None,
-                            environment: str | None = None) -> None:
+                            environment: str | None = None,
+                            project_revision: str | None = None) -> None:
         """Describe the launch plan, not a measured native sample counter."""
         with self._execution_lock:
             self._execution_description = {
                 "mode": mode,
                 "environment": environment,
+                "project_revision": project_revision,
                 "planned_frames": planned_frames,
                 "sample_rate": sample_rate,
                 "planned_seconds": planned_frames / sample_rate
