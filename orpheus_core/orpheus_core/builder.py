@@ -6,10 +6,11 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 from orpheus_core.registry import ComponentInfo, Registry
-from orpheus_core.build_state import (build_lock, inputs, file_hash, record_path, read_record,
+from orpheus_core.build_state import (build_lock, inputs, shared_inputs, file_hash, record_path, read_record,
                                       write_record, invalidate_objects, BuildStateError)
 
 
@@ -106,10 +107,16 @@ def run_cmake_with_msvc_env(
         and args[0] == "cmake"
         and args[1] == "--build"
         and "-j1" not in args
+        and not ("--parallel" in args and args[args.index("--parallel") + 1] == "1")
         and "could not create temporary file whilst writing archive: Permission denied" in output
     )
     if result.returncode != 0 and transient_archive_lock:
-        retry_args = [*args, "--", "-j1"]
+        retry_args = list(args)
+        if "--parallel" in retry_args:
+            index = retry_args.index("--parallel")
+            retry_args[index:index+2] = ["--parallel", "1"]
+        else:
+            retry_args.extend(["--", "-j1"])
         return run_cmake_with_msvc_env(retry_args, cwd, build_dir)
     return result
 
@@ -218,11 +225,11 @@ class ComponentBuilder:
         argument = ";".join(sorted(set(external_dirs)))
         self.configure([f"-DORPHEUS_EXTRA_COMPONENT_DIRS={argument}"])
 
-    def component_build_state(self, component_id: str) -> dict:
+    def component_build_state(self, component_id: str, *, shared=None) -> dict:
         info = self.registry.get(component_id)
         if info is None:
             raise BuildError(f"component not in registry: {component_id}")
-        snapshot = inputs(info, self.project_root, self.build_dir)
+        snapshot = inputs(info, self.project_root, self.build_dir, shared=shared)
         library = self.find_library(component_id)
         record = read_record(record_path(self.build_dir, component_id))
         if not isinstance(record.get("files"), dict):
@@ -238,84 +245,180 @@ class ComponentBuilder:
         return {"hash": snapshot["hash"], "current": current, "reason": reason,
                 "changed_files": changes, "snapshot": snapshot}
 
-    def build_component(self, component_id: str, expected_hash: str | None = None) -> Path:
-        try:
-            with build_lock(self.build_dir):
-                info = self.registry.get(component_id)
-                if info is None:
-                    raise BuildError(f"component not in registry: {component_id}")
-                if info.package_type != "source":
-                    return self._build_component(component_id)
-                from orpheus_core.component_codegen import check_generated
-                from orpheus_core.component_definition import ComponentDefinitionError
-                if "interfaces" in info.manifest and not info.manifest.get("execution", {}).get("none"):
-                    try:
-                        check_generated(info.manifest_path)
-                    except ComponentDefinitionError as exc:
-                        raise BuildError(f"组件生成物不可用：{info.id}：{exc}") from exc
-                state = self.component_build_state(component_id)
-                if expected_hash is not None and state["hash"] != expected_hash:
-                    raise BuildError("组件输入在操作开始后发生变化，请刷新后重试")
-                if state["current"]:
-                    return self.find_library(component_id)
-                initial = state["snapshot"]
-                if self._configured_inputs != self._configuration_signature():
-                    self.configure_imported_components()
-                before = self.component_build_state(component_id)["snapshot"]
-                if initial["files"] != before["files"] or initial["dependencies"] != before["dependencies"]:
-                    raise BuildError("配置期间输入发生变化，未开始编译；请刷新后重试")
-                shared_path = self.build_dir / ".component_builds/shared.json"
-                common_changed = read_record(shared_path).get("hash") != before["shared"]
-                invalidate_objects(self.build_dir, self._cmake_target_name(component_id), common_changed)
-                library = self._build_component(component_id)
-                after = inputs(info, self.project_root, self.build_dir)
-                if after["hash"] != before["hash"]:
-                    raise BuildError("构建期间输入发生变化，未标记成功；请刷新后重新构建")
-                write_record(record_path(self.build_dir, component_id),
-                             {**after, "library_sha256": file_hash(library)})
-                write_record(shared_path, {"hash": after["shared"]})
-                return library
-        except (BuildStateError, OSError) as exc:
-            raise BuildError(str(exc)) from exc
+    def build_components(self, component_ids, *, runtime_target: tuple[str, Path] | None = None,
+                         before_build=None, on_progress=None) -> list[str]:
+        """Build only stale source targets in one locked CMake invocation.
 
-    def build_runtime_target(self, target: str, output: Path, before_build=None) -> Path:
-        """运行宿主也绑定 ABI／源码指纹，避免新组件配旧 Runtime。"""
-        from types import SimpleNamespace
-        info = SimpleNamespace(root_dir=self.project_root / "orpheus_runtime",
-                               manifest_path=self.project_root / "orpheus_runtime/CMakeLists.txt")
+        Callbacks receive a message and an optional (completed, total) tuple.
+        No build is started (and before_build is not called) for a current batch.
+        Return the source component IDs actually rebuilt, excluding the runtime.
+        """
+        return self._build_batch(component_ids, runtime_target=runtime_target,
+                                 before_build=before_build, on_progress=on_progress)
+
+    def _build_batch(self, component_ids, *, runtime_target=None, before_build=None,
+                     on_progress=None, expected_hashes=None):
+        expected_hashes = expected_hashes or {}
+        def report(message, progress=None):
+            if on_progress:
+                on_progress(message, progress)
+
+        def library_for(key):
+            if runtime_key is not None and key == runtime_key:
+                return runtime_output if runtime_output.is_file() else None
+            return self.find_library(key)
+
+        def snapshot_all(shared):
+            return {key: inputs(info, self.project_root, self.build_dir, shared=shared)
+                    for key, info in infos.items()}
+
+        def classify(snapshots):
+            current = {}
+            for key, snapshot in snapshots.items():
+                output = library_for(key)
+                record = read_record(record_path(self.build_dir, key))
+                if (output is not None and isinstance(record.get("files"), dict)
+                        and record.get("hash") == snapshot["hash"]
+                        and (key != runtime_key or record.get("runtime_object_schema") == 1)):
+                    sha = file_hash(output)
+                    if record.get("library_sha256") == sha:
+                        current[key] = sha
+            return current
+
+        def verify_current(snapshots, artifacts, shared):
+            # Re-read requested source and artifact content first, then take a
+            # fresh shared snapshot. A shared edit during the component scan
+            # cannot be hidden by the request-local snapshot.
+            checked = snapshot_all(shared)
+            checked_artifacts = classify(checked)
+            checked_shared = shared_inputs(self.project_root, self.build_dir)
+            if (checked_shared.digest != shared.digest
+                    or any(checked[key]["hash"] != snapshots[key]["hash"] for key in infos)
+                    or checked_artifacts != artifacts):
+                raise BuildError("Build inputs or artifacts changed during cache verification; retry")
+
         try:
             with build_lock(self.build_dir):
-                before = inputs(info, self.project_root, self.build_dir)
-                path = record_path(self.build_dir, "@runtime:" + target)
-                record = read_record(path)
-                # Legacy receipts may have linked objects using different layouts of the same header.
-                if (record.get("runtime_object_schema") == 1 and output.is_file()
-                        and record.get("hash") == before["hash"]
-                        and record.get("library_sha256") == file_hash(output)):
-                    return output
+                infos = {}
+                for cid in dict.fromkeys(component_ids):
+                    info = self.registry.get(cid)
+                    if info is None:
+                        raise BuildError(f"component not in registry: {cid}")
+                    if info.package_type != "source":
+                        raise BuildError(f"batch build requires source component: {cid}")
+                    if "interfaces" in info.manifest and not info.manifest.get("execution", {}).get("none"):
+                        from orpheus_core.component_codegen import check_generated
+                        from orpheus_core.component_definition import ComponentDefinitionError
+                        try:
+                            check_generated(info.manifest_path)
+                        except ComponentDefinitionError as exc:
+                            raise BuildError(f"生成文件不可用：{cid}：{exc}") from exc
+                    infos[cid] = info
+                runtime_key = runtime_output = None
+                if runtime_target is not None:
+                    target, runtime_output = runtime_target
+                    runtime_output = Path(runtime_output)
+                    runtime_key = "@runtime:" + target
+                    infos[runtime_key] = SimpleNamespace(
+                        root_dir=self.project_root / "orpheus_runtime",
+                        manifest_path=self.project_root / "orpheus_runtime/CMakeLists.txt")
+                if not infos:
+                    return []
+                report("检查构建输入", (0, len(infos)))
+                shared = shared_inputs(self.project_root, self.build_dir)
+                initial = snapshot_all(shared)
+                for key, expected in expected_hashes.items():
+                    if expected is not None and initial[key]["hash"] != expected:
+                        raise BuildError("构建输入在操作开始前变化；请刷新后重试")
+                current = classify(initial)
+                if len(current) == len(infos):
+                    verify_current(initial, current, shared)
+                    return []
                 if before_build:
                     before_build()
                 if self._configured_inputs != self._configuration_signature():
-                    self.configure()
-                configured = inputs(info, self.project_root, self.build_dir)
-                if before["files"] != configured["files"] or before["dependencies"] != configured["dependencies"]:
-                    raise BuildError("配置期间宿主输入发生变化，请重新构建")
+                    report("配置 CMake")
+                    if any(key != runtime_key for key in infos):
+                        self.configure_imported_components()
+                    else:
+                        self.configure()
+                # Configure legitimately changes the toolchain cache, but must not
+                # change any component or shared source inputs.
+                configured_shared = shared_inputs(self.project_root, self.build_dir)
+                configured = snapshot_all(configured_shared)
+                for key, snapshot in configured.items():
+                    if (initial[key]["files"] != snapshot["files"]
+                            or initial[key]["dependencies"] != snapshot["dependencies"]):
+                        raise BuildError("构建期间输入发生变化，未开始编译；请刷新后重试")
+                current = classify(configured)
+                dirty = [key for key in infos if key not in current]
+                if not dirty:
+                    verify_current(configured, current, configured_shared)
+                    return []
                 shared_path = self.build_dir / ".component_builds/shared.json"
-                # The executable embeds these libraries. Rebuild their objects too, even
-                # when Ninja missed a header dependency or a timestamp was preserved.
-                invalidate_objects(self.build_dir, (target, "orpheus_runtime_lib", "orpheus_bridge_endpoint"),
-                                   read_record(shared_path).get("hash") != configured["shared"])
-                result = self._run_cmake(["cmake", "--build", str(self.build_dir), "--target", target])
-                if result.returncode != 0 or not output.is_file():
-                    raise BuildError(f"宿主构建失败：{target}\n{result.stdout}\n{result.stderr}")
-                after = inputs(info, self.project_root, self.build_dir)
-                if after["hash"] != configured["hash"]:
-                    raise BuildError("宿主构建期间输入发生变化，未标记成功")
-                write_record(path, {**after, "runtime_object_schema": 1, "library_sha256": file_hash(output)})
-                write_record(shared_path, {"hash": after["shared"]})
-                return output
+                targets = [runtime_target[0] if key == runtime_key else self._cmake_target_name(key)
+                           for key in dirty]
+                invalidate_targets = list(targets)
+                if runtime_key in dirty:
+                    invalidate_targets.extend(("orpheus_runtime_lib", "orpheus_bridge_endpoint"))
+                receipts = [record_path(self.build_dir, key) for key in dirty]
+                # A failed or interrupted multi-target build must not leave an old
+                # successful receipt for a target touched by the compiler.
+                for path in receipts:
+                    path.unlink(missing_ok=True)
+                invalidate_objects(self.build_dir, invalidate_targets,
+                                   read_record(shared_path).get("hash") != configured_shared.digest)
+                jobs = min(8, max(1, os.cpu_count() or 1))
+                report(f"编译 {len(targets)} 个目标", (0, len(targets)))
+                result = self._run_cmake(["cmake", "--build", str(self.build_dir), "--parallel", str(jobs),
+                                          "--target", *targets])
+                if result.returncode != 0:
+                    raise BuildError(f"build failed for {', '.join(targets)}:\n{result.stderr}\n{result.stdout}")
+                report("核对构建输出和输入", (len(targets), len(targets)))
+                final_shared = shared_inputs(self.project_root, self.build_dir)
+                final = snapshot_all(final_shared)
+                if any(final[key]["hash"] != configured[key]["hash"] for key in infos):
+                    raise BuildError("构建期间输入发生变化，未标记成功；请刷新后重新构建")
+                records = {}
+                for key in infos:
+                    library = library_for(key)
+                    if library is None:
+                        raise BuildError(f"library not found after building {key}")
+                    sha = file_hash(library)
+                    if key in current:
+                        if sha != current[key]:
+                            raise BuildError(f"unexpected output change during build: {key}")
+                        continue
+                    extra = {"runtime_object_schema": 1} if key == runtime_key else {}
+                    records[record_path(self.build_dir, key)] = {
+                        **final[key], **extra, "library_sha256": sha}
+                try:
+                    for path, record in records.items():
+                        write_record(path, record)
+                    write_record(shared_path, {"hash": final_shared.digest})
+                except BaseException:
+                    for path in receipts:
+                        path.unlink(missing_ok=True)
+                    raise
+                return [key for key in dirty if key != runtime_key]
         except (BuildStateError, OSError) as exc:
             raise BuildError(str(exc)) from exc
+
+    def build_component(self, component_id: str, expected_hash: str | None = None) -> Path:
+        info = self.registry.get(component_id)
+        if info is None:
+            raise BuildError(f"component not in registry: {component_id}")
+        if info.package_type != "source":
+            return self._build_component(component_id)
+        self._build_batch([component_id], expected_hashes={component_id: expected_hash})
+        library = self.find_library(component_id)
+        if library is None:
+            raise BuildError(f"library not found after building {component_id}")
+        return library
+
+    def build_runtime_target(self, target: str, output: Path, before_build=None) -> Path:
+        self.build_components([], runtime_target=(target, output), before_build=before_build)
+        return output
 
     def _build_component(self, component_id: str) -> Path:
         info = self.registry.get(component_id)

@@ -1,11 +1,14 @@
 """组件内容指纹、跨进程构建锁与原子构建记录。时间戳不作为最新性依据。"""
 from contextlib import contextmanager
+from dataclasses import dataclass
 from functools import lru_cache
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import threading
+from types import MappingProxyType
+from typing import Mapping
 import uuid
 from orpheus_core.i18n import is_component_locale_file
 
@@ -76,11 +79,25 @@ def digest(value):
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
-def inputs(info, project_root, build_dir):
+_INPUT_EXTENSIONS = frozenset({".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx",
+                               ".inc", ".s", ".asm", ".cmake", ".yaml", ".yml", ".json"})
+
+
+@dataclass(frozen=True)
+class SharedInputs:
+    """Immutable, request-local shared content snapshot. Never cache across builds."""
+
+    project_root: Path
+    build_dir: Path
+    digest: str
+    dependencies: Mapping[str, str]
+
+
+def inputs(info, project_root, build_dir, shared=None):
     root = info.root_dir.resolve()
     files = {}
     manifest = getattr(info, "manifest", {})
-    extensions = {".c", ".h", ".cc", ".cpp", ".cxx", ".hpp", ".hh", ".hxx", ".inc", ".s", ".asm", ".cmake", ".yaml", ".yml", ".json"}
+    extensions = _INPUT_EXTENSIONS
     for directory, folders, names in os.walk(root, followlinks=False):
         folders[:] = sorted(name for name in folders if not name.startswith(".")
                             and name not in {"build", "logs", "outputs", "__pycache__", "node_modules"})
@@ -118,6 +135,26 @@ def inputs(info, project_root, build_dir):
                 path = Path(directory) / name
                 if path.suffix.lower() in {".h", ".hpp", ".hh", ".hxx", ".inc"}:
                     files["include:" + str(path.resolve())] = file_hash(path)
+    if shared is None:
+        shared = shared_inputs(project_root, build_dir)
+    elif (shared.project_root != project_root or shared.build_dir != Path(build_dir).resolve()):
+        raise BuildStateError("Shared build fingerprint belongs to a different project/build directory")
+    # Preserve v1 receipt schema and content hash. The copy prevents callers from
+    # modifying the snapshot or another component's receipt through dependencies.
+    value = {"version": 1, "manifest": str(info.manifest_path.resolve()), "files": files,
+             "shared": shared.digest, "dependencies": dict(shared.dependencies)}
+    return {**value, "hash": digest(value)}
+
+
+def shared_inputs(project_root, build_dir):
+    """Hash shared ABI, generators, dependencies and toolchain once per phase.
+
+    Call again after configure/build to verify that inputs did not change.
+    No global caching, timestamps, or directory-only freshness shortcuts.
+    """
+    project_root = Path(project_root).resolve()
+    build_dir = Path(build_dir).resolve()
+    extensions = _INPUT_EXTENSIONS
     shared = {}
     for folder in (project_root / "orpheus_abi", project_root / "third_party", project_root / "cmake"):
         if folder.exists():
@@ -130,7 +167,7 @@ def inputs(info, project_root, build_dir):
         if path.is_file():
             shared[path.relative_to(project_root).as_posix()] = file_hash(path)
     toolchain = {}
-    cache = Path(build_dir) / "CMakeCache.txt"
+    cache = build_dir / "CMakeCache.txt"
     if cache.is_file():
         for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
             key = line.split(":", 1)[0]
@@ -146,9 +183,7 @@ def inputs(info, project_root, build_dir):
             if path.is_file():
                 toolchain[key + "_sha256"] = file_hash(path)
     common = {"files": shared, "toolchain": toolchain}
-    value = {"version": 1, "manifest": str(info.manifest_path.resolve()), "files": files,
-             "shared": digest(common), "dependencies": shared}
-    return {**value, "hash": digest(value)}
+    return SharedInputs(project_root, build_dir, digest(common), MappingProxyType(shared))
 
 
 def record_path(build_dir, component_id):
