@@ -86,6 +86,7 @@ class BridgeSession:
 
         self.started_at = time.time()
         self._logs: deque[str] = deque(maxlen=MAX_LOG_LINES)
+        self._log_end_seq = 0
         self._probes: dict[str, dict[str, Any]] = {}
         self._faults: list[dict[str, Any]] = []
         self._fault_error: str | None = None
@@ -121,9 +122,15 @@ class BridgeSession:
         self._reader.start()
         self._probe_thread: threading.Thread | None = None
 
-    def _log(self, line: str) -> None:
+    def _append_log(self, line: str) -> None:
+        # One session-local receive-order ring, shared with native stderr.
+        # Sequence numbers identify occurrences, not unique message strings.
         with self._condition:
             self._logs.append(line)
+            self._log_end_seq += 1
+
+    def _log(self, line: str) -> None:
+        self._append_log(line)
         self._log_sink.emit(line)
 
     @property
@@ -877,7 +884,9 @@ class BridgeSession:
 
     def snapshot(self, max_logs: int = 200) -> dict[str, Any]:
         with self._condition:
-            logs = list(self._logs)[-max_logs:]
+            logs = list(self._logs)[-max_logs:] if max_logs > 0 else []
+            log_end_seq = self._log_end_seq
+            log_start_seq = log_end_seq - len(logs)
             probes = {node: dict(values) for node, values in self._probes.items()}
             faults = [dict(entry) for entry in self._faults]
             fault_error = self._fault_error
@@ -890,6 +899,8 @@ class BridgeSession:
             "exit_code": None,
             "started_at": self.started_at,
             "logs": logs,
+            "log_start_seq": log_start_seq,
+            "log_end_seq": log_end_seq,
             "probes": probes,
             "faults": faults,
             "fault_query_error": fault_error,

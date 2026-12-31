@@ -122,12 +122,20 @@ def test_ehc_real_paced_live_api(tmp_path):
         ids = {(e["node"], e["key"]): e["id"] for e in plan["id_map"] if e["kind"] == "RTC"}
         initial = ok(client.post(base + "/run", params={"pace": True}))
         assert initial["mode"] == "offline_live"
+        execution = initial["execution"]
+        assert execution["mode"] == "offline_live" and execution["planned_frames"] == 14_400_000
+        assert execution["sample_rate"] == 48000 and execution["planned_seconds"] == 300
+        assert execution["duration_source"] == "plan" and execution["time_cap_seconds"] == 300.5
+        assert execution["ended_at"] is None and execution["stop_reason"] is None
         started = time.monotonic()
         print("actual paced PID", initial["pid"], flush=True)
 
         def status():
             s = ok(client.get(base + "/rt/status"))
             assert s["running"] and s["bridge_ready"], (s["exit_code"], s["logs"][-10:])
+            assert s["log_end_seq"] - s["log_start_seq"] == len(s["logs"])
+            assert s["execution"]["planned_seconds"] == 300
+            assert s["execution"]["elapsed_seconds"] >= 0 and s["execution"]["ended_at"] is None
             return s
 
         def read(key):
@@ -205,4 +213,31 @@ def test_ehc_real_paced_live_api(tmp_path):
             stopped = ok(client.post(base + "/rt/stop"))
             assert stopped["exit_code"] == 0 and not stopped["running"]
             assert not ok(client.get(base + "/rt/status"))["running"]
+            ended = stopped["execution"]
+            assert ended["stop_requested"] == ended["stop_reason"] == "user_stop"
+            assert ended["ended_at"] >= ended["started_at"] and ended["elapsed_seconds"] > 5
             print("cleanly stopped PID", stopped["pid"], flush=True)
+
+        # Short planned recording completes in the native loop, which stays
+        # available until the existing server watchdog asks it to stop. The
+        # reported reason must be time_cap, not inferred natural process exit.
+        response = client.get(base)
+        doc = ok(response)
+        clock = next(n for n in doc["graph"]["nodes"] if n["id"] == "clock")
+        clock["params"]["duration_s"] = 1
+        ok(client.put(base, headers={"If-Match": response.headers["ETag"]}, json=doc))
+        launch = ok(client.post(base + "/run", params={"pace": True}))
+        assert launch["execution"]["planned_frames"] == 48000
+        assert launch["execution"]["time_cap_seconds"] == 1.5
+        deadline = time.monotonic() + 5
+        while True:
+            final = ok(client.get(base + "/rt/status"))
+            if not final["running"]:
+                break
+            assert time.monotonic() < deadline
+            time.sleep(.1)
+        assert final["exit_code"] == 0
+        ending = final["execution"]
+        assert ending["stop_reason"] == ending["stop_requested"] == "time_cap"
+        assert 1 <= ending["elapsed_seconds"] < 6
+        assert ending["ended_at"] is not None

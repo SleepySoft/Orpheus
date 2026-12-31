@@ -49,6 +49,9 @@ class RuntimeSessionManager:
             self._sessions.clear()
         for session in sessions:
             try:
+                mark_stop = getattr(session, "mark_stop_requested", None)
+                if mark_stop is not None:
+                    mark_stop("server_shutdown")
                 session.stop()
             except Exception:
                 try:

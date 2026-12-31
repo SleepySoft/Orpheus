@@ -390,6 +390,20 @@ def create_app(project_root: Path, *,
                 log_path=_session_log_path(rec, log_name),
                 auto_stop_after=auto_stop_after,
             )
+            # This describes the actual host launch and compiler plan. File
+            # input can override native frame count; the existing server
+            # deadline still follows auto_stop_after and is disclosed separately.
+            configure = getattr(session, "configure_execution", None)
+            if configure is not None:
+                paced = log_name == "dynamic-paced"
+                file_input = any(cfg["component"] in {"orpheus.builtin.wav_in", "orpheus.builtin.mp3_in"}
+                                 for cfg in plan.node_configs.values())
+                duration_source = ("file_input" if file_input else "plan" if plan.duration_frames
+                                   else "host_default") if paced else "unbounded"
+                frames = (plan.duration_frames or plan.sample_rate * 10) if paced else None
+                configure(mode="offline_live" if paced else "realtime",
+                          planned_frames=frames, sample_rate=plan.sample_rate,
+                          duration_source=duration_source, time_cap_seconds=auto_stop_after)
             session.execution_note = LOCAL_INLINE_WARNING if LOCAL_INLINE_WARNING in plan.warnings else None
             session.uses_audio_device = device
             session.uses_local_component_build = Path(argv[0]).resolve().is_relative_to((root / "build").resolve())
@@ -399,6 +413,10 @@ def create_app(project_root: Path, *,
                 session.close()
                 raise
             return session
+
+    def session_execution(session) -> dict[str, Any]:
+        metadata = getattr(session, "execution_metadata", None)
+        return {"execution": metadata()} if metadata is not None else {}
 
     def run_bridge_batch(rec: ProjectRecord, argv: list[str], plan: ExecutionPlan, log_name: str,
                          timeout_seconds=RUN_TIMEOUT_SECONDS):
@@ -1760,7 +1778,7 @@ def create_app(project_root: Path, *,
             return {"mode": "realtime", "status": "started", "pid": session.proc.pid,"tuning":tuning_status,
                     "log_path": "logs/dynamic-device.log",
                     "built_components": built, "ignored_nodes": plan.ignored_nodes,
-                    "warnings": plan.warnings, **note}
+                    "warnings": plan.warnings, **note, **session_execution(session)}
 
         if pace:
             # 主动推进 + 墙钟 pacing：处理线程与标准 Bridge Endpoint 并行。
@@ -1790,7 +1808,7 @@ def create_app(project_root: Path, *,
             return {"mode": "offline_live", "status": "started", "pid": session.proc.pid,"tuning":tuning_status,
                     "log_path": "logs/dynamic-paced.log",
                     "built_components": built, "ignored_nodes": plan.ignored_nodes,
-                    "warnings": plan.warnings, **note}
+                    "warnings": plan.warnings, **note, **session_execution(session)}
 
         if on_progress:
             on_progress("检查离线宿主及所需组件…")
@@ -2295,6 +2313,9 @@ def create_app(project_root: Path, *,
         session = rt_sessions.get(name)
         if session is None:
             raise HTTPException(status_code=404, detail="no realtime session for this project")
+        mark_stop = getattr(session, "mark_stop_requested", None)
+        if mark_stop is not None:
+            mark_stop("user_stop")
         session.stop()
         proc = getattr(session, "proc", None)  # 子进程会话有 exit_code；串口会话没有
         return {**session.snapshot(), "status": "stopped", "exit_code": proc.poll() if proc else None}
