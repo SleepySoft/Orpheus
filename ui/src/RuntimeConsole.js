@@ -13,16 +13,20 @@ function modeText(mode) {
     offline_live: $t('实时推进'), paced: $t('实时推进'), realtime: $t('设备实时'), serial: $t('串口') }[mode] || mode;
 }
 
+const environmentText = (execution, requested) => execution?.environment
+  ? $t('实际运行环境：{0}', [execution.environment])
+  : requested ? $t('本次请求环境：{0}（宿主未确认）', [requested]) : null;
+
 function sessionText(row) {
   const e = row.execution || {};
   if (row.kind === 'start') {
     const mode = modeText(e.mode);
-    return [$t('会话开始'), mode, elapsed(e.planned_seconds) ? $t('计划') + ' ' + elapsed(e.planned_seconds) : null].filter(Boolean).join(' · ');
+    return [$t('会话开始'), environmentText(e,row.requestedEnvironment), mode, elapsed(e.planned_seconds) ? $t('计划') + ' ' + elapsed(e.planned_seconds) : null].filter(Boolean).join(' · ');
   }
   if (row.kind === 'gap') return $t('有 {0} 行已超出宿主日志缓存', [row.count]);
   const reason = { process_exit: $t('进程正常退出'), time_cap: $t('达到计划时限，宿主停止'), user_stop: $t('手动停止'),
     process_error: $t('异常结束'), server_shutdown: $t('服务关闭'), internal_stop: $t('内部停止'), cleanup: $t('回收会话'), replaced: $t('会话已替换') }[e.stop_reason] || e.stop_reason;
-  return [row.exitCode == null && !reason ? $t('会话已断开，退出状态未确认') : $t('会话结束'), reason, elapsed(e.elapsed_seconds),
+  return [row.exitCode == null && !reason ? $t('会话已断开，退出状态未确认') : $t('会话结束'), environmentText(e,row.requestedEnvironment), reason, elapsed(e.elapsed_seconds),
     row.exitCode == null ? null : 'exit ' + row.exitCode].filter(Boolean).join(' · ');
 }
 
@@ -44,6 +48,7 @@ export default function RuntimeConsole({ entries, runtime, rt, height, onClear, 
     latestError.current = serious;
   }, [serious]);
   const execution = rt.execution;
+  const environment = environmentText(execution, rt.requestedEnvironment);
   const planned = elapsed(execution?.planned_seconds);
   const observed = elapsed(execution?.elapsed_seconds);
   const newest = rows.at(-1)?.key;
@@ -62,7 +67,7 @@ export default function RuntimeConsole({ entries, runtime, rt, height, onClear, 
       </button>}
       {execution && <span className="runtime-console-execution" aria-label={$t('运行时长')}
         title={$t('会话耗时含启动与停止收尾；计划时长不表示已处理帧数，实际文件输入长度可能覆盖计划')}>
-        {modeText(execution.mode) ? modeText(execution.mode) + ' · ' : ''}{rt.running ? $t('运行中') : $t('已停止')}{observed ? ' · ' + observed : ''}{planned ? ' / ' + $t('计划') + ' ' + planned : ''}
+        {environment ? environment + ' · ' : ''}{modeText(execution.mode) ? modeText(execution.mode) + ' · ' : ''}{rt.running ? $t('运行中') : $t('已停止')}{observed ? ' · ' + observed : ''}{planned ? ' / ' + $t('计划') + ' ' + planned : ''}
       </span>}
       {hostStatus}
       <span className="runtime-console-spacer"/>

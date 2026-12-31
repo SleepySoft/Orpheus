@@ -178,11 +178,11 @@ export const debugClose = (name, sessionId) =>
 export const rtStart = (name, opts) => unwrap(api.post(`${projectPath(name)}/rt/start`, opts || {}));
 export const getLinkPorts = () => unwrap(api.get('/link/ports'));
 export const rtStop = (name) => unwrap(api.post(`${projectPath(name)}/rt/stop`));
-export const rtStatus = (name) => unwrap(api.get(`${projectPath(name)}/rt/status`));
+export const rtStatus = (name, config) => unwrap(api.get(`${projectPath(name)}/rt/status`, config));
 export const rtSetParam = (name, node, param, value, sessionId) =>
   unwrap(api.post(`${projectPath(name)}/rt/param`, { node, param, value, session_id: sessionId }));
-export const rtWriteBulk = (name, node, key, values) =>
-  unwrap(api.post(`${projectPath(name)}/rt/bulk`, { node, key, values }));
+export const rtWriteBulk = (name, node, key, values, sessionId) =>
+  unwrap(api.post(`${projectPath(name)}/rt/bulk`, { node, key, values, ...(sessionId ? { session_id: sessionId } : {}) }));
 export const rtResolve = (name, id) =>
   unwrap(api.get(`${projectPath(name)}/rt/resolve`, { params: { id } }));
 export const rtMap = (name) => unwrap(api.get(`${projectPath(name)}/rt/map`));
@@ -190,8 +190,8 @@ export const rtWriteById = (name, id, value) =>
   unwrap(api.post(`${projectPath(name)}/rt/write`, { id, value }));
 export const rtReadById = (name, id) =>
   unwrap(api.post(`${projectPath(name)}/rt/read`, { id }));
-export const rtWriteBulkById = (name, id, values) =>
-  unwrap(api.post(`${projectPath(name)}/rt/write_bulk`, { id, values }));
+export const rtWriteBulkById = (name, id, values, sessionId) =>
+  unwrap(api.post(`${projectPath(name)}/rt/write_bulk`, { id, values, ...(sessionId ? { session_id: sessionId } : {}) }));
 export const rtReadBulkById = (name, id) =>
   unwrap(api.post(`${projectPath(name)}/rt/read_bulk`, { id }));
 export const listProjectFiles = (name, ext = null) =>

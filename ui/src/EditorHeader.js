@@ -81,13 +81,15 @@ export default function EditorHeader({ activity, project, projects, examples, ed
   const { canEdit, leaseStatus, leaseMessage, dirty, notesDirty, saving, autoSave, externalChange } = editing;
   const { selectedCount, nodeCount, hasAlters, ready, arranging, flowMode, driveDisplay, showControlLinks,
     componentDebugAvailable } = canvas;
-  const { running, faulted, buildingComponents, target, ports, baud, pace, debugMode } = execution;
-  const busy = !!pending || saving || arranging || buildingComponents;
+  const { running, starting, recoveryUnknown, graphMismatch, faulted, buildingComponents, environmentOperation, environment, environmentConfirmed, target, ports, baud, pace, debugMode } = execution;
+  const busy = !!pending || saving || arranging || buildingComponents || environmentOperation || starting;
   const noProject = !project ? $t('请先打开工程') : '';
   const readOnly = !canEdit ? $t('当前页面只读，请先接管编辑权') : '';
   const conflict = externalChange ? $t('磁盘文件已更新，请先重新加载并处理未保存内容') : '';
   const idleReason = noProject || readOnly || conflict || (busy ? $t('正在处理操作，请稍候') : '');
-  const buildReason = idleReason || (running ? $t('请先停止当前运行会话') : '');
+  const buildReason = idleReason || (running ? $t('请先停止当前运行会话') : '') || (recoveryUnknown ? $t('运行状态未确认，请先重新加载工程。') : '');
+  const transitionReason = readOnly || (running ? $t('请先停止当前运行会话') : '') ||
+    (busy ? $t('正在处理操作，请稍候') : '') || (recoveryUnknown ? $t('运行状态未确认，请先重新加载工程。') : '');
   const isSerial = target.startsWith('serial:');
   const close = React.useCallback((focus = false) => {
     setOpen((value) => { if (focus) anchors.current[value]?.focus(); return null; });
@@ -105,8 +107,11 @@ export default function EditorHeader({ activity, project, projects, examples, ed
   const quick = (label, key, description, reason, className = '') => <button type="button"
     className={`header-quick ${className}`} aria-label={label} disabled={!!reason}
     title={reason || description} onClick={() => invoke(key, actions[key])}>{label}</button>;
-  const operation = (externalChange ? $t('磁盘版本已更新；请从工程菜单重新加载。') : '') + (failure || (pending === 'run' ? isSerial ? $t('正在连接设备…') : $t('正在启动运行…')
+  const operation = (graphMismatch ? $t('设计与运行会话的一致性未确认，请停止后重新加载。') + ' · ' : recoveryUnknown ? $t('运行状态未确认，请先重新加载工程。') + ' · ' : '') + (externalChange ? $t('磁盘版本已更新；请从工程菜单重新加载。') : '') + (failure || (pending === 'run' ? isSerial ? $t('正在连接设备…') : $t('正在启动运行…')
     : pending === 'stop' ? $t('正在停止运行…') : $t(PROGRESS[pending]) || status) || $t('从左侧组件库拖入组件开始搭建'));
+  const runtimeEnvironment = running && environment
+    ? (environmentConfirmed ? $t('实际运行环境：{0}', [environment]) : $t('本次请求环境：{0}（宿主未确认）', [environment]))
+    : '';
   const diagnosticText = diagnostics.map((item) => item.message).join($t('；'));
   const interfaceLabel = !project ? $t('接口：未打开工程') : resolving ? $t('接口：解析中') : diagnosticText ? $t('接口：需检查') : $t('接口：已解析');
 
@@ -127,15 +132,15 @@ export default function EditorHeader({ activity, project, projects, examples, ed
           }}>{$t(label)}<span aria-hidden="true">⌄</span></button>)}
       </nav>
       <div className="header-project-group">
-      <select className="header-project" aria-label={$t("当前工程")} title={project || $t('选择要打开的工程')} value={project || ''}
-        disabled={!!pending || !!saving} onChange={(event) => actions.openProject(event.target.value)}>
+      <select className="header-project" aria-label={$t("当前工程")} title={transitionReason || project || $t('选择要打开的工程')} value={project || ''}
+        disabled={!!pending || !!saving || !!running || !!starting || !!environmentOperation || !!recoveryUnknown} onChange={(event) => actions.openProject(event.target.value)}>
         <option value="" disabled>{projects.length ? $t('选择工程…') : $t('无工程')}</option>
         {projects.map((item) => <option key={item.name} value={item.name} title={item.error || item.name}>
           {item.name}{item.error ? $t('（信息读取失败）') : ''}</option>)}
       </select>
-      {activity && <label className="ws-target" title="运行、检查及生成完整应用使用这个环境">
-        <i className="ws-dot"/>活动环境
-        <select aria-label="活动环境" disabled={!!pending || !activity.editable || !!saving} value={activity.name}
+      {activity && <label className="ws-target" title={runtimeEnvironment || $t("打开环境即切换运行环境；检查、调试、运行和生成使用同一环境。")}>
+        <i className="ws-dot"/>{$t("运行环境")}
+        <select aria-label="活动环境" title={activity.blockedReason || activity.name} disabled={!!pending || !activity.editable || !!saving} value={activity.name}
           onChange={e => activity.select(e.target.value)}>
           {activity.names.map(name => <option key={name}>{name}</option>)}
         </select>
@@ -187,42 +192,42 @@ export default function EditorHeader({ activity, project, projects, examples, ed
     <div className="statusbar editor-statusbar" role="group" aria-label={$t("工程状态")}>
       <span className={`header-save-state ${dirty || notesDirty ? 'dirty' : ''}`} title={$t("工程图和节点笔记的保存状态；节点笔记独立自动保存")}>
         {!project ? $t('— 无工程') : saving ? $t('保存中') : dirty ? $t('● 未保存') : notesDirty ? $t('● 笔记待保存') : $t('✓ 已保存')}</span>
-      <span className="status" role="status" title={operation}>{operation}</span>
+      <span className="status" role="status" title={[runtimeEnvironment, operation].filter(Boolean).join(" · ")}>{runtimeEnvironment && <strong className="header-runtime-environment" data-confirmed={!!environmentConfirmed}>{runtimeEnvironment} · </strong>}{operation}</span>
       <button type="button" className={`header-reload ${externalChange ? 'conflict' : ''}`}
         disabled={!externalChange || busy} style={{ visibility: externalChange ? 'visible' : 'hidden' }}
         onClick={actions.reload} title={$t("磁盘版本发生变化；确认放弃本页未保存内容后重新加载")}>{$t("重新加载磁盘版本")}</button>
       <span className="header-interface-state" title={diagnosticText || $t('端口签名自动解析，无需先编译或运行')}>{interfaceLabel}</span>
-      <span className={`header-run-state ${running ? 'running' : ''}`} title={faulted && running ? $t('组件初始化失败，保留只读 Bridge 诊断连接') : running ? $t('当前运行或设备调音会话正在进行') : busy ? $t('正在处理操作') : $t('当前没有运行会话')}>
+      <span className={`header-run-state ${running ? 'running' : ''}`} title={runtimeEnvironment || (faulted && running ? $t('组件初始化失败，保留只读 Bridge 诊断连接') : running ? $t('当前运行或设备调音会话正在进行') : busy ? $t('正在处理操作') : $t('当前没有运行会话'))}>
         {faulted && running ? $t('● 诊断连接') : running ? $t('● 会话运行中') : busy ? $t('◌ 操作处理中') : $t('○ 待机')}</span>
     </div>
     {open && <MenuPanel menu={MENUS.find(([id]) => id === open)} anchor={anchors.current[open]} close={close}>
       {open === 'project' && <>
         <MenuGroup title={$t("工程文件")}>
-          {command($t('新建工程'), $t('在 workspace 下建立新的目录工程'), 'create', readOnly || (busy ? $t('正在处理操作，请稍候') : ''))}
+          {command($t('新建工程'), $t('在 workspace 下建立新的目录工程'), 'create', transitionReason)}
           <label className="header-menu-field">{$t("导入示例")}
-            <select aria-label={$t("导入示例")} value="" disabled={!!(readOnly || busy)} onChange={(event) => {
+            <select aria-label={$t("导入示例")} value="" disabled={!!transitionReason} onChange={(event) => {
               if (event.target.value) invoke('importExample', () => actions.importExample(event.target.value));
             }}><option value="">{$t("选择示例…")}</option>{examples.map((name) => <option key={name} value={name}>{name}</option>)}</select>
             <small>{$t("复制示例为可编辑工程，保留原始示例。")}</small>
           </label>
-          {command($t('导入模型'), $t('从本机 YAML / JSON 文件导入模型声明'), 'importModel', readOnly || (busy ? $t('正在处理操作，请稍候') : ''))}
+          {command($t('导入模型'), $t('从本机 YAML / JSON 文件导入模型声明'), 'importModel', transitionReason)}
         </MenuGroup>
         <MenuGroup title={$t("工程配置")}>
-          {command($t('工程设置'), $t('采样率、块长、目标平台与工程运行配置'), 'settings', idleReason)}
-          {command($t('重新加载磁盘版本'), $t('确认后放弃本页未保存的工程和节点笔记，读取磁盘版本'), 'reload', noProject || (busy ? $t('正在处理操作，请稍候') : ''))}
+          {command($t('工程设置'), $t('采样率、块长、目标平台与工程运行配置'), 'settings', buildReason)}
+          {command($t('重新加载磁盘版本'), $t('确认后放弃本页未保存的工程和节点笔记，读取磁盘版本'), 'reload', noProject || (running ? $t('请先停止当前运行会话') : '') || (busy ? $t('正在处理操作，请稍候') : ''))}
         </MenuGroup>
       </>}
       {open === 'edit' && <>
         <MenuGroup title={$t("组件与模块")}>
-          {command($t('包装为子组件'), $t('把选中节点组织为模块，自动推导边界端口'), 'wrap', idleReason || (!selectedCount ? $t('先在画布选择至少一个节点') : ''))}
-          {command($t('新建子组件'), $t('建立空模块，在内部添加节点并定义对外端口'), 'createSub', idleReason)}
+          {command($t('包装为子组件'), $t('把选中节点组织为模块，自动推导边界端口'), 'wrap', buildReason || (!selectedCount ? $t('先在画布选择至少一个节点') : ''))}
+          {command($t('新建子组件'), $t('建立空模块，在内部添加节点并定义对外端口'), 'createSub', buildReason)}
         </MenuGroup>
         <MenuGroup title={$t("平台替代组")}>
-          {command($t('设为替代组'), $t('同组节点占同一逻辑槽位，按目标平台激活一个成员'), 'makeAlter', idleReason || (selectedCount < 2 ? $t('Ctrl+点击选择至少两个节点') : ''))}
-          {command($t('解除替代组'), $t('解除选中节点所在的整个替代组'), 'clearAlter', idleReason || (!hasAlters ? $t('先选择一个已有替代组成员') : ''))}
+          {command($t('设为替代组'), $t('同组节点占同一逻辑槽位，按目标平台激活一个成员'), 'makeAlter', buildReason || (selectedCount < 2 ? $t('Ctrl+点击选择至少两个节点') : ''))}
+          {command($t('解除替代组'), $t('解除选中节点所在的整个替代组'), 'clearAlter', buildReason || (!hasAlters ? $t('先选择一个已有替代组成员') : ''))}
         </MenuGroup>
         <MenuGroup title={$t("删除")}>
-          {command($t('删除选中'), $t('删除选中节点及其连线'), 'delete', idleReason || (!selectedCount ? $t('先选择要删除的节点') : ''), { shortcut: 'Delete', danger: true })}
+          {command($t('删除选中'), $t('删除选中节点及其连线'), 'delete', buildReason || (!selectedCount ? $t('先选择要删除的节点') : ''), { shortcut: 'Delete', danger: true })}
         </MenuGroup>
       </>}
       {open === 'view' && <>

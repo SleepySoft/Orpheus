@@ -213,6 +213,7 @@ export default function ParamBrowser({
   onLocate,
   onClose,
   readOnly = false,
+  structureEditable = true, canLiveEdit = () => false,
 }) {
   const [search, setSearch] = useState('');
   const [showFragments, setShowFragments] = useState(false);
@@ -574,7 +575,7 @@ export default function ParamBrowser({
                                     <div className="pb-bulk-initialization">
                                       <span className="pb-meta">{$t("设计初值")}</span>
                                       <BulkRow
-                                        schema={readOnly ? { ...p.initialization, access: 'read' } : p.initialization}
+                                        schema={readOnly || !structureEditable ? { ...p.initialization, access: 'read' } : p.initialization}
                                         value={nodeParams(e)[p.initialization.id] ?? p.initialization.default}
                                         onChange={(id, v) =>
                                           onNodeParamChange(e.viewKey, e.nodeId, id, v, e.flatId)
@@ -582,10 +583,10 @@ export default function ParamBrowser({
                                       />
                                     </div>
                                   )}
-                                  <RuntimeBulkRow
+                                  <RuntimeBulkRow key={rt.sessionId || 'offline'}
                                     schema={readOnly ? { ...p, access: 'read' } : p}
                                     running={rt.running}
-                                    onWrite={(vals) => onWriteBulk(e.flatId, p.id, vals)}
+                                    onWrite={(vals) => onWriteBulk(e.flatId, p.id, vals, rt.sessionId)}
                                   />
                                   </div>
                                   {renderId(e.flatId, p.id)}
@@ -596,7 +597,7 @@ export default function ParamBrowser({
                               <div key={p.id} className="pb-row">
                                 <span className="pb-name">{p.name || p.id}</span>
                                 <BulkRow
-                                  schema={readOnly ? { ...p, access: 'read' } : p}
+                                  schema={readOnly || !structureEditable ? { ...p, access: 'read' } : p}
                                   value={value}
                                   onChange={(id, v) =>
                                     onNodeParamChange(e.viewKey, e.nodeId, id, v, e.flatId)
@@ -610,7 +611,7 @@ export default function ParamBrowser({
                             <div key={p.id} className="pb-row">
                               <ParamField
                                 schema={p}
-                                disabled={readOnly}
+                                disabled={readOnly || (!structureEditable && !canLiveEdit(e,p.id))}
                                 value={value}
                                 onChange={(id, v) =>
                                   onNodeParamChange(e.viewKey, e.nodeId, id, v, e.flatId)

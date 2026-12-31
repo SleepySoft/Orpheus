@@ -143,3 +143,11 @@ test('调音 API 使用嵌套工程路径与状态代次，下载仅返回 Blob 
   await expect(api.tuningDownload(name,'binary','runtime')).resolves.toBe(blob);
   expect(client.get).toHaveBeenLastCalledWith(base+'/export',{params:{format:'binary',category:'runtime'},responseType:'blob',timeout:60000});
 });
+
+
+test('BULK writes include captured session identity when supplied', async () => {
+  await api.rtWriteBulk('demo','n','k',[1,2],'session-a');
+  expect(client.post).toHaveBeenLastCalledWith('/projects/demo/rt/bulk',{node:'n',key:'k',values:[1,2],session_id:'session-a'});
+  await api.rtWriteBulkById('demo',123,[3],'session-b');
+  expect(client.post).toHaveBeenLastCalledWith('/projects/demo/rt/write_bulk',{id:123,values:[3],session_id:'session-b'});
+});

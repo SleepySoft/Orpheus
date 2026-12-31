@@ -47,6 +47,7 @@ export default function ParamPanel({
   ctx,
   onInterfaceChange,
   heading = true,
+  structureEditable = true, canLiveEdit = () => false,
 }) {
   if (!node) {
     return (
@@ -93,7 +94,7 @@ export default function ParamPanel({
           value={hostDelivery ? node.data.probe?.[schema.id]
             : canEditParameter(schema) ? params?.[schema.id] ?? schema.default
             : node.data.probe?.[schema.id] ?? params?.[schema.id] ?? schema.default}
-          disabled={!canEditDesignParameter(schema, node.data)}
+          disabled={!canEditDesignParameter(schema, node.data) || (!structureEditable && !canLiveEdit(schema.id))}
           disabledLabel={hostDelivery ? $t('宿主交付') : $t('只读')}
           onChange={onParamChange} ctx={widgetCtx} />
         <div className="interface-meta">
@@ -117,7 +118,7 @@ export default function ParamPanel({
       {!node.data.bridgeConfig && flowMode !== 'task_sequence' && (
         <div className="param-field">
           <label>{$t("所属 Task")}</label>
-          <select value={node.data.task || 'default'} onChange={(e) => onTaskChange(node.id, e.target.value)}>
+          <select disabled={!structureEditable} value={node.data.task || 'default'} onChange={(e) => onTaskChange(node.id, e.target.value)}>
             {(tasks || []).map((task) => <option key={task.id} value={task.id}>{task.name || task.id}</option>)}
           </select>
         </div>
@@ -199,12 +200,12 @@ export default function ParamPanel({
         <ParamField
           key={key}
           schema={{ id: key, name: key, type: 'string' }}
-          value={params[key]}
+          value={params[key]} disabled={!structureEditable}
           onChange={onParamChange}
           ctx={widgetCtx}
         />
       ))}
-      <button className="danger" onClick={() => onDeleteNode(node.id)}>
+      <button className="danger" disabled={!structureEditable} onClick={() => onDeleteNode(node.id)}>
         {$t("删除节点")}
       </button>
     </div>

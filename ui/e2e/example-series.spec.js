@@ -52,7 +52,8 @@ test('推荐菜单只包含公开示例，播放器可导入并展开用途模�
   await page.getByRole('button', { name: '工程导航', exact: true }).click();
   await page.getByRole('button', { name: '打开环境 文件回归' }).click();
   await page.locator('.react-flow__node[data-id="model"]').dblclick();
-  await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('Windows 播放');
+  await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('文件回归');
+  await expect.poll(async()=> (await (await request.get('/api/projects/'+name)).json()).active_environment).toBe('文件回归');
   await expect(page.locator('.react-flow__node[data-id="tone"]')).toContainText('音色与平衡');
 
   const directory = path.resolve(__dirname, '../../workspace', name);

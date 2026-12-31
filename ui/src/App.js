@@ -197,7 +197,16 @@ function Editor() {
   const [views, setViews] = useState({ main: EMPTY_VIEW });
   const [subsMeta, setSubsMeta] = useState([]);
   // 视图 main 对应编辑器当前装入的环境，运行目标单独选择。
-  const [runEnvironment, setRunEnvironment] = useState(null);
+  const [environmentOperation, setEnvironmentOperation] = useState(false);
+  const environmentOperationRef = useRef(false);
+  const withEnvironmentLock = useCallback(async action => {
+    if (environmentOperationRef.current) throw new Error($t('正在执行工程操作，请稍候'));
+    if (rtRef.current.recoveryUnknown) throw new Error($t('运行状态未确认，请先重新加载工程。'));
+    environmentOperationRef.current = true;
+    setEnvironmentOperation(true);
+    try { return await action(); }
+    finally { environmentOperationRef.current = false; setEnvironmentOperation(false); }
+  }, []);
   const [openTabs, setOpenTabs] = useState(['main']);
   const [activeView, setActiveView] = useState('main');
   const [viewPaths, setViewPaths] = useState({});
@@ -377,6 +386,18 @@ function Editor() {
   const rtRef = useRef(rt);
   const rtPollEpochRef = useRef(0);
   rtRef.current = rt;
+  const withProjectTransition = useCallback(async action => {
+    if (rtRef.current.running || rtRef.current.starting || rtRef.current.stopping || environmentOperationRef.current) {
+      setStatus($t('运行或工程操作期间不能切换工程，请先停止或等待完成。'));
+      return false;
+    }
+    if (rtRef.current.recoveryUnknown) {
+      setStatus($t('运行状态未确认，请先重新加载工程。'));
+      return false;
+    }
+    return withEnvironmentLock(action);
+  }, [withEnvironmentLock]);
+
 
   const paramCtx = useMemo(
     () => ({ projectName: current, dynamicOptions: { devices: deviceOptions }, refreshDevices }),
@@ -432,7 +453,8 @@ function Editor() {
   const interfaceDocument = useMemo(() => doc ? viewsToDoc(views, subsMeta, doc) : null,
     [views, subsMeta, doc]);
   const editorEnv = policy.separated ? environmentName(doc) : null;
-  const activeEnv = policy.separated ? runEnvironment || editorEnv : null;
+  // The environment shown by the document is the single execution selection.
+  const activeEnv = editorEnv;
   const editorPage = policy.environment ? environmentKey(editorEnv) : activeView;
   // 切换工程时重置导航；同一工程内切换画布保持用户当前侧栏。
   useEffect(() => {
@@ -441,7 +463,17 @@ function Editor() {
   const pages = policy.separated ? pageList(doc, subsMeta, policy.ids) : [];
   const runtimeDocument = useMemo(() => activeEnv ? executionDocument(interfaceDocument, activeEnv) : interfaceDocument,
     [activeEnv, interfaceDocument]);
-  const editingActive = !activeEnv || activeEnv === editorEnv;
+  const editingActive = !rt.running || (!rt.graphMismatch && (!rt.execution?.environment || rt.execution.environment === editorEnv));
+  const structureEditable = canEdit && !rt.running && !rt.starting && !rt.stopping && !environmentOperation && !externalChange && !rt.recoveryUnknown;
+  const structureGuardRef = useRef(null);
+  structureGuardRef.current = () => {
+    if (!canEditRef.current) return false;
+    if (rtRef.current.running || rtRef.current.starting || rtRef.current.stopping || environmentOperationRef.current || rtRef.current.recoveryUnknown || externalChange) {
+      setStatus($t('当前运行或构建期间锁定图结构；仍可查看、移动布局和调整已声明的实时参数。'));
+      return false;
+    }
+    return true;
+  };
   const editingActiveRef = useRef(editingActive);
   editingActiveRef.current = editingActive;
   useEffect(() => {
@@ -502,7 +534,7 @@ function Editor() {
     setStatus(message);
   }, []);
 
-  const loadDocument = useCallback(async (name, document, comps, controller, notes, revision, preserveView) => {
+  const loadDocument = useCallback(async (name, document, comps, controller, notes, revision, preserveView, runtimeSnapshot) => {
     const structured = !!document.models || document.subcomponents?.some(s => s.ports?.some(p => p.model_port));
     const restored = structured ? restorePages(name, document) : null;
     const draft = restored?.document || document;
@@ -517,8 +549,8 @@ function Editor() {
     setExternalChange(false);
     setCatalog(comps);
     setCurrent(name);
+    try { sessionStorage.setItem('orpheus.current-project', name); } catch {}
     setDoc(draft);
-    setRunEnvironment(structured ? environmentName(document) : null);
     setViews(v);
     setSubsMeta(sm);
     setOpenTabs((tabs) => restored ? restored.tabs : preserveView ? tabs.filter((key) => v[key]) : ['main']);
@@ -549,23 +581,35 @@ function Editor() {
       setLog(null);
       setRt({ running: false, logs: [], probes: {} });
     }
+    if (runtimeSnapshot?.running || runtimeSnapshot?.starting) {
+      const actual = runtimeSnapshot.execution?.environment;
+      const mismatch = (structured && (!actual || actual !== environmentName(document))) || runtimeSnapshot.execution?.project_revision !== revision;
+      setRt({ ...mergeRuntimeSnapshot({ running: false, logs: [], probes: {} }, runtimeSnapshot),
+        graphMismatch: runtimeSnapshot.running && mismatch, recovering: !!runtimeSnapshot.starting });
+      setLogCollapsed(false);
+    } else if (runtimeSnapshot?.recoveryUnknown) {
+      setRt({ running: false, logs: [], probes: {}, recoveryUnknown: true });
+    } else if (preserveView) {
+      setRt(previous => ({ ...previous, recoveryUnknown: false }));
+    }
     reportLoading(controller, { stage: 'render', nodeCount: v.main.nodes.length });
   }, [reportLoading]);
 
   const fetchProject = useCallback(async (name, controller, preserveView = false) => {
-    reportLoading(controller, { name, stage: 'fetch', completed: 0, total: 3 });
+    reportLoading(controller, { name, stage: 'fetch', completed: 0, total: 4 });
     let completed = 0;
     const received = (value) => {
       reportLoading(controller, { completed: ++completed });
       return value;
     };
     const config = { signal: controller.signal };
-    const [{ document, revision }, projectComponents, notes] = await Promise.all([
+    const [{ document, revision }, projectComponents, notes, runtimeSnapshot] = await Promise.all([
       api.getProjectSnapshot(name, config).then(received),
       api.listProjectComponents(name, config).then(received),
       api.getNodeNotes(name, config).then(received),
+      api.rtStatus(name, config).catch(() => ({ recoveryUnknown: true })).then(received),
     ]);
-    await loadDocument(name, document, projectComponents, controller, notes, revision, preserveView);
+    await loadDocument(name, document, projectComponents, controller, notes, revision, preserveView, runtimeSnapshot);
   }, [loadDocument, reportLoading]);
 
   useEffect(() => {
@@ -589,7 +633,9 @@ function Editor() {
         setExamples(exs);
         setStatus($t('后端已连接'));
         if (projs.length > 0) {
-          await fetchProject(projs[0].name, controller);
+          let recent;
+          try { recent = sessionStorage.getItem('orpheus.current-project'); } catch {}
+          await fetchProject(projs.find(p => p.name === recent)?.name || projs[0].name, controller);
         } else {
           loadControllerRef.current = null;
           setLoading(null);
@@ -605,6 +651,10 @@ function Editor() {
 
   const reloadCurrent = useCallback(async () => {
     if (!current || loadControllerRef.current || saveBusyRef.current || layoutPendingRef.current) return;
+    if (rtRef.current.running || rtRef.current.starting || rtRef.current.stopping || environmentOperationRef.current) {
+      setStatus($t('运行或工程操作期间不能重新加载工程，请先停止或等待完成。'));
+      return;
+    }
     const controller = startLoading(current);
     try {
       await fetchProject(current, controller, true);
@@ -627,8 +677,9 @@ function Editor() {
         if (controller.signal.aborted || snapshot !== snapshotRef.current
             || loadControllerRef.current || saveBusyRef.current || layoutPendingRef.current
             || draggingRef.current || revision === snapshot?.revision) return;
-        if (debugging || dirtyRef.current || nodeNotesDirty) {
+        if (debugging || dirtyRef.current || nodeNotesDirty || rtRef.current.running || rtRef.current.stopping || environmentOperationRef.current) {
           setExternalChange(true);
+          if (rtRef.current.running) setRt(previous => ({ ...previous, graphMismatch: true }));
           setStatus($t('检测到磁盘更新，已暂停自动保存；当前草稿仍保留。'));
         } else {
           await reloadCurrent();
@@ -650,7 +701,9 @@ function Editor() {
         if (loadControllerRef.current !== controller || controller.signal.aborted) return;
         loadControllerRef.current = null;
         setLoading(null);
-        setStatus($t("已打开工程 {0}", [current]));
+        setStatus(rtRef.current.recoveryUnknown ? $t('运行状态未确认，请先重新加载工程。')
+          : rtRef.current.graphMismatch ? $t('无法确认当前设计版本与运行会话一致，请停止后重新加载。')
+          : $t("已打开工程 {0}", [current]));
       });
     });
     return () => cancelAnimationFrame(frame);
@@ -676,7 +729,7 @@ function Editor() {
 
   // poll realtime session status (logs + probe values) while it is running
   useEffect(() => {
-    if (!rt.running || rt.stopping || !current) return undefined;
+    if (!(rt.running || rt.starting) || rt.stopping || !current) return undefined;
     let cancelled = false;
     let polling = false;
     const epoch = rtPollEpochRef.current;
@@ -701,8 +754,15 @@ function Editor() {
             })
             .catch(() => {});
         }
-        setRt((previous) => mergeRuntimeSnapshot(previous, s));
-        if (editingActiveRef.current && Object.keys(s.probes || {}).length > 0) {
+        const recovering = rtRef.current.recovering;
+        const mismatch = !!(recovering && s.running && ((editorEnv && (!s.execution?.environment || s.execution.environment !== editorEnv)) || s.execution?.project_revision !== snapshotRef.current?.revision));
+        if (recovering && !s.starting && !s.running) setStatus($t('已结束工程启动或批处理，未取得运行会话。'));
+        else if (recovering && s.running) setStatus(mismatch
+          ? $t('无法确认当前设计版本与运行会话一致，请停止后重新加载。')
+          : $t('已恢复正在运行的会话。'));
+        setRt(previous => ({ ...mergeRuntimeSnapshot(previous, s),
+          graphMismatch: previous.graphMismatch || mismatch, recovering: previous.recovering && !!s.starting }));
+        if (!mismatch && editingActiveRef.current && Object.keys(s.probes || {}).length > 0) {
           setViews((prev) => {
             const next = {};
             for (const [key, v] of Object.entries(prev)) {
@@ -723,7 +783,7 @@ function Editor() {
       }
     }, 250);
     return () => { cancelled = true; clearInterval(timer); };
-  }, [rt.running, rt.stopping, current]);
+  }, [rt.running, rt.starting, rt.stopping, current, editorEnv]);
 
   // keep sub-instance node ports in sync with subcomponent definitions
   useEffect(() => {
@@ -771,7 +831,7 @@ function Editor() {
         .then(async () => {
           const snapshot = snapshotRef.current;
           if (snapshot?.name !== current || !snapshot.revision) throw new Error($t('缺少工程版本，请重新加载。'));
-          const result = await api.saveProject(current, executionDocument(document, activeEnv), snapshot.revision, token);
+          const result = await api.saveProject(current, executionDocument(document, activeEnv ? environmentName(document) : null), snapshot.revision, token);
           if (snapshotRef.current === snapshot) {
             const saved = { ...snapshot, revision: result.revision };
             snapshotRef.current = saved;
@@ -803,10 +863,10 @@ function Editor() {
 
   // debounced auto-save: fire 1.5s after the last edit while dirty
   useEffect(() => {
-    if (!canEdit || !dirty || !autoSave || !current || loading || externalChange || saving) return undefined;
+    if (!canEdit || !dirty || !autoSave || !current || loading || externalChange || saving || environmentOperation || rt.starting) return undefined;
     const timer = setTimeout(doSave, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [canEdit, dirty, autoSave, current, doSave, loading, externalChange, saving]);
+  }, [canEdit, dirty, autoSave, current, doSave, loading, externalChange, saving, environmentOperation, rt.starting]);
 
   // debounced auto-save for per-node notes sidecar
   useEffect(() => {
@@ -828,6 +888,7 @@ function Editor() {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key === 's') {
         e.preventDefault();
+        if (environmentOperationRef.current || rtRef.current.starting) return;
         if (!debugging) doSave();
       }
     };
@@ -924,7 +985,8 @@ function Editor() {
   const onNodesChange = useCallback(
     (changes) => {
       if (debugging) changes = changes.filter((c) => c.type === 'select' || c.type === 'dimensions');
-      else if (!canEditRef.current) changes = changes.filter((change) => ['select', 'dimensions', 'position'].includes(change.type));
+      else if (changes.some(change => !['select', 'dimensions', 'position'].includes(change.type)) && !structureGuardRef.current())
+        changes = changes.filter(change => ['select', 'dimensions', 'position'].includes(change.type));
       if (!changes.length) return;
       const removed = changes.filter((c) => c.type === 'remove').map((c) => c.id);
       updateView(activeView, (v) => {
@@ -976,6 +1038,7 @@ function Editor() {
 
   /** 显式删除选中节点（多选/单选通用；连边一并清理）。 */
   const deleteSelected = useCallback(() => {
+      if (!structureGuardRef.current()) return;
     if (!canEditRef.current) return;
     const ids = selectedIds.filter((id) => view.nodes.some((n) => n.id === id));
     if (!ids.length) return;
@@ -994,6 +1057,7 @@ function Editor() {
 
   /** 设为替代组：合并选中节点已有的 alter 组与新选中集合，组内成员互相声明。 */
   const makeAlterGroup = useCallback(() => {
+      if (!structureGuardRef.current()) return;
     const selected = new Set(selectedIds.filter((id) => view.nodes.some((n) => n.id === id)));
     if (selected.size < 2) return;
     // 并集 = 选中节点 ∪ 它们已有组的全部成员（支持把新节点并入已有组）
@@ -1026,6 +1090,7 @@ function Editor() {
 
   /** 解除替代组：清空选中节点所在组的全部成员 alters（组内未选中成员一并清，保持对称）。 */
   const clearAlterGroup = useCallback(() => {
+      if (!structureGuardRef.current()) return;
     const selected = new Set(selectedIds.filter((id) => view.nodes.some((n) => n.id === id)));
     const clearIds = new Set();
     for (const n of view.nodes) {
@@ -1047,7 +1112,7 @@ function Editor() {
 
   const onEdgesChange = useCallback(
     (changes) => {
-      if (debugging || !canEditRef.current) changes = changes.filter((change) => change.type === 'select');
+      if (debugging || (changes.some(change => change.type !== 'select') && !structureGuardRef.current())) changes = changes.filter(change => change.type === 'select');
       updateView(activeView, (v) => ({ ...v, edges: applyEdgeChanges(changes, v.edges) }));
       if (changes.some((c) => ['remove', 'add'].includes(c.type))) setDirty(true);
     },
@@ -1068,7 +1133,7 @@ function Editor() {
         pasteCountRef.current = 0;
         setStatus($t("已复制 {0} 个节点及内部连线", [clipboardRef.current.nodes.length]));
       } else if (key === 'v' && clipboardRef.current?.nodes.length) {
-        if (!canEditRef.current) return;
+        if (!structureGuardRef.current()) return;
         event.preventDefault();
         if (activeSub?.read_only || clipboardRef.current.nodes.some(n => !policy.allows(n.data.component))) {
           setStatus('无法粘贴，请检查组件所属画布和编辑权限');
@@ -1090,6 +1155,7 @@ function Editor() {
   const [connectingStep, setConnectingStep] = useState(null);
   const onConnect = useCallback(
     (params, replacedEdge = null) => {
+      if (!structureGuardRef.current()) return;
       if (!canEditRef.current) return;
       const sequence = getNode(params.source)?.data.driveSequence;
       const step = sequence?.steps.find(({ id }) => id === params.sourceHandle);
@@ -1197,6 +1263,7 @@ function Editor() {
 
   const onDrop = useCallback(
     (event) => {
+      if (!structureGuardRef.current()) return;
       event.preventDefault();
       if (!canEditRef.current) return;
       const componentId = event.dataTransfer.getData('application/orpheus-component');
@@ -1262,58 +1329,66 @@ function Editor() {
   const liveSequence = useRef(0);
   const pushLive = useCallback(async (edits) => {
     const { running, sessionId, stopping, endpointFaulted } = rtRef.current;
-    if (!edits.length || !running || !current || stopping) return;
+    if (!edits.length || !running || !current || stopping || environmentOperationRef.current || externalChange) return false;
     if (!editingActiveRef.current) {
-      setStatus('已保留编辑页修改，未向其他环境的运行实例写入');
-      return;
+      setStatus($t('无法确认当前设计版本与运行会话一致，请停止后重新加载。'));
+      return false;
     }
     const epoch = rtPollEpochRef.current;
     const sequence = ++liveSequence.current;
-    const active = (state) => epoch === rtPollEpochRef.current && state.running
-      && !state.stopping && state.sessionId === sessionId;
-    const report = (liveMessage) => setRt(prev =>
+    const active = state => epoch === rtPollEpochRef.current && state.running
+      && !state.stopping && state.sessionId === sessionId && editingActiveRef.current;
+    const report = liveMessage => setRt(prev =>
       sequence === liveSequence.current && active(prev) ? { ...prev, liveMessage } : prev);
+    // Validate every local address before transmitting any of a batch.
+    let targets;
+    try {
+      if (!sessionId || endpointFaulted) throw Error($t('运行会话尚未建立或已故障'));
+      targets = edits.map(edit => ({ ...edit, target: liveTarget(views, edit.viewKey, edit.nodeId, edit.key, edit.flatId, edit.trail) }));
+    } catch (error) {
+      report($t('未执行实时写入：{0}', [api.errorDetail(error)]));
+      return false;
+    }
     report($t('等待宿主确认参数写入…'));
     const failures = [];
     let confirmed;
-    for (const { viewKey, nodeId, key, value, flatId, trail } of edits) {
-      if (!active(rtRef.current)) return;
-      let address = nodeId + '.' + key;
+    for (const { target, value } of targets) {
+      if (!active(rtRef.current)) return false;
+      const address = target.node + '.' + target.key;
       try {
-        const target = liveTarget(views, viewKey, nodeId, key, flatId, trail);
-        address = target.node + '.' + target.key;
-        if (!sessionId || endpointFaulted) throw Error($t('运行会话尚未就绪或已故障'));
         await sendLiveParameter(api.rtSetParam, current, target, value, sessionId);
         confirmed = address + ' = ' + value;
-      } catch (error) {
-        failures.push(address + ' · ' + (error.response?.data?.detail || error.message));
-      }
+      } catch (error) { failures.push(address + ' · ' + (error.response?.data?.detail || error.message)); }
     }
     const summary = edits.length > 1 ? $t("宿主已确认 {0}/{1} 项", [edits.length - failures.length, edits.length]) : '';
-    report(failures.length ? $t('未在线写入 ') + failures[0] + ' ' + summary : summary || $t('宿主已确认 ') + confirmed);
-  }, [current, views]);
+    report(failures.length ? $t('未确认写入 ') + failures[0] + ' ' + summary : summary || $t('宿主已确认 ') + confirmed);
+    return failures.length === 0 && active(rtRef.current);
+  }, [current, views, externalChange]);
 
   const onParamChange = useCallback(
-    (paramId, value) => {
+    async (paramId, value) => {
       if (!canEditRef.current) return;
       const editedNode = view.nodes.find((nd) => nd.id === selectedId);
       const schema = editedNode?.data.parameters?.find((p) => p.id === paramId);
       if (schema && !canEditDesignParameter(schema, editedNode.data)) return;
-      if (schema) pushLive([{ viewKey: activeView, nodeId: selectedId, key: paramId, value, trail: viewPaths[activeView] }]);
+      const live = rtRef.current.running;
+      if (live) {
+        if (!await pushLive([{ viewKey: activeView, nodeId: selectedId, key: paramId, value, trail: viewPaths[activeView] }])) return;
+      } else if (!structureGuardRef.current()) return;
       updateView(activeView, (v) => {
         const nodes = v.nodes.map((nd) => {
           if (nd.id !== selectedId) return nd;
           const params = { ...nd.data.params, [paramId]: value };
           // recompute pins: signature-affecting params (e.g. channels) change port count
           const comp = catalogById[nd.data.component];
-          const ports = comp ? resolvePorts(comp, params) : nd.data.ports;
+          const ports = !live && comp ? resolvePorts(comp, params) : nd.data.ports;
           return { ...nd, data: { ...nd.data, params, ports } };
         });
         // prune edges whose handle no longer exists on the edited node
         // （控制边 handle 为 ctl:<paramId>，不在 ports 列表里：跳过剪线，形状失配改由标红保留）
         const edited = nodes.find((n) => n.id === selectedId);
         const valid = new Set((edited?.data.ports || []).map((p) => p.id));
-        const edges = v.edges.filter(
+        const edges = live ? v.edges : v.edges.filter(
           (e) =>
             e.type === 'control' || isDriveEdge(e) ||
             (!(e.source === selectedId && !valid.has(e.sourceHandle)) &&
@@ -1327,6 +1402,7 @@ function Editor() {
   );
 
   const onTaskChange = useCallback((nodeId, taskId) => {
+      if (!structureGuardRef.current()) return;
     if (!canEditRef.current) return;
     updateView(activeView, (currentView) => ({
       ...currentView,
@@ -1349,24 +1425,27 @@ function Editor() {
 
   /** 参数面板专用：更新任意视图（主图/子组件标签）里某节点的参数，并在实时会话中即时推送。 */
   const onNodeParamChange = useCallback(
-    (viewKey, nodeId, paramId, value, flatId) => {
+    async (viewKey, nodeId, paramId, value, flatId) => {
       if (!canEditRef.current) return;
       const nd = (views[viewKey] && views[viewKey].nodes.find((n) => n.id === nodeId)) || null;
       const schema = (nd && nd.data.parameters || []).find((p) => p.id === paramId);
       if (schema && !canEditDesignParameter(schema, nd.data)) return;
-      if (schema) pushLive([{ viewKey, nodeId, key: paramId, value, flatId }]);
+      const live = rtRef.current.running;
+      if (live) {
+        if (!await pushLive([{ viewKey, nodeId, key: paramId, value, flatId }])) return;
+      } else if (!structureGuardRef.current()) return;
       updateView(viewKey, (v) => {
         const nodes = v.nodes.map((n) => {
           if (n.id !== nodeId) return n;
           const params = { ...n.data.params, [paramId]: value };
           const comp = catalogById[n.data.component];
-          const ports = comp ? resolvePorts(comp, params) : n.data.ports;
+          const ports = !live && comp ? resolvePorts(comp, params) : n.data.ports;
           return { ...n, data: { ...n.data, params, ports } };
         });
         const edited = nodes.find((n) => n.id === nodeId);
         const valid = new Set((edited && edited.data.ports || []).map((p) => p.id));
         // 同上：控制边不参与按端口的剪线（失配标红保留）
-        const edges = v.edges.filter(
+        const edges = live ? v.edges : v.edges.filter(
           (e) =>
             e.type === 'control' || isDriveEdge(e) ||
             (!(e.source === nodeId && !valid.has(e.sourceHandle)) &&
@@ -1433,8 +1512,18 @@ function Editor() {
 
   /** 参数面板导入：把值写回各视图节点参数（含 Bulk 数组回写字符串），并在实时会话中推送非重启参数。 */
   const onImportApply = useCallback(
-    (items) => {
+    async (items) => {
       if (!canEditRef.current || !items.length) return;
+      const live = rtRef.current.running;
+      if (live) {
+        if (items.some(item => Object.keys(item.bulk || {}).length)) {
+          setStatus($t('运行期间参数批量导入仅支持实时标量；批量调音请使用调音数据机制。'));
+          return;
+        }
+        const edits = items.flatMap(item => Object.entries(item.values || {}).map(([key, value]) =>
+          ({ viewKey: item.viewKey, nodeId: item.nodeId, flatId: item.flatId, key, value })));
+        if (!await pushLive(edits)) return;
+      } else if (!structureGuardRef.current()) return;
       setViews((prev) => {
         const next = {};
         for (const [key, v] of Object.entries(prev)) {
@@ -1454,7 +1543,7 @@ function Editor() {
               const comp = catalogById[nd.data.component];
               return {
                 ...nd,
-                data: { ...nd.data, params, ports: comp ? resolvePorts(comp, params) : nd.data.ports },
+                data: { ...nd.data, params, ports: !live && comp ? resolvePorts(comp, params) : nd.data.ports },
               };
             }),
           };
@@ -1462,22 +1551,9 @@ function Editor() {
         return next;
       });
       setDirty(true);
-      if (rtRef.current.running && current) {
-        const edits = [];
-        for (const item of items) {
-          for (const [k, val] of Object.entries(item.values || {})) {
-            const nd = (views[item.viewKey] && views[item.viewKey].nodes.find((n) => n.id === item.nodeId)) || null;
-            const schema = (nd && nd.data.parameters || []).find((p) => p.id === k);
-            if (schema && canEditDesignParameter(schema, nd.data) && schema.update_policy !== 'restart_required') {
-              edits.push({ viewKey: item.viewKey, nodeId: item.nodeId, key: k, value: val, flatId: item.flatId });
-            }
-          }
-        }
-        pushLive(edits);
-      }
       setStatus($t("已导入 {0} 个节点的参数（含 Bulk 数据）", [items.length]));
     },
-    [views, current, catalogById, canEditRef, pushLive]
+    [catalogById, canEditRef, pushLive]
   );
 
   const activateView = useCallback((viewKey, path) => {
@@ -1628,13 +1704,15 @@ function Editor() {
 
   /** 参数面板：把数值数组写入实时会话的 BULK 槽（如 biquad_bank 系数）。 */
   const onWriteBulk = useCallback(
-    async (flatId, key, values) => {
-      if (!current || !rtRef.current.running) {
+    async (flatId, key, values, expectedSessionId) => {
+      if (!current || !rtRef.current.running || rtRef.current.starting || rtRef.current.stopping || !editingActiveRef.current) {
         setStatus($t('实时会话未运行，无法写入 Bulk 槽'));
         return;
       }
       try {
-        await api.rtWriteBulk(current, flatId, key, values);
+        const sessionId = rtRef.current.sessionId;
+        if (!sessionId || expectedSessionId !== sessionId) throw Error($t('运行会话已变化，请重新选择写入数据。'));
+        await api.rtWriteBulk(current, flatId, key, values, sessionId);
         setStatus($t("Bulk {0} 已写入 {1}（{2} 个值）", [key, flatId, values.length]));
       } catch (e) {
         setStatus($t("Bulk 写入失败: {0}", [api.errorDetail(e)]));
@@ -1646,7 +1724,7 @@ function Editor() {
   /** 参数面板：按 32 位数据 ID 查询内存（内存透明），需实时会话运行。 */
   const onResolve = useCallback(
     async (nodeId, id) => {
-      if (!current || !rtRef.current.running) {
+      if (!current || !rtRef.current.running || rtRef.current.starting || rtRef.current.stopping || !editingActiveRef.current) {
         setStatus($t('实时会话未运行，无法解析地址'));
         return;
       }
@@ -1667,7 +1745,7 @@ function Editor() {
   /** 参数面板：按 ID 读回 BULK active bank（高速大块读回）。 */
   const onReadBulk = useCallback(
     async (nodeId, id) => {
-      if (!current || !rtRef.current.running) {
+      if (!current || !rtRef.current.running || rtRef.current.starting || rtRef.current.stopping || !editingActiveRef.current) {
         setStatus($t('实时会话未运行，无法读回 Bulk'));
         return;
       }
@@ -1708,6 +1786,7 @@ function Editor() {
 
   const onDeleteNode = useCallback(
     (nodeId) => {
+      if (!structureGuardRef.current()) return;
       const gone = new Set([nodeId]);
       if (activeView === 'main') setDoc((previous) => withoutLocalSlots(previous, gone));
       updateView(activeView, (v) => ({
@@ -1762,6 +1841,7 @@ function Editor() {
   }, [subsMeta]);
 
   const createSub = useCallback((asModel = false, requestedId) => {
+      if (!structureGuardRef.current()) return;
     const id = requestedId || promptSubId(asModel === true);
     if (!id) return;
     setSubsMeta((prev) => [...prev, { id, name: id, description: '', ports: [], public_parameters: [] }]);
@@ -1777,6 +1857,7 @@ function Editor() {
   }, [promptSubId]);
 
   const wrapSelection = useCallback(() => {
+      if (!structureGuardRef.current()) return;
     const S = new Set(selectedIds.filter((id) => view.nodes.some((n) => n.id === id)));
     if (S.size === 0) {
       setStatus($t('请先在当前视图中选择要包装的节点'));
@@ -1886,6 +1967,7 @@ function Editor() {
 
   const deleteSub = useCallback(
     (subComponentId, confirmed = false) => {
+      if (!structureGuardRef.current()) return;
       const id = subIdOf(subComponentId);
       const used = (doc?.environments || []).some(e => e.settings.graph.nodes.some(n => n.component === id))
         || Object.values(views).some((v) =>
@@ -1931,6 +2013,7 @@ function Editor() {
   /** 自定义组件管理：删除（确认） / 提升为公共库（之后不可直接删除）。 */
   const onDeleteComponent = useCallback(
     async (componentId) => {
+      if (!structureGuardRef.current()) return;
       if (!window.confirm($t("确认删除自定义组件「{0}」？将移除其源码目录，此操作不可撤销。", [componentId]))) return;
       try {
         await api.deleteComponent(componentId);
@@ -1945,6 +2028,7 @@ function Editor() {
 
   const onPromoteComponent = useCallback(
     async (componentId) => {
+      if (!structureGuardRef.current()) return;
       if (!window.confirm($t("确认把「{0}」提升为公共库组件？提升后不能再从界面删除。", [componentId]))) return;
       try {
         await api.promoteComponent(componentId);
@@ -1959,6 +2043,7 @@ function Editor() {
 
   const addSubPort = useCallback(
     (direction, mapsTo) => {
+      if (!structureGuardRef.current()) return;
       if (!activeSub) return;
       const prefix = direction === 'input' ? 'in' : 'out';
       let i = 0;
@@ -1986,6 +2071,7 @@ function Editor() {
 
   const removeSubPort = useCallback(
     (portId, confirmationWindow = window) => {
+      if (!structureGuardRef.current()) return;
       if (!activeSub || activeSub.read_only || !canEditRef.current) return;
       const port = activeSub.ports.find((item) => item.id === portId);
       if (!port) return;
@@ -2058,6 +2144,7 @@ function Editor() {
   }, []);
 
   const addSubParameter = useCallback((direction, mapsTo, schema) => {
+      if (!structureGuardRef.current()) return;
     if (!activeSub) return;
     const base = schema.id || mapsTo.split(':').pop() || (direction === 'input' ? 'input' : 'output');
     let id = base;
@@ -2088,6 +2175,7 @@ function Editor() {
   }, [activeSub, syncSubParameters]);
 
   const removeSubParameter = useCallback((parameterId, confirmationWindow = window) => {
+      if (!structureGuardRef.current()) return;
     if (!activeSub || activeSub.read_only || !canEditRef.current) return;
     const parameter = (activeSub.public_parameters || []).find((item) => item.id === parameterId);
     if (!parameter) return;
@@ -2122,28 +2210,25 @@ function Editor() {
     if (dirtyRef.current) throw new Error('工程仍在修改，请先保存');
   }, [doSave]);
 
-  const openProject = useCallback(
-    async (name) => {
+  const openProject = useCallback(async (name, internal = false) => {
+    const open = async () => {
       if (canEditRef.current && editorEnv && current !== name) {
-        try {
-          await ensureSaved();
-        } catch (error) {
-          setStatus('未切换工程，' + api.errorDetail(error));
-          return;
-        }
+        try { await ensureSaved(); }
+        catch (error) { setStatus('未切换工程：' + api.errorDetail(error)); return false; }
       }
       const controller = startLoading(name);
-      try {
-        if (canEditRef.current && current && current !== name && rt.running) {
-          await api.rtStop(current);
-        }
-        await fetchProject(name, controller);
-      } catch (e) {
-        failLoading(controller, $t("打开工程失败: {0}", [api.errorDetail(e)]));
+      try { await fetchProject(name, controller); return true; }
+      catch (e) { failLoading(controller, $t("打开工程失败: {0}", [api.errorDetail(e)])); return false; }
+    };
+    if (internal) {
+      if (rtRef.current.running || rtRef.current.starting || rtRef.current.stopping) {
+        setStatus($t('运行或工程操作期间不能切换工程，请先停止或等待完成。'));
+        return false;
       }
-    },
-    [current, fetchProject, failLoading, rt.running, startLoading, canEditRef, editorEnv, ensureSaved]
-  );
+      return open();
+    }
+    return withProjectTransition(open);
+  }, [current, fetchProject, failLoading, startLoading, canEditRef, editorEnv, ensureSaved, withProjectTransition]);
 
   const setDebugMode = useCallback(async (enabled) => {
     const updated = { ...runtimeDocument, debug_mode: enabled };
@@ -2303,7 +2388,7 @@ function Editor() {
       setStatus($t('连接串口设备…'));
       try {
         await api.rtStart(current, { target: 'serial', port, baud: serialBaud });
-        setRt({ running: true, logs: [], probes: {}, execution: { mode: 'serial' } });
+        setRt({ running: true, logs: [], probes: {}, execution: { mode: 'serial' }, requestedEnvironment: activeEnv });
         setStatus($t("串口会话已连接 {0} @{1}（远程设备调音中）", [port, serialBaud]));
       } catch (e) {
         setStatus($t('串口连接失败'));
@@ -2331,7 +2416,7 @@ function Editor() {
       const runSuffix = ignoredSuffix + (tuningNote ? ' · ' + tuningNote : '') + (executionNote ? ' · ' + executionNote : '');
       if (r.mode === 'realtime' || r.mode === 'offline_live') {
         // device graph: base host started a realtime session
-        setRt({ running: true, logs: [], probes: {}, sessionId: r.session_id || r.tuning?.live?.session_id, execution: r.execution || { mode: r.mode } });
+        setRt({ running: true, logs: [], probes: {}, sessionId: r.session_id || r.tuning?.live?.session_id, execution: r.execution || { mode: r.mode }, requestedEnvironment: activeEnv });
         setStatus(
           r.mode === 'offline_live'
             ? $t("离线实时播放中（按真实时长，可观察进度/曲线）{0}", [runSuffix])
@@ -2379,7 +2464,7 @@ function Editor() {
       setStatus($t('运行失败'));
       setLog({ title: $t('运行错误'), lines: [api.errorDetail(e)] });
     } finally { setJobProgress(null); }
-  }, [current, ensureSaved, paceRun, rtTarget, serialBaud, runProjectJob]);
+  }, [current, ensureSaved, paceRun, rtTarget, serialBaud, runProjectJob, activeEnv]);
 
   const doRunGenerated = useCallback(async () => {
     if (!current) return;
@@ -2405,7 +2490,7 @@ function Editor() {
         });
       }
       if (r.mode === 'realtime') {
-        setRt({ running: true, logs: [], probes: {}, sessionId: r.session_id || r.tuning?.live?.session_id, execution: r.execution || { mode: r.mode } });
+        setRt({ running: true, logs: [], probes: {}, sessionId: r.session_id || r.tuning?.live?.session_id, execution: r.execution || { mode: r.mode }, requestedEnvironment: activeEnv });
         setStatus($t("编译后实时运行中（通过 Bridge 调参）{0}", [ignoredSuffix]));
         return;
       }
@@ -2429,7 +2514,7 @@ function Editor() {
       setStatus($t('编译后运行失败'));
       setLog({ title: $t('编译后运行错误'), lines: [api.errorDetail(e)] });
     } finally { setJobProgress(null); }
-  }, [current, ensureSaved, runProjectJob]);
+  }, [current, ensureSaved, runProjectJob, activeEnv]);
 
   const doGenerate = useCallback(async () => {
     if (!current || jobProgress) return;
@@ -2482,57 +2567,44 @@ function Editor() {
     }
   }, [current]);
 
-  const doCreate = useCallback(async () => {
-    const name = window.prompt($t('新工程路径（相对 workspace，可用 / 分隔目录，如 仓库/工程）:'));
+  const doCreate = useCallback(() => withProjectTransition(async () => {
+    const name = window.prompt($t('新工程路径（相对于 workspace。可用 / 分隔目录，如 实验/项目）：'));
     if (!name) return;
     try {
       await api.createProject(name);
       await refreshProjects();
-      openProject(name);
-    } catch (e) {
-      setStatus($t("创建失败: {0}", [api.errorDetail(e)]));
-    }
-  }, [refreshProjects, openProject]);
+      await openProject(name, true);
+    } catch (e) { setStatus($t("新建失败: {0}", [api.errorDetail(e)])); }
+  }), [refreshProjects, openProject, withProjectTransition]);
 
-  const doImportExample = useCallback(
-    async (example) => {
-      if (!example) return;
-      const name = window.prompt($t('导入为工程名称:'), example);
-      if (!name) return;
-      try {
-        await api.createProject(name, example);
-        await refreshProjects();
-        openProject(name);
-      } catch (e) {
-        setStatus($t("导入失败: {0}", [api.errorDetail(e)]));
-      }
-    },
-    [refreshProjects, openProject]
-  );
+  const doImportExample = useCallback(example => withProjectTransition(async () => {
+    if (!example) return;
+    const name = window.prompt($t('导入为工程名:'), example);
+    if (!name) return;
+    try {
+      await api.createProject(name, example);
+      await refreshProjects();
+      await openProject(name, true);
+    } catch (e) { setStatus($t("导入失败: {0}", [api.errorDetail(e)])); }
+  }), [refreshProjects, openProject, withProjectTransition]);
 
-  const onDistillFile = useCallback(
-    async (e) => {
-      const f = e.target.files && e.target.files[0];
-      e.target.value = '';
-      if (!f) return;
+  const onDistillFile = useCallback(e => {
+    const f = e.target.files && e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    return withProjectTransition(async () => {
       const text = await f.text();
-      const suggested = f.name
-        .replace(/\.[^.]+$/, '')
-        .replace(/[^A-Za-z0-9_-]+/g, '_')
-        .replace(/^_+|_+$/g, '');
-      const name = window.prompt($t('导入为新工程名称:'), suggested || 'distilled_model');
+      const suggested = f.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+      const name = window.prompt($t('导入为新工程名:'), suggested || 'distilled_model');
       if (!name) return;
       try {
         await api.importDistilled(name, text);
         await refreshProjects();
-        openProject(name);
-        setStatus($t("已导入蒸馏模型 {0}", [name]));
-      } catch (err) {
-        setStatus($t("导入失败: {0}", [api.errorDetail(err)]));
-      }
-    },
-    [refreshProjects, openProject]
-  );
+        await openProject(name, true);
+        setStatus($t("已导入模型 {0}", [name]));
+      } catch (err) { setStatus($t("导入失败: {0}", [api.errorDetail(err)])); }
+    });
+  }, [refreshProjects, openProject, withProjectTransition]);
 
   // ---------------------------------------------------------- render
 
@@ -2669,8 +2741,9 @@ function Editor() {
                 targetLabel: nodeLabels.get(e.target),
                 sourceSlot: sequence ? 0 : nextTagSlot('drive-out', e.source, e.sourceHandle),
                 targetSlot: nextTagSlot('drive-in', e.target, e.targetHandle),
-                ...(canEdit && !activeSub?.read_only && explicit && e.sourceHandle === DRIVE_OUT
+                ...(structureEditable && !activeSub?.read_only && explicit && e.sourceHandle === DRIVE_OUT
                   ? { onTimingChange: (timing) => {
+                    if (!structureGuardRef.current()) return;
                     updateView(activeView, (currentView) => ({
                       ...currentView,
                       edges: currentView.edges.map((edge) => edge.id === e.id || e.data?.entryEdgeIds?.includes(edge.id)
@@ -2706,7 +2779,7 @@ function Editor() {
           };
         });
     },
-    [canEdit, view.edges, view.nodes, flowMode, activeView, activeSub, updateView, portInterfaces,
+    [canEdit, structureEditable, view.edges, view.nodes, flowMode, activeView, activeSub, updateView, portInterfaces,
       inspectEdge, activeEdgeInspection, sequenceEdges, driveDisplay, timingEdges]
   );
 
@@ -2782,10 +2855,10 @@ function Editor() {
     if (!sequenceNodes.some((sequence) => sequence.id === node.id)) {
       return candidatePorts.length ? { ...node, data: { ...node.data, stepCandidatePorts: candidatePorts } } : node;
     }
-    const editable = canEdit && !activeSub?.read_only;
+    const editable = structureEditable && !activeSub?.read_only;
     const targets = editable ? driveSequenceTargets(displayNodes, view.edges, node.id) : [];
     const change = (edit) => {
-      if (!editable || !canEditRef.current) return;
+      if (!editable || !structureGuardRef.current()) return;
       updateView(activeView, (v) => ({ ...v, edges: edit(v.edges) }));
       setDirty(true);
     };
@@ -2819,15 +2892,18 @@ function Editor() {
   const previewNodes = debug ? (debug.component ? debug.views.main.nodes : macroCanvasNodes).map(debugCanvas.preview) : macroCanvasNodes;
   const debugNodes = debug ? previewNodes.map((node) => debugCanvas.decorate(node, onNodeDoubleClick)) : null;
 
-  const portEditable = canEdit && !activeSub?.read_only && !rt.running;
+  const canLiveEdit = (viewKey,nodeId,paramId,flatId,trail) => {
+    if (!rt.running || rt.starting || rt.stopping || !editingActive || !canEdit || !rt.sessionId || rt.endpointFaulted || externalChange || environmentOperation) return false;
+    try { liveTarget(views, viewKey, nodeId, paramId, flatId, trail); return true; } catch { return false; }
+  };
+  const portEditable = structureEditable && !activeSub?.read_only;
   const projected = portProjection(activeSub, macroCanvasNodes, portEditable);
   const saveModelPort = port => {
-    if (!activeSub || !portEditable) return;
+    if (!activeSub || !portEditable || !structureGuardRef.current()) return;
     setSubsMeta(prev => prev.map(s => s.id !== activeSub.id ? s : { ...s,
       ports: s.ports.some(p => p.id === port.id) ? s.ports.map(p => p.id === port.id ? port : p) : [...s.ports, port],
     }));
     if (!policy.separated) {
-      setRunEnvironment(environmentName(doc));
       setOpenTabs(tabs => tabs.map(key => key === 'main' ? environmentKey(environmentName(doc)) : key));
     }
     if (!doc.models?.includes(activeSub.id)) {
@@ -2847,10 +2923,10 @@ function Editor() {
         const patch = patches[c.id] ||= {};
         if (c.type === 'dimensions' && c.dimensions) Object.assign(patch, c.dimensions);
         if (c.type === 'select') patch.selected = c.selected;
-        if (!portEditable) continue;
+        if (!canEdit || activeSub?.read_only) continue;
         const port = projected.nodes.find(n => n.id === c.id)?.data;
         if (!port) continue;
-        if (c.type === 'remove') removeSubPort(port.id);
+        if (c.type === 'remove' && portEditable) removeSubPort(port.id);
         if (c.type !== 'position') continue;
         if (c.position) portDrag.current.set(c.id, c.position);
         const position = portDrag.current.get(c.id);
@@ -2880,6 +2956,7 @@ function Editor() {
     onNodesChange(changes.filter(c => !c.id?.startsWith('@port/')));
   };
   const connectPort = params => {
+    if (!structureGuardRef.current()) return;
     const from = projected.nodes.find(n => n.id === params.source);
     const to = projected.nodes.find(n => n.id === params.target);
     if (!from && !to) return onConnect(params);
@@ -2892,7 +2969,29 @@ function Editor() {
     }
     saveModelPort({ ...p, maps_to });
   };
-  const changeEnvironment = (next, modified = true) => {
+  const managePages = canEdit && !saving && !loading && !rt.running && !rt.starting && !rt.stopping && !jobProgress
+    && !buildingComponents && !externalChange && !environmentOperation && !rt.recoveryUnknown;
+  const environmentBlocked = () => {
+    if (rtRef.current.running || rtRef.current.starting || rtRef.current.stopping) return $t('运行期间不能切换环境，请先停止当前会话。');
+    if (rtRef.current.recoveryUnknown) return $t('运行状态未确认，请先重新加载工程。');
+    if (environmentOperationRef.current || environmentOperation || jobProgress || buildingComponents)
+      return $t('工程操作进行中，暂不能切换环境。');
+    if (saveBusyRef.current || saving || loading) return $t('保存或加载进行中，请稍候再切换环境。');
+    if (!canEdit || externalChange) return $t('当前工程不可编辑，无法切换运行环境。');
+    return '';
+  };
+  const invalidateEnvironmentResult = () => {
+    setCompiledTiming(null);
+    setOutputs([]);
+    setGeneratedInfo(null);
+    setIdMap([]);
+    setRt({ running: false, logs: [], probes: {} });
+  };
+  const changeEnvironment = (next) => {
+    const name = environmentName(next);
+    const blocked = environmentBlocked();
+    if (blocked) { setStatus(blocked); return false; }
+    const switched = name !== editorEnv;
     const main = docToViews(next, catalog).views.main;
     setViews(prev => ({ ...prev, main }));
     setDoc(next);
@@ -2900,50 +2999,59 @@ function Editor() {
     setSelectedIds([]);
     setViewPaths({});
     setEdgeInspection(null);
-    if (modified) setDirty(true);
-  };
-  const managePages = canEdit && !saving && !loading && !rt.running && !jobProgress && !buildingComponents && !externalChange;
-  const selectRunEnvironment = name => {
-    if (!managePages || name === activeEnv || !environmentNames(doc).includes(name)) return;
-    setRunEnvironment(name);
     setDirty(true);
     dirtyRef.current = true;
-    setCompiledTiming(null);
-    setOutputs([]);
-    setGeneratedInfo(null);
-    setRt({ running: false, logs: [], probes: {} });
-    setStatus('已切换活动环境 · ' + name + '，当前编辑页保持不变');
+    if (policy.separated) {
+      const key = environmentKey(name);
+      setOpenTabs(tabs => tabs.includes(key) ? tabs : [...tabs, key]);
+      setActiveView('main');
+      setHighlightedExport(null);
+    }
+    if (switched) {
+      invalidateEnvironmentResult();
+      setStatus($t('运行环境已切换为 {0}，保存或运行时将写入工程。', [name]));
+    }
+    return true;
   };
   const openPage = key => {
-    if (key === editorPage) return;
+    if (key === editorPage) return true;
     if (!isEnvironment(key)) {
       activateView(key);
-      return;
+      return true;
     }
     const name = environmentOf(key);
-    if (name !== editorEnv) changeEnvironment(switchEnvironment(interfaceDocument, name), false);
-    setOpenTabs(tabs => tabs.includes(key) ? tabs : [...tabs, key]);
-    setHighlightedExport(null);
-    setActiveView('main');
-    setSelectedId(null);
-    setSelectedIds([]);
+    if (!environmentNames(doc).includes(name)) return false;
+    if (name !== editorEnv) {
+      if (!changeEnvironment(switchEnvironment(interfaceDocument, name))) return false;
+    } else {
+      setOpenTabs(tabs => tabs.includes(key) ? tabs : [...tabs, key]);
+      setHighlightedExport(null);
+      setActiveView('main');
+      setSelectedId(null);
+      setSelectedIds([]);
+    }
+    return true;
   };
+  const selectRunEnvironment = name => openPage(environmentKey(name));
   const locateWorkspaceNode = (key, nodeId) => {
     if (!isEnvironment(key)) {
       onLocateNode(key, nodeId);
       return;
     }
-    // 所有环境页都共用 main 画布；先切换编辑环境，再按新图定位。
     const target = switchEnvironment(interfaceDocument, environmentOf(key));
-    if (!target.graph?.nodes?.some(node => node.id === nodeId)) return;
-    openPage(key);
+    if (!target.graph?.nodes?.some(node => node.id === nodeId) || !openPage(key)) return;
     selectLocatedNode('main', nodeId, resolveViewPath(views, 'main'));
   };
   const closePage = key => {
     if (openTabs.length <= 1) return;
     const remaining = openTabs.filter(t => t !== key);
-    setOpenTabs(remaining);
-    if (key === editorPage) openPage(remaining[Math.max(0, openTabs.indexOf(key) - 1)]);
+    if (key === editorPage) {
+      const preferred = remaining[Math.max(0, openTabs.indexOf(key) - 1)];
+      const next = [preferred, ...remaining].find(k => !isEnvironment(k) || environmentOf(k) === editorEnv || !environmentBlocked());
+      if (!next) { setStatus(environmentBlocked()); return; }
+      if (!openPage(next)) return;
+    }
+    setOpenTabs(tabs => tabs.filter(t => t !== key));
   };
   const managePage = (action, kind, item, name) => {
     if (!managePages) return '运行或构建期间不能修改页面';
@@ -2964,7 +3072,7 @@ function Editor() {
       const next = editEnvironment(interfaceDocument, action, name, item?.name);
       const key = environmentKey(environmentName(next));
       if (action === 'rename') {
-        if (item.name === activeEnv) setRunEnvironment(name);
+        if (item.name === activeEnv) invalidateEnvironmentResult();
         setOpenTabs(tabs => tabs.map(k => k === item.key ? environmentKey(name) : k));
         setDoc(next);
       } else if (action === 'delete') {
@@ -2973,8 +3081,8 @@ function Editor() {
         setOpenTabs(tabs => Array.from(new Set([...tabs.filter(k => k !== item.key),
           ...(editorPage === item.key ? [key] : [])])));
       } else {
-        changeEnvironment(next);
-        setOpenTabs(tabs => [...tabs, key]);
+        if (!changeEnvironment(next)) return $t('工程暂不能切换环境。');
+        setOpenTabs(tabs => tabs.includes(key) ? tabs : [...tabs, key]);
         setActiveView('main');
         setLeftTab('palette');
       }
@@ -2993,7 +3101,7 @@ function Editor() {
       && p.optional && !p.process && p.channels === 1 && p.block_size === 1 && ['f32', 'i32'].includes(p.sample_format)
       && !isSlotConnected(p.id) && !localSlots.some(([address]) => address === `${selectedNode.id}:${p.id}`)) : [];
   const writeLocalSlot = (address, value) => {
-    if (!canEditRef.current || externalChange) return;
+    if (!structureGuardRef.current()) return;
     setDoc((previous) => {
       const slots = { ...previous.graph_parameter_slots };
       if (value === undefined) delete slots[address];
@@ -3081,7 +3189,7 @@ function Editor() {
     <>
     <div className={`app${debugging ? ' debugging' : ''}${minimal && !debug ? ' minimal-editor' : ''}`} aria-busy={!!loading} inert={loading ? '' : undefined}>
       {!debug && <EditorHeader activity={policy.separated ? {
-          name: activeEnv, names: environmentNames(doc), select: selectRunEnvironment, editable: managePages,
+          name: activeEnv, names: environmentNames(doc), select: selectRunEnvironment, editable: managePages, blockedReason: environmentBlocked(),
         } : null} project={current} projects={projects} examples={examples}
         editing={{ canEdit, leaseStatus: editLease.status, leaseMessage: editLease.message,
           dirty, notesDirty: nodeNotesDirty, saving, autoSave, externalChange }}
@@ -3089,21 +3197,25 @@ function Editor() {
           hasAlters: selectedIds.some((id) => (view.nodes.find((node) => node.id === id)?.data.alters || []).length > 0),
           ready: nodesInitialized && !loading, arranging, flowMode, driveDisplay, showControlLinks,
           componentDebugAvailable: activeView === 'main' && selectedIds.length === 1 && !!selectedNode }}
-        execution={{ running: rt.running, faulted: rt.endpointFaulted, buildingComponents, target: rtTarget, ports: serialPorts,
+        execution={{ running: rt.running, starting: rt.starting, faulted: rt.endpointFaulted, buildingComponents, environmentOperation,
+          environment: rt.running ? (rt.execution?.environment || rt.requestedEnvironment || null) : activeEnv,
+          environmentConfirmed: !rt.running || !!rt.execution?.environment, recoveryUnknown: rt.recoveryUnknown,
+          graphMismatch: !editingActive, target: rtTarget, ports: serialPorts,
           baud: serialBaud, pace: paceRun, debugMode: !!runtimeDocument?.debug_mode }}
         hasLesson={!!doc?.lesson} status={rt.running && rt.liveMessage ? [rt.liveMessage, status].filter(Boolean).join($t(' ｜ ')) : status}
         resolving={!!(current && interfaceDocument && !portInterfaces)} diagnostics={portInterfaces?.diagnostics || []}
         downloadUrl={current ? api.downloadUrl(current) : undefined}
         actions={{ openProject, create: doCreate, importExample: doImportExample,
           importModel: () => distillFileRef.current?.click(),
-          save: doSave, autoSave: setAutoSave, layout: autoLayout, parameters: () => setShowParams(true), tuning: () => setTuningProject(current), observation: () => setObservationProject(current),
+          save: doSave, autoSave: setAutoSave, layout: autoLayout, parameters: () => setShowParams(true), tuning: () => editingActive ? setTuningProject(current) : setStatus($t('无法确认当前设计版本与运行会话一致，请停止后重新加载。')), observation: () => setObservationProject(current),
           modelBench: policy.separated && (() => setObservationProject(current)), applicationTemplate: () => setApplicationProject(current),
           wrap: wrapSelection, createSub, makeAlter: makeAlterGroup, clearAlter: clearAlterGroup, delete: deleteSelected,
           settings: () => setShowSettings(true), clockTree: () => setShowClockTree(true),
           palette: () => setLeftOpen((value) => !value),
           inspector: () => setRightOpen((value) => !value), controlLinks: setShowControlLinks,
-          driveDisplay: setDriveDisplay, debugMode: setDebugMode,
-          debugWorkspace: () => {
+          driveDisplay: setDriveDisplay, debugMode: enabled => withEnvironmentLock(() => setDebugMode(enabled)),
+          debugWorkspace: () => withEnvironmentLock(async () => {
+            await ensureSaved();
             if (!snapshotRef.current?.revision || snapshotRef.current.name !== current || dirtyRef.current
                 || layoutPendingRef.current || saveBusyRef.current || draggingRef.current) {
               setStatus($t('请先等待工程和布局保存完成，再进入音频调试。'));
@@ -3111,8 +3223,9 @@ function Editor() {
             }
             setDebug({ project: current, revision: snapshotRef.current.revision, views,
               pick: sourcePick(debugCanvas.prefix, selectedNode) });
-          },
-          debugComponent: async () => {
+          }),
+          debugComponent: () => withEnvironmentLock(async () => {
+            await ensureSaved();
             const snapshot = snapshotRef.current;
             if (!selectedNode || activeView !== 'main' || selectedIds.length !== 1) throw new Error($t('请在主图选中一个组件。'));
             if (!snapshot?.revision || snapshot.name !== current || dirtyRef.current
@@ -3131,10 +3244,11 @@ function Editor() {
             } catch (error) {
               throw new Error(api.errorDetail(error));
             }
-          },
+          }),
           target: setRtTarget, refreshPorts: refreshSerialPorts, baud: setSerialBaud, pace: setPaceRun,
-          run: doRun, stop: doRtStop, compile: doCompile, buildComponents: doBuildComponents,
-          generate: doGenerate, runGenerated: doRunGenerated,
+          run: () => withEnvironmentLock(doRun), stop: doRtStop, compile: () => withEnvironmentLock(doCompile),
+          buildComponents: () => withEnvironmentLock(doBuildComponents),
+          generate: () => withEnvironmentLock(doGenerate), runGenerated: () => withEnvironmentLock(doRunGenerated),
           lesson: () => { setLessonResult(null); setShowLesson(true); }, takeover: takeControl,
           reload: () => {
             if (window.confirm($t('重新加载将放弃此页面未保存的工程和节点笔记。'))) reloadCurrent();
@@ -3143,18 +3257,18 @@ function Editor() {
       {/* 文件框常驻，避免菜单关闭后丢失文件选择的 change 事件。 */}
       <input ref={distillFileRef} type="file" accept=".yaml,.yml,.json" hidden onChange={onDistillFile} />
       {!debug && policy.separated && <PageTabs pages={pages} tabs={openTabs} selected={editorPage}
-        active={activeEnv} open={openPage} close={closePage}/>}
+        active={activeEnv} open={openPage} close={closePage} blockedReason={environmentBlocked()}/>}
       {!debug?.component && !policy.separated && <ViewNavigation current={current} views={views} openTabs={openTabs} activeView={activeView}
         viewPaths={viewPaths} viewPath={viewPath} catalogById={catalogById} subsMeta={subsMeta}
         onActivate={activateView} onClose={closeTab}
         onRetainChain={() => setOpenTabs((tabs) => retainChainTabs(tabs, viewPath))} />}
-      {!debug && current && <CompileMacroControls key={editorPage} doc={doc} disabled={!canEdit || rt.running || externalChange}
+      {!debug && current && <CompileMacroControls key={editorPage} doc={doc} disabled={!structureEditable}
         definitionReadOnly={activeSub?.read_only} selectedCount={selectedIds.length}
         selectedCondition={(() => {const values=[...new Set(view.nodes.filter(n=>selectedIds.includes(n.id)).map(n=>n.data.compileCondition || ''))];return values.length===1 ? values[0] : null;})()}
         usedMacros={[...new Set(Object.values(views).flatMap(v=>v.nodes.map(n=>n.data.compileCondition?.replace(/^!/, '')).filter(Boolean)))]}
         viewMode={macroView} setViewMode={mode=>{setMacroView(mode);setSelectedId(null);setSelectedIds([]);updateView(activeView,v=>({...v,nodes:v.nodes.map(n=>({...n,selected:false}))}));}}
-        onConfigure={fields=>{if(!canEdit || rt.running)return;setDoc(prev=>({...prev,...fields}));setSelectedId(null);setSelectedIds([]);updateView(activeView,v=>({...v,nodes:v.nodes.map(n=>({...n,selected:false}))}));setDirty(true);}}
-        onAssign={condition=>{if(!canEdit || rt.running || activeSub?.read_only)return;updateView(activeView,v=>({...v,nodes:v.nodes.map(n=>selectedIds.includes(n.id)?{...n,data:{...n.data,compileCondition:condition}}:n)}));setDirty(true);}}/>}
+        onConfigure={fields=>{if(!structureGuardRef.current())return;setDoc(prev=>({...prev,...fields}));setSelectedId(null);setSelectedIds([]);updateView(activeView,v=>({...v,nodes:v.nodes.map(n=>({...n,selected:false}))}));setDirty(true);}}
+        onAssign={condition=>{if(!structureGuardRef.current() || activeSub?.read_only)return;updateView(activeView,v=>({...v,nodes:v.nodes.map(n=>selectedIds.includes(n.id)?{...n,data:{...n.data,compileCondition:condition}}:n)}));setDirty(true);}}/>}
       <div className="main">
         {!debug && <button
           className="side-toggle side-toggle-left"
@@ -3178,21 +3292,21 @@ function Editor() {
                 title={$t("工程笔记（workspace/<工程>/notes.md）")}>{$t("笔记")}</button>
             </div>
             {policy.separated && leftTab === 'project' && <WorkspaceNavigator key={current} pages={pages} selected={editorPage}
-              active={activeEnv} editable={managePages} open={openPage}
+              active={activeEnv} editable={managePages} open={openPage} blockedReason={environmentBlocked()}
               apply={managePage} resources={doc.resources} views={views} document={interfaceDocument}
               selectedId={selectedId} locate={locateWorkspaceNode} setActive={selectRunEnvironment}/>}
             <div className="library-panel" hidden={leftTab !== 'palette'}>
               {current && interfaceDocument && <ModelPortPanel key={current + ':' + editorPage}
                 project={current} doc={interfaceDocument} view={view} subs={subsMeta} sub={activeSub}
-                setDeliveries={rows => { setDoc(d => ({ ...d, model_deliveries: rows })); setDirty(true); }}
+                setDeliveries={rows => { if (!structureGuardRef.current()) return; setDoc(d => ({ ...d, model_deliveries: rows })); setDirty(true); }}
                 stale={stale} policy={policy} createModel={() => createSub(true)}
                 setEdit={setPortEdit} editable={portEditable}
                 open={id => activateView(subViewKey(id))} changeEnvironment={changeEnvironment}
                 connect={onConnect} disconnect={edge => onEdgesChange([{ type: 'remove', id: edge.id }])}/>}
-              <Palette key={current} readOnly={!canEdit || activeSub?.read_only}
+              <Palette key={current} readOnly={!structureEditable || activeSub?.read_only}
                 graphKind={policy.separated ? (policy.environmentContext ? 'environment' : 'model') : null}
                 modelIds={policy.ids}
-                onCreateSource={current ? async () => {
+                onCreateSource={current && structureEditable ? async () => {
                   if (await doSave()) setSourceComponentProject(current);
                 } : null}
                 components={catalog.filter(c => policy.allows(c.id))}
@@ -3235,11 +3349,11 @@ function Editor() {
         {sourceComponentProject && <SourceComponentDialog
           key={sourceComponentProject}
           project={sourceComponentProject}
-          readOnly={!canEdit}
+          readOnly={!structureEditable}
           onClose={() => setSourceComponentProject(null)}
           onRegistered={async (report) => {
             const components = await api.listProjectComponents(sourceComponentProject);
-            if (!canEditRef.current) throw new Error($t('编辑权已失效，请接管并刷新'));
+            if (!structureGuardRef.current()) throw new Error($t('编辑权已失效，请接管并刷新'));
             setDoc((previous) => ({ ...previous, imports: report.imports }));
             setCatalog(components);
             setStatus($t("已注册源码组件 {0}", [report.component.name]));
@@ -3260,7 +3374,7 @@ function Editor() {
             showControlLinks, revealSubExport: debug ? () => {} : revealSubExport,
             showNodeReading: (nodeId, tab, ownerDocument) => openNodeReading(activeView, nodeId, tab, null, ownerDocument),
             hoverPortTrace, leavePortTrace,
-            driveEditable: canEdit && flowMode === 'task_sequence' && !activeSub?.read_only }}>
+            driveEditable: structureEditable && flowMode === 'task_sequence' && !activeSub?.read_only }}>
             <PortTraceOverlay trace={portTrace} onClose={closePortTrace}
               onEnter={clearPortTraceTimer} onLeave={leavePortTrace} onPin={()=>setPortTrace(prev=>prev && {...prev,pinned:true})}
               onGo={jumpPortTrace} onReturn={()=>portTrace && jumpPortTrace(portTrace.origin)} />
@@ -3318,9 +3432,9 @@ function Editor() {
             nodesDraggable
             zoomOnDoubleClick={!debugging}
             elevateNodesOnSelect={!debugging}
-            nodesConnectable={canEdit}
-            edgesUpdatable={canEdit}
-            deleteKeyCode={canEdit ? ['Delete', 'Backspace'] : null}
+            nodesConnectable={structureEditable}
+            edgesUpdatable={structureEditable}
+            deleteKeyCode={structureEditable ? ['Delete', 'Backspace'] : null}
             selectionKeyCode="Control"
             multiSelectionKeyCode="Control"
             minZoom={0.02}
@@ -3352,7 +3466,7 @@ function Editor() {
               <SubPortsPanel
                 visible={visible}
                 key={activeSub.id}
-                sub={activeSub}
+                sub={structureEditable ? activeSub : {...activeSub, read_only:true}}
                 viewNodes={displayNodes}
                 onAddPort={addSubPort}
                 onRemovePort={removeSubPort}
@@ -3388,6 +3502,7 @@ function Editor() {
               viewKey={activeView}
               heading={!activeSub}
               onParamChange={onParamChange}
+              structureEditable={structureEditable} canLiveEdit={id => canLiveEdit(activeView, selectedId, id, undefined, viewPaths[activeView])}
               onTodosChange={onTodosChange}
               todosReadOnly={!!activeSub?.read_only}
               onNodeNoteChange={handleNodeNoteChange}
@@ -3403,7 +3518,7 @@ function Editor() {
             {!inspectedEdge && (localSlots.length > 0 || addableSlots.length > 0) && <section aria-label={$t("图参数槽")}>
               <h4>{$t("图参数槽初值")}</h4>
               {addableSlots.map((p) => <div key={p.id}>
-                <button disabled={!canEdit || externalChange}
+                <button disabled={!structureEditable}
                   onClick={() => writeLocalSlot(`${selectedNode.id}:${p.id}`, 0)}>{$t("添加本地值 ·")} {p.id}</button>
                 {p.sample_format === 'i32' && <button disabled={!canEdit || externalChange}
                   onClick={() => writeLocalSlot(`${selectedNode.id}:${p.id}`, false)}>{$t("添加开关 ·")} {p.id}</button>}
@@ -3413,12 +3528,12 @@ function Editor() {
                 const connected = isSlotConnected(port);
                 return <ScalarValueEditor key={`${current}:${endpoint}:${value}`} param={endpoint} label={port}
                   initial={value} valueLabel={connected ? $t('断线后恢复的本地初值') : $t('工程初值')}
-                  disabled={!canEdit || externalChange || connected}
+                  disabled={!structureEditable || connected}
                   kind={selectedNode.data.ports?.find((p) => p.id === port)?.sample_format === 'i32' ? 'int' : 'float'}
                   apply={(address, next) => {
                     if (!connected) writeLocalSlot(address, next);
                   }}>
-                  <button type="button" disabled={!canEdit || externalChange}
+                  <button type="button" disabled={!structureEditable}
                     onClick={() => writeLocalSlot(endpoint, undefined)}>{$t("移除本地值")}</button>
                 </ScalarValueEditor>;
               })}
@@ -3463,7 +3578,7 @@ function Editor() {
           : rt.running || jobProgress || buildingComponents || loading ? $t('运行、构建或载入进行中，请等待停止。') : ''}
         onClose={() => setApplicationProject(null)} />}
       {!debug && current && observationProject === current && <ObservationDialog key={current} project={current}
-        revision={snapshotRef.current?.revision} run={doObservationRun} environment={activeEnv}
+        revision={snapshotRef.current?.revision} run={observation => withEnvironmentLock(() => doObservationRun(observation))} environment={activeEnv}
         saveProfile={policy.separated && editingActive && canEdit ? profile => {
           setDoc(prev => ({ ...prev, workbench: profile }));
           setDirty(true);
@@ -3482,9 +3597,10 @@ function Editor() {
       {showSettings && doc && (
         <ProjectSettings
           doc={doc}
-          readOnly={!canEdit}
+          readOnly={!structureEditable}
           onClose={() => setShowSettings(false)}
           onSave={(fields) => {
+            if (!structureGuardRef.current()) return;
             setDoc({ ...doc, ...fields });
             setDirty(true);
             setShowSettings(false);
@@ -3496,13 +3612,14 @@ function Editor() {
           lesson={doc.lesson}
           result={lessonResult}
           checking={lessonChecking}
-          onCheck={checkLesson}
+          onCheck={() => withEnvironmentLock(checkLesson)}
           onClose={() => setShowLesson(false)}
         />
       )}
       {showParams && doc && (
         <ParamBrowser
-          readOnly={!canEdit}
+          readOnly={!canEdit || !editingActive}
+          structureEditable={structureEditable} canLiveEdit={(e,id) => canLiveEdit(e.viewKey,e.nodeId,id,e.flatId)}
           projectName={current}
           views={views}
           catalogById={catalogById}
@@ -3521,7 +3638,7 @@ function Editor() {
           onClose={() => setShowParams(false)}
         />
       )}
-      {resourceRequest && <ComponentResources {...resourceRequest} readOnly={!!debug || !canEdit} onComponentGenerated={onComponentGenerated} onClose={() => setResourceRequest(null)} />}
+      {resourceRequest && <ComponentResources {...resourceRequest} readOnly={!!debug || !structureEditable} onComponentGenerated={onComponentGenerated} onClose={() => setResourceRequest(null)} />}
       {nodeReading && readingNode && <NodeReader
         key={JSON.stringify([nodeReading.project, nodeReading.viewKey, nodeReading.nodeId, nodeReading.tab, nodeReading.todoId])}
         node={{ ...readingNode, data: { ...readingNode.data, componentName: catalogById[readingNode.data.component]?.name } }}

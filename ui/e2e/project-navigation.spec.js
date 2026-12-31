@@ -33,7 +33,7 @@ test('工程导航定位实例保留导航并选中画布节点', async ({ page,
     await locate('amp', '环境 · 默认环境');
     await nav.getByRole('button', { name: '展开 音频回调', exact: true }).click();
     await locate('source', '环境 · 音频回调');
-    await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('默认环境');
+    await expect(page.getByLabel('活动环境', { exact: true })).toHaveValue('音频回调');
     await locate('gain', '模型 · 双声道增益');
     await nav.getByRole('button', { name: '打开环境 默认环境', exact: true }).click();
     await expect(nav).toBeVisible();
@@ -67,14 +67,17 @@ for (const example of ['19_ehc_learning', '20_rnc_learning']) {
       };
       await navigation.click();
       const entries = nav.locator('.ws-entry');
-      await expect(entries).toHaveCount(5);
-      // Four environments and model definition. Keep default autosave on, and
-      // exercise both page-level and leaf-level navigation on real examples.
-      for (let i = 0; i < 5; i++) {
+      const count = example === '19_ehc_learning' ? 6 : 5;
+      await expect(entries).toHaveCount(count);
+      await page.getByRole('checkbox',{name:'自动保存',exact:true}).uncheck();
+      // Exercise both page-level and leaf-level navigation without autosave race, then verify saved environment.
+      for (let i = 0; i < count; i++) {
         const entry = entries.nth(i);
         await entry.locator('.ws-open').click();
         await assertNavigation();
         await expect(entry).toHaveClass(/selected/);
+        const pageLabel=await entry.locator('.ws-open').getAttribute('aria-label');
+        if(pageLabel.startsWith('打开环境 '))await expect(page.getByLabel('活动环境',{exact:true})).toHaveValue(pageLabel.slice('打开环境 '.length));
         const expand = entry.locator('.ws-child');
         if (await expand.getAttribute('aria-expanded') === 'false') await expand.click();
         const leaves = entry.locator('..').locator('.ws-leaf');

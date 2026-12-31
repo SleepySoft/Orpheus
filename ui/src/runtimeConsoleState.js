@@ -33,13 +33,13 @@ export function ingestRuntimeConsole(previous, projectKey, rt, now = Date.now())
     if (state.active) add('end', 'end', { execution: { stop_reason: 'replaced' } });
     state = { ...state, run: state.run + 1, active: true, ended: false,
       sessionId: rt.sessionId || null, cursor: null, previousLogs: [], legacyIndex: 0 };
-    add('start', 'start', { execution: rt.execution });
+    add('start', 'start', { execution: rt.execution, requestedEnvironment: rt.requestedEnvironment });
   } else if (state.active && !state.sessionId && rt.sessionId) {
     state = { ...state, sessionId: rt.sessionId };
   }
-  if (rt.execution && state.records.some(row => row.key === 'rt:' + state.run + ':start' && (!row.execution || (row.execution.planned_seconds == null && rt.execution.planned_seconds != null)))) {
+  if (rt.execution && state.records.some(row => row.key === 'rt:' + state.run + ':start' && (!row.execution || (row.execution.planned_seconds == null && rt.execution.planned_seconds != null) || (!row.execution.environment && rt.execution.environment)))) {
     state = { ...state, records: state.records.map(row => row.key === 'rt:' + state.run + ':start'
-      ? { ...row, execution: rt.execution } : row) };
+      ? { ...row, execution: rt.execution, requestedEnvironment: row.requestedEnvironment || rt.requestedEnvironment } : row) };
   }
   const lines = Array.isArray(rt.logs) ? rt.logs : [];
   if (comparableRange(rt, lines)) {
@@ -60,7 +60,7 @@ export function ingestRuntimeConsole(previous, projectKey, rt, now = Date.now())
     state = { ...state, previousLogs: lines.slice() };
   }
   if (!rt.running && state.active) {
-    add('end', 'end', { execution: rt.execution, exitCode: rt.exitCode, faulted: rt.endpointFaulted || (rt.exitCode != null && rt.exitCode !== 0) });
+    add('end', 'end', { execution: rt.execution, requestedEnvironment: rt.requestedEnvironment, exitCode: rt.exitCode, faulted: rt.endpointFaulted || (rt.exitCode != null && rt.exitCode !== 0) });
     state = { ...state, active: false, ended: true };
   }
   if (rows.length) state = { ...state, records: [...state.records, ...rows].slice(-LIMIT) };

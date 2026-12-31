@@ -16,7 +16,7 @@ function Icon({ kind }) {
     <path d={paths[kind]} /></svg>;
 }
 
-export function PageTabs({ pages, tabs, selected, active, open, close }) {
+export function PageTabs({ pages, tabs, selected, active, open, close, blockedReason }) {
   const strip = useRef(null);
   const items = tabs.map(key => pages.find(p => p.key === key)).filter(Boolean);
   useEffect(() => {
@@ -26,14 +26,14 @@ export function PageTabs({ pages, tabs, selected, active, open, close }) {
     <div className="ws-strip" role="tablist" aria-label="编辑页面" ref={strip}>
       {items.map(({ key, kind, name, sub }, i) => <div key={key} className={'ws-tab' + (key === selected ? ' selected' : '')}>
         <button type="button" role="tab" aria-selected={key === selected} tabIndex={key === selected ? 0 : -1}
-          aria-label={titles[kind] + ' · ' + name} title={titles[kind] + ' · ' + name + (sub ? '\n' + sub.id : '')}
+          aria-label={titles[kind] + ' · ' + name} title={kind === 'environment' && key !== environmentKey(active) && blockedReason ? blockedReason : titles[kind] + ' · ' + name + (sub ? '\n' + sub.id : '')}
           onClick={() => open(key)} onKeyDown={e => {
             if (e.key === 'Delete') { close(key); return; }
             if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
             e.preventDefault();
             const j = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
               : (i + (e.key === 'ArrowLeft' ? -1 : 1) + items.length) % items.length;
-            open(items[j].key);
+            if (open(items[j].key) === false) return;
             strip.current.querySelectorAll('[role=tab]')[j].focus();
           }}>
           <Icon kind={kind}/><span>{name}</span>
@@ -49,7 +49,7 @@ export function PageTabs({ pages, tabs, selected, active, open, close }) {
   </div>;
 }
 
-function PageDialog({ dialog, close, apply, active }) {
+function PageDialog({ dialog, close, apply }) {
   const { item, kind, action } = dialog;
   const [name, setName] = useState(action === 'copy' ? item.name + ' 副本' : item?.name || '');
   const [error, setError] = useState('');
@@ -70,7 +70,7 @@ function PageDialog({ dialog, close, apply, active }) {
           <label>{label}<input autoFocus required maxLength={96} value={name} placeholder={isModel ? 'company.product.model' : '例如 Windows 实时调试'}
             onChange={e => setName(e.target.value)}/></label>
           <p>{isModel ? (action === 'new' ? '使用小写英文、数字和下划线，以点分隔至少两段。可单独修改显示名称。' : '保留模型 ID 和原有环境接线。')
-            : action === 'rename' ? '名称会同步到导航和标签页。' : '创建后打开编辑页，活动环境仍为「' + active + '」。'}</p>
+            : action === 'rename' ? '名称会同步到导航和标签页。' : '创建后打开对应环境并将其设为运行环境。'}</p>
         </>}
         {error && <p role="alert">{error}</p>}
         <footer><button type="button" onClick={close}>取消</button><button type="submit" className="mp-primary">{operation}</button></footer>
@@ -79,7 +79,7 @@ function PageDialog({ dialog, close, apply, active }) {
   </div>, document.body);
 }
 
-export default function WorkspaceNavigator({ pages, selected, active, editable, open, apply, resources, views, document, selectedId, locate, setActive }) {
+export default function WorkspaceNavigator({ pages, selected, active, editable, open, apply, resources, views, document, selectedId, locate, setActive, blockedReason }) {
   const [fold, setFold] = useState({ component: true, resource: true });
   const [dialog, setDialog] = useState(null);
   const [options, setOptions] = useState(null);
@@ -109,7 +109,7 @@ export default function WorkspaceNavigator({ pages, selected, active, editable, 
             <div className={'ws-entry' + (current ? ' selected' : '')}>
               {!!children.length && <button className="ws-child" aria-expanded={!!fold[key]} aria-label={'展开 ' + name}
                 onClick={() => toggle(key)}>{fold[key] ? '▾' : '▸'}</button>}
-              <button type="button" className="ws-open" title={sub?.id || name} aria-current={current ? 'page' : undefined}
+              <button type="button" className="ws-open" title={kind === "environment" && !running && blockedReason ? blockedReason : sub?.id || name} aria-current={current ? 'page' : undefined}
                 aria-label={'打开' + label + ' ' + name} draggable={!!sub && editable}
                 onDragStart={e => { e.dataTransfer.setData('application/orpheus-component', key); e.dataTransfer.effectAllowed = 'move'; }}
                 onClick={() => { setOptions(null); open(key); }}>

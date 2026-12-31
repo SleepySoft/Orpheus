@@ -46,11 +46,12 @@ export function restorePages(project, doc) {
   const keys = new Set([...envs.map(environmentKey), ...(doc.subcomponents || []).map(s => subViewKey(s.id))]);
   let previous;
   try { previous = JSON.parse(sessionStorage.getItem(cacheKey(project))); } catch { /* 忽略无效会话 */ }
-  const page = keys.has(previous?.page) ? previous.page : environmentKey(environmentName(doc));
-  const editor = isEnvironment(page) ? environmentOf(page) : previous?.editor;
+  // Disk is authoritative; legacy sessionStorage may contain an editor
+  // environment different from the saved execution environment.
+  const active = environmentKey(environmentName(doc));
+  const page = keys.has(previous?.page) && !isEnvironment(previous.page) ? previous.page : active;
   const tabs = Array.isArray(previous?.tabs) ? previous.tabs.filter(k => keys.has(k)) : [];
-  return { page, tabs: Array.from(new Set([...tabs, page])),
-    document: envs.includes(editor) ? switchEnvironment(doc, editor) : doc };
+  return { page, tabs: Array.from(new Set([...tabs, page])), document: doc };
 }
 
 // 环境页 ID 与实际画布 ID 不同：当前环境是实时 main，其他环境是已保存快照。

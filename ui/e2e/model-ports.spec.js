@@ -191,7 +191,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await page.getByLabel('环境名称').fill('部署');
     await page.getByRole('dialog').getByText('复制', { exact: true }).click();
     await expect(tab('环境 · 部署')).toHaveAttribute('aria-selected', 'true');
-    await expect(active).toHaveValue('默认环境');
+    await expect(active).toHaveValue('部署');
     await open();
     await page.locator('.mp-binding').first().getByText('断开').click();
     await button('检查当前环境').click();
@@ -239,11 +239,11 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await expect(page.locator('.mp-node')).toHaveCount(3);
     await save();
     await active.selectOption('音频回调');
-    await expect(model).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.ws-tab')).toHaveCount(3);
+    await expect(tab('环境 · 音频回调')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.ws-tab')).toHaveCount(4);
     await button('▶ 运行').click();
     await expect(page.locator('.editor-statusbar')).toContainText('运行成功', { timeout: 135000 });
-    await expect(model).toHaveAttribute('aria-selected', 'true');
+    await expect(tab('环境 · 音频回调')).toHaveAttribute('aria-selected', 'true');
     const saved = await (await request.get(url)).json();
     expect(saved.active_environment).toBe('音频回调');
     expect(saved.graph.nodes.map(n => n.id)).toContain('source');
@@ -254,6 +254,8 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     const position = saved.subcomponents[0].ports[0].model_port.position;
     expect(position).toEqual({ x: expect.any(Number), y: expect.any(Number) });
     await page.reload();
+    await expect(tab('环境 · 音频回调')).toHaveAttribute('aria-selected', 'true');
+    await model.click();
     await expect(model).toHaveAttribute('aria-selected', 'true');
     const restored = page.locator('.react-flow__node-modelPort').filter({ hasText: '麦克风' });
     await expect.poll(() => restored.evaluate((el, point) => {
@@ -270,7 +272,7 @@ test('模型端口编辑、环境切换、检查和独立导出', async ({ page,
     await page.locator('.mp-dialog [aria-label="关闭"]').click();
     await button('关闭标签：音频回调').click();
     await tab('环境 · 默认环境').click();
-    await expect(active).toHaveValue('音频回调');
+    await expect(active).toHaveValue('默认环境');
     await open();
     await button('检查当前环境').click();
     await expect(page.locator('.mp-dialog [role=status]')).toContainText('检查通过', { timeout: 20000 });

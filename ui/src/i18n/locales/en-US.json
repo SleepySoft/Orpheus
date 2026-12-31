@@ -2063,6 +2063,22 @@
     "运行时长": "Run time",
     "计划": "Planned",
     "达到计划时限，宿主停止": "Host stopped at planned time cap",
-    "仅清空显示；保留故障记录和日志文件": "Clear display only; preserve fault records and log files"
+    "仅清空显示；保留故障记录和日志文件": "Clear display only; preserve fault records and log files",
+    "运行环境": "Run environment",
+    "实际运行环境：{0}": "Actual runtime environment: {0}",
+    "本次请求环境：{0}（宿主未确认）": "Requested environment: {0} (unconfirmed by host)",
+    "打开环境即切换运行环境；检查、调试、运行和生成使用同一环境。": "Opening an environment changes the run target; check, debug, run and generation use it.",
+    "运行环境已切换为 {0}，保存或运行时将写入工程。": "Run environment switched to {0}. Saving or running will persist it.",
+    "运行期间不能切换环境，请先停止当前会话。": "Stop the current session before switching environments.",
+    "工程操作进行中，暂不能切换环境。": "Wait for the current operation before switching environments.",
+    "保存或加载进行中，请稍候再切换环境。": "Wait for saving or loading before switching environments.",
+    "当前工程不可编辑，无法切换运行环境。": "This project is not editable; the run environment cannot be changed.",
+    "运行或工程操作期间不能切换工程，请先停止或等待完成。": "Stop the session or wait for the current operation before switching projects.",
+    "运行或工程操作期间不能重新加载工程，请先停止或等待完成。": "Stop the session or wait for the current operation before reloading.",
+    "运行状态未确认，请先重新加载工程。": "Runtime status unconfirmed. Reload the project to retry.",
+    "无法确认当前设计版本与运行会话一致，请停止后重新加载。": "Cannot confirm that the design revision matches the session. Stop and reload.",
+    "设计与运行会话的一致性未确认，请停止后重新加载。": "Design/session match unconfirmed. Stop and reload.",
+    "当前运行或构建期间锁定图结构；仍可查看、移动布局和调整已声明的实时参数。": "Graph structure is locked during execution/build. Viewing, layout and declared realtime parameters are still available.",
+    "运行期间参数批量导入仅支持实时标量；批量调音请使用调音数据机制。": "Only realtime scalars can be imported during a session. Use tuning data for bulk tuning."
   }
 }
