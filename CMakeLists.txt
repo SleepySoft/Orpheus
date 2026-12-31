@@ -50,7 +50,13 @@ endif()
 add_subdirectory(orpheus_abi)
 
 if(ORPHEUS_BUILD_RUNTIME)
-    add_subdirectory(orpheus_runtime)
+    if(WIN32)
+        add_subdirectory(orpheus_runtime)
+    else()
+        # On POSIX the executable is build/orpheus_runtime (without .exe).
+        # A same-named binary subdirectory prevents the linker creating it.
+        add_subdirectory(orpheus_runtime runtime_objects)
+    endif()
 endif()
 
 if(ORPHEUS_BUILD_COMPONENTS)

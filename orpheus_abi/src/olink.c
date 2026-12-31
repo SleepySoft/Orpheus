@@ -1,4 +1,5 @@
 #include "orpheus_olink.h"
+#include <stddef.h>
 
 uint16_t olink_crc16(const uint8_t* data, uint16_t len) {
     uint16_t crc = 0xFFFFu;

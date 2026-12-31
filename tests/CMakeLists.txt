@@ -1109,3 +1109,13 @@ foreach(component audio_block_latch probe_bulk)
 endforeach()
 target_include_directories(feedback_components_smoke PRIVATE ${CMAKE_SOURCE_DIR}/orpheus_abi/include ${CMAKE_SOURCE_DIR}/components)
 add_test(NAME feedback_components_smoke COMMAND feedback_components_smoke)
+
+# These direct C DSP smoke tests use the standard math library. Unlike the
+# MSVC CRT, POSIX C linkers need it explicitly for their object-file references.
+if(UNIX)
+    foreach(math_test adaptive_fir_smoke coherence_matrix_smoke noise_detector_smoke
+            noise_detector_nlms_smoke noise_detector_ab_smoke mp3_in_smoke
+            sweep_record_smoke complex_power_smoke)
+        target_link_libraries(${math_test} PRIVATE m)
+    endforeach()
+endif()

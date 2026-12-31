@@ -39,7 +39,7 @@ static HotCommitResult commit(void* p)noexcept{
 struct MemoryProbe {
     uint8_t active[8],shadow[8];
     bool pending;
-    bool fail_after_write=false,fail_verify_backup=false;
+    bool fail_after_write,fail_verify_backup;
 };
 static bool backup_mem(void* context,uint8_t* dst,size_t n)noexcept{
     auto& m=*static_cast<MemoryProbe*>(context);
@@ -69,7 +69,7 @@ static bool verify_backup_mem(void* context,const uint8_t* data,size_t n)noexcep
 static HotMemoryWrite memop(MemoryProbe& t){return {&t,backup_mem,write_mem,verify_mem,restore_mem,verify_backup_mem};}
 static void mixed_transaction_test(){
     Target s{10,99,0,false,false};
-    MemoryProbe b{{1,2,3,4,5,6,7,8},{9,10,11,12,13,14,15,16},false};
+    MemoryProbe b{{1,2,3,4,5,6,7,8},{9,10,11,12,13,14,15,16},false,false,false};
     uint8_t next[8]={42,43,44,45,46,47,48,49},old[17];
     check(backup_mem(&b,old,sizeof(old)),"initial snapshot");
     {

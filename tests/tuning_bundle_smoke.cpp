@@ -25,6 +25,15 @@ static Bytes payload(unsigned groups=2, unsigned dtype=1, std::uint64_t v=0x3f80
     }
     return b;
 }
+// TargetSpec has default member initializers, so it is not a C++11 aggregate.
+static TargetSpec make_spec(const std::vector<std::string>& path, const std::string& slot,
+                            DType dtype, bool vector, std::size_t count,
+                            bool limited=false, double lo=0, double hi=0) {
+    TargetSpec spec;
+    spec.path=path;spec.slot=slot;spec.dtype=dtype;spec.vector=vector;spec.count=count;
+    spec.limited=limited;spec.lo=lo;spec.hi=hi;
+    return spec;
+}
 struct MockSink:DispatchSink {
     Bytes active={0x42}, staged;
     unsigned begins=0, stages=0, commits=0, aborts=0;
@@ -47,7 +56,7 @@ int main(){
     check(!select(out,{"a","b"},entries,err)&&entries.size()==1,"overlap");
     check(!select(out,{},entries,err)&&entries.size()==1,"empty selection rejected");
     check(!select(out,{"missing"},entries,err),"unknown ID");check(!select(out,{"a","a"},entries,err),"duplicate selection");
-    std::vector<TargetSpec> specs={TargetSpec{{"main","volume"},"gain",DType::F32,true,2}};
+    std::vector<TargetSpec> specs={make_spec({"main","volume"},"gain",DType::F32,true,2)};
     std::vector<Binding> bindings;
     check(prepare(out,out,{"a"},specs,bindings,err)&&bindings.size()==1,"prepare");
     check(!prepare(out,out,{},specs,bindings,err)&&bindings.size()==1,"prepare empty selection rejected");
@@ -86,7 +95,7 @@ int main(){
     auto malformed=wide;malformed.count=2;
     check(!pack_prepared({{&malformed,3}},16,arena,err)&&arena.arena==want,"pack shape all or none");
     check(!pack_prepared({{nullptr,0}},16,arena,err)&&arena.arena==want,"pack null all or none");
-    const std::vector<TargetSpec> cross_specs={{{"n"},"gain",DType::F32,false,1},{{"n"},"flags",DType::Bool,true,3}};
+    const std::vector<TargetSpec> cross_specs={make_spec({"n"},"gain",DType::F32,false,1),make_spec({"n"},"flags",DType::Bool,true,3)};
     PreparedPack dispatch;
     check(prepare_pack(cross,cross,{"A"},cross_specs,16,dispatch,err),err.c_str());
     check(!prepare_pack(cross,cross,{},cross_specs,16,dispatch,err)&&dispatch.arena.size()==7,"prepare pack empty selection rejected");
@@ -96,9 +105,9 @@ int main(){
     CompatibilityMatch match;
     PreparedPack portable;
     const std::vector<TargetSpec> changed_specs={
-        {{"n"},"gain",DType::F32,false,1,true,0.0,1.0},
-        {{"n"},"flags",DType::Bool,true,2},
-        {{"new"},"gain",DType::F32,false,1}};
+        make_spec({"n"},"gain",DType::F32,false,1,true,0.0,1.0),
+        make_spec({"n"},"flags",DType::Bool,true,2),
+        make_spec({"new"},"gain",DType::F32,false,1)};
     check(prepare_portable_pack(cross,wrong_identity,{"A"},changed_specs,16,portable,match,err),err.c_str());
     check(!match.fingerprint_matches&&match.matched==1&&match.incompatible==1&&match.model_only==1&&match.file_only==0,"portable type/shape intersection");
     check(portable.arena.size()==4&&portable.entries[0].target_index==0,"portable current binding");
