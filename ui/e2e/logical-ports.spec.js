@@ -43,6 +43,31 @@ test('public EHC model displays complex reference, baseband and weight without c
     boxes.push({id,port,...box});
   }
   console.log(JSON.stringify({unclippedLabels:boxes}));
+  for(const mode of ['compact','minimal']){
+    await page.locator('.canvas-style-picker select').selectOption(mode);
+    await expect(page.locator('.canvas-style-'+mode)).toBeVisible();
+    const compactBadge=(id,port)=>row(id,port).locator(mode==='minimal'?'.minimal-ch':'.ch-badge');
+    const checks=[['reference','out','复数流 · 24帧'],['demod','reference','复数流 · 24帧'],['demod','out','复数标量'],['weights','baseband','复数标量'],['weights','out','复数标量'],['synth','reference','复数流 · 24帧'],['synth','weight','复数标量']];
+    const actual=[];
+    for(const [id,port,label] of checks){
+      const el=compactBadge(id,port);await expect(el).toHaveText(label);await expect(el).toBeVisible();
+      const box=await el.evaluate(el=>{
+        const r=el.getBoundingClientRect(), parent=el.closest('[data-port]').getBoundingClientRect();
+        const range=document.createRange();range.selectNodeContents(el);const text=[...range.getClientRects()];
+        return {clientWidth:el.clientWidth,scrollWidth:el.scrollWidth,clientHeight:el.clientHeight,scrollHeight:el.scrollHeight,
+          left:r.left-parent.left,right:parent.right-r.right,
+          inside:text.every(t=>t.left>=Math.max(r.left,parent.left)-1&&t.right<=Math.min(r.right,parent.right)+1&&t.top>=r.top-1&&t.bottom<=r.bottom+1)};
+      });
+      actual.push({id,port,...box});
+      if(!box.inside||box.scrollWidth>box.clientWidth+1||box.scrollHeight>box.clientHeight+1)console.log(JSON.stringify({mode,actual}));
+      expect(box.scrollWidth,mode+' '+id+':'+port).toBeLessThanOrEqual(box.clientWidth+1);
+      expect(box.scrollHeight,mode+' '+id+':'+port).toBeLessThanOrEqual(box.clientHeight+1);
+      expect(box.inside,mode+' '+id+':'+port).toBe(true);
+    }
+    console.log(JSON.stringify({mode,actual}));
+    await expect(row('reference','out')).toHaveAttribute('title',/complex<f32>.*24帧.*48000Hz/);
+  }
+  await page.locator('.canvas-style-picker select').selectOption('classic');
   await b('构建与运行').click();
   const checked=page.waitForResponse(r=>r.url().endsWith(url+'/compile')&&r.request().method()==='POST');
   await page.getByRole('region',{name:'构建与运行菜单'}).getByRole('button',{name:'检查图',exact:true}).click();
