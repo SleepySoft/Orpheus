@@ -42,3 +42,5 @@
 18. [分频与任务释放](18_task_release/README.md) (Dry / Original / Pro)
 
 19. [EHC 单阶闭环教学](19_ehc_learning/README.md)：参考生成、IQ 解调、复数权值学习、合成；可编辑环境与真实因果闭环。
+
+20. [RNC 双通道闭环教学](20_rnc_learning/README.md)：ACC 历史、次级路径伴随误差投影、归一化权值学习和真实多通道声学闭环。

@@ -121,6 +121,17 @@ def test_software_examples_have_real_dual_path_results(family, filename):
         channels,rate,values=wav(directory/name)
         assert values and all(math.isfinite(v) for v in values)
         assert channels>0 and rate>0
+    if number==20 and filename=="project.yaml":
+        channels, rate, dry = wav(directory/"disturbance.wav")
+        _, _, residual = wav(directory/"residual.wav")
+        _, _, speaker = wav(directory/"speaker.wav")
+        assert (channels, rate, len(dry)) == (2, 2000, blocks*2)
+        assert len(residual) == len(speaker) == len(dry)
+        assert not any(speaker[:4])
+        tail = slice(blocks, blocks*2)
+        assert sum(x*x for x in residual[tail]) < .65**2 * sum(x*x for x in dry[tail])
+        assert probes(report,"updates","anc__weights")[-1][1] > 0
+        assert probes(report,"limit_hits","anc__weights")[-1][1] == 0
     if number==4 and filename=="project.yaml":
         channels,rate,values=wav(directory/"result.wav")
         assert (channels,rate,len(values))==(4,48000,750*128*4)

@@ -546,6 +546,18 @@
           "mode": "offline"
         }
       ]
+    },
+    {
+      "id": "20_rnc_learning",
+      "name": "RNC 双通道闭环教学",
+      "cases": [
+        {
+          "family": "20_rnc_learning",
+          "file": "project.yaml",
+          "title": "20 · RNC 双通道闭环教学",
+          "mode": "offline"
+        }
+      ]
     }
   ]
 }

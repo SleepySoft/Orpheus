@@ -1,0 +1,169 @@
+id: example.s20.rnc
+name: RNC · 双通道归一化学习
+version: 1.0.0
+abi_version: 7
+package_type: composite
+category: 示例模型
+interfaces:
+  acc:
+    direction: input
+    type: audio
+    sample_rate: 2000
+    block_size: 1
+    channels: 2
+    sample_format: f32
+    maps_to: history:in
+    model_port:
+      name: ACC 振动参考
+  mic:
+    direction: input
+    type: audio
+    sample_rate: 2000
+    block_size: 1
+    channels: 2
+    sample_format: f32
+    maps_to: adjoint:in
+    model_port:
+      name: MIC 实测残差
+  tick:
+    direction: input
+    type: trigger
+    maps_to: entry:in
+    model_port:
+      name: 统一时钟执行
+      drive:
+        mode: active
+        kind: periodic
+        reference_rate: 2000
+        period_frames: 1
+      requires:
+      - acc
+      - mic
+  spk:
+    direction: output
+    type: audio
+    sample_rate: 2000
+    block_size: 1
+    channels: 2
+    sample_format: f32
+    maps_to: synth:out
+    model_port:
+      name: SPK 反噪声
+  learning:
+    name: 学习使能
+    type: bool
+    update_policy: block_boundary
+    maps_to: weights:learning_enabled
+  estimate_scale:
+    name: 估计次级路径整体倍率
+    type: float
+    update_policy: block_boundary
+    maps_to: q_scale:gain
+graph:
+  nodes:
+  - id: entry
+    component: orpheus.builtin.trigger_divider
+    label: 同拍先读 W_old → 生成参考历史 → 误差投影 → 学习
+    params:
+      factor: 1
+      phase: 0
+    position:
+      x: 0
+      y: 120
+  - id: history
+    component: orpheus.builtin.sample_history
+    label: ACC 历史 X 与延迟 Xg
+    params:
+      channels: 2
+      length: 24
+      delay_samples: 3
+    position:
+      x: 360
+      y: -170
+  - id: synth
+    component: orpheus.builtin.history_matrix_dot
+    label: W_old × X → SPK
+    params:
+      references: 2
+      speakers: 2
+      length: 24
+      weight_columns: 48
+    position:
+      x: 1080
+      y: -170
+  - id: adjoint
+    component: orpheus.builtin.fir_matrix
+    label: Ŝ 的转置时间反向 FIR → q
+    params:
+      inputs: 2
+      outputs: 2
+      taps: 4
+      coefficients: -0.03,0.12,0.55,0,0,0.015,0.04,0,0.01,-0.035,0.08,0,-0.02,0.08,0.52,0
+    position:
+      x: 360
+      y: 380
+  - id: q_scale
+    component: orpheus.builtin.linear_gain
+    label: 估计次路倍率（q）
+    params:
+      channels: 2
+      gain: 1.0
+    position:
+      x: 720
+      y: 380
+  - id: slow
+    component: orpheus.builtin.trigger_divider
+    label: 每2拍学习一次（1 kHz）
+    params:
+      factor: 2
+      phase: 1
+    position:
+      x: 360
+      y: 120
+  - id: weights
+    component: orpheus.builtin.projected_nlms_weights
+    label: 对齐误差 q 与 Xg → NLMS → W_new
+    params:
+      references: 2
+      speakers: 2
+      length: 24
+      weight_columns: 48
+      step_size: 0.45
+      retention: 1.0
+      weight_limit: 1.0
+      learning_enabled: true
+    position:
+      x: 1080
+      y: 120
+  - id: q_snapshot
+    component: orpheus.builtin.audio_bulk_snapshot
+    label: 同拍 q 快照
+    params:
+      channels: 2
+      elements: 1
+    position:
+      x: 1080
+      y: 380
+  connections:
+  - from: entry:out
+    to: weights:read
+  - from: entry:out
+    to: history:run
+  - from: entry:out
+    to: adjoint:run
+  - from: entry:out
+    to: slow:in
+  - from: weights:out
+    to: synth:weights
+  - from: history:current
+    to: synth:history
+  - from: history:delayed
+    to: weights:history
+  - from: adjoint:out
+    to: q_scale:in
+  - from: q_scale:out
+    to: q_snapshot:in
+  - from: slow:out
+    to: weights:learn
+  - from: q_snapshot:out
+    to: weights:error

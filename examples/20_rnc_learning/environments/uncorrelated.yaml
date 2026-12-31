@@ -1,0 +1,365 @@
+sample_rate: 2000
+block_size: 1
+flow_mode: task_sequence
+target: win
+graph:
+  nodes:
+  - id: clock
+    component: orpheus.builtin.task_source
+    label: 2 kHz / 1样本 · 单一时钟
+    params:
+      period_frames: 1
+      duration_s: 30
+    position:
+      x: 0
+      y: 220
+  - id: acc
+    component: orpheus.builtin.white_noise
+    label: 双 ACC 宽带振动参考
+    params:
+      channels: 2
+      seed: 137
+      amplitude: 0.2
+    position:
+      x: 360
+      y: -340
+  - id: unrelated
+    component: orpheus.builtin.white_noise
+    label: 独立非相关环境噪声 v
+    params:
+      channels: 2
+      seed: 1097
+      amplitude: 0.04
+    position:
+      x: 360
+      y: 20
+  - id: primary
+    component: orpheus.builtin.fir_matrix
+    label: 真实主路径 P：2×2 FIR
+    params:
+      inputs: 2
+      outputs: 2
+      taps: 10
+      coefficients: 0,0,0,0,0,0.3,0.14,0,-0.05,0,0,0,0,0,0,0,0.08,0,-0.03,0,0,0,0,0,0,0,0,0.09,0.02,0,0,0,0,0,0,0.27,-0.11,0,0,0.04
+    position:
+      x: 720
+      y: -340
+  - id: dry_rms
+    component: orpheus.builtin.probe_rms
+    label: 未控制路噪 d
+    params:
+      channels: 2
+    position:
+      x: 1080
+      y: -340
+  - id: disturbance
+    component: orpheus.builtin.wav_out
+    label: 记录 d
+    params:
+      channels: 2
+      sample_rate: 2000
+      file_path: outputs/disturbance.wav
+    position:
+      x: 1440
+      y: -520
+  - id: reference
+    component: orpheus.builtin.wav_out
+    label: 记录 ACC x
+    params:
+      channels: 2
+      sample_rate: 2000
+      file_path: outputs/reference.wav
+    position:
+      x: 720
+      y: -650
+  - id: unrelated_noise
+    component: orpheus.builtin.wav_out
+    label: 记录独立 v
+    params:
+      channels: 2
+      sample_rate: 2000
+      file_path: outputs/unrelated_noise.wav
+    position:
+      x: 720
+      y: -30
+  - id: latch
+    component: orpheus.builtin.audio_block_latch
+    label: 上一拍 SPK 锁存（1样本）
+    params:
+      channels: 2
+      frames: 1
+    position:
+      x: 360
+      y: 660
+  - id: secondary
+    component: orpheus.builtin.fir_matrix
+    label: 真实次级路径 S：2×2 FIR
+    params:
+      inputs: 2
+      outputs: 2
+      taps: 3
+      coefficients: 0.55,0.12,-0.03,0.08,-0.035,0.01,0.04,0.015,0,0.52,0.08,-0.02
+    position:
+      x: 720
+      y: 660
+  - id: acoustic
+    component: orpheus.builtin.mixer
+    label: d + S*y
+    params:
+      channels: 2
+    position:
+      x: 1440
+      y: 660
+  - id: mic_mix
+    component: orpheus.builtin.mixer
+    label: MIC：d + S*y + v
+    params:
+      channels: 2
+    position:
+      x: 1800
+      y: 360
+  - id: mic_rms
+    component: orpheus.builtin.probe_rms
+    label: 实际 MIC 残差 RMS
+    params:
+      channels: 2
+    position:
+      x: 2160
+      y: 360
+  - id: spectrum
+    component: orpheus.builtin.probe_spectrum
+    label: MIC 频谱（第1通道）
+    params:
+      channels: 2
+      window_size: 256
+    position:
+      x: 2520
+      y: 20
+  - id: residual
+    component: orpheus.builtin.wav_out
+    label: 记录 MIC e
+    params:
+      channels: 2
+      sample_rate: 2000
+      file_path: outputs/residual.wav
+    position:
+      x: 2880
+      y: 20
+  - id: acc_pack
+    component: orpheus.builtin.matrix_mul
+    label: ACC 两路置入同拍帧
+    params:
+      rows: 4
+      cols: 2
+      matrix: 1,0,0,1,0,0,0,0
+    position:
+      x: 1440
+      y: -200
+  - id: mic_pack
+    component: orpheus.builtin.matrix_mul
+    label: MIC 两路置入同拍帧
+    params:
+      rows: 4
+      cols: 2
+      matrix: 0,0,0,0,1,0,0,1
+    position:
+      x: 2520
+      y: 360
+  - id: pair
+    component: orpheus.builtin.mixer
+    label: ACC 与 MIC 同拍交付
+    params:
+      channels: 4
+    position:
+      x: 2880
+      y: 360
+  - id: split_acc
+    component: orpheus.builtin.channel_router
+    label: 取 ACC 两路
+    params:
+      channels_in: 4
+      channels_out: 2
+      indices: 0,1
+    position:
+      x: 3240
+      y: 100
+  - id: split_mic
+    component: orpheus.builtin.channel_router
+    label: 取 MIC 两路
+    params:
+      channels_in: 4
+      channels_out: 2
+      indices: 2,3
+    position:
+      x: 3240
+      y: 450
+  - id: invoke
+    component: orpheus.builtin.trigger_divider
+    label: 统一时钟调用模型
+    params:
+      factor: 1
+      phase: 0
+    position:
+      x: 3240
+      y: 780
+  - id: anc
+    component: example.s20.rnc
+    label: 公共 RNC 模型
+    params: {}
+    position:
+      x: 3600
+      y: 350
+  - id: spk_rms
+    component: orpheus.builtin.probe_rms
+    label: SPK 反噪声 RMS
+    params:
+      channels: 2
+    position:
+      x: 3960
+      y: 350
+  - id: speaker
+    component: orpheus.builtin.wav_out
+    label: 记录 SPK y
+    params:
+      channels: 2
+      sample_rate: 2000
+      file_path: outputs/speaker.wav
+    position:
+      x: 4320
+      y: 20
+  - id: snapshot
+    component: orpheus.builtin.audio_bulk_snapshot
+    label: 记录下一拍 SPK 数据快照
+    params:
+      channels: 2
+      elements: 1
+    position:
+      x: 4320
+      y: 660
+  connections:
+  - from: clock:out
+    to: acc:tick
+  - from: clock:out
+    to: unrelated:tick
+  - from: clock:out
+    to: primary:run
+  - from: clock:out
+    to: latch:read
+  - from: clock:out
+    to: secondary:run
+  - from: clock:out
+    to: invoke:in
+  - from: clock:out
+    to: latch:commit
+  - from: acc:out
+    to: primary:in
+  - from: acc:out
+    to: reference:in
+  - from: acc:out
+    to: acc_pack:in
+  - from: unrelated:out
+    to: unrelated_noise:in
+  - from: unrelated:out
+    to: mic_mix:in1
+    propagate_drive: false
+  - from: primary:out
+    to: dry_rms:in
+  - from: dry_rms:out
+    to: disturbance:in
+  - from: dry_rms:out
+    to: acoustic:in0
+    propagate_drive: false
+  - from: latch:out
+    to: secondary:in
+  - from: secondary:out
+    to: acoustic:in1
+  - from: acoustic:out
+    to: mic_mix:in0
+  - from: mic_mix:out
+    to: mic_rms:in
+  - from: mic_rms:out
+    to: spectrum:in
+  - from: spectrum:out
+    to: residual:in
+  - from: mic_rms:out
+    to: mic_pack:in
+  - from: acc_pack:out
+    to: pair:in0
+    propagate_drive: false
+  - from: mic_pack:out
+    to: pair:in1
+  - from: pair:out
+    to: split_acc:in
+  - from: pair:out
+    to: split_mic:in
+  - from: split_acc:out
+    to: anc:acc
+  - from: split_mic:out
+    to: anc:mic
+  - from: invoke:out
+    to: anc:tick
+  - from: anc:spk
+    to: spk_rms:in
+  - from: spk_rms:out
+    to: speaker:in
+  - from: spk_rms:out
+    to: snapshot:in
+  - from: snapshot:out
+    to: latch:in
+workbench:
+  blocks: 60000
+  tracks:
+  - name: ACC参考 x
+    port: acc:out
+    channel: 0
+    every: 2
+  - name: 未控制扰动 d
+    port: dry_rms:out
+    channel: 0
+    every: 2
+  - name: MIC残差 e
+    port: mic_rms:out
+    channel: 0
+    every: 2
+  - name: SPK反噪 y
+    port: anc:spk
+    channel: 0
+    every: 2
+  - name: 误差投影 q
+    port: anc/q_scale:out
+    channel: 0
+    every: 2
+  - name: 当前 ACC 历史 X
+    port: anc/history:current
+    channel: 0
+    every: 20
+  - name: 对齐 ACC 历史 Xg
+    port: anc/history:delayed
+    channel: 0
+    every: 20
+  - name: 已发布 W_old
+    port: anc/weights:out
+    channel: 0
+    every: 20
+  probes:
+  - name: 权值范数
+    port: anc/weights:weight_norm
+    every: 10
+  - name: 参考能量
+    port: anc/weights:reference_energy
+    every: 10
+  - name: 梯度范数
+    port: anc/weights:gradient_norm
+    every: 10
+  - name: 学习率
+    port: anc/weights:effective_mu
+    every: 10
+  - name: 学习次数
+    port: anc/weights:learning_ticks
+    every: 10
+  - name: 权值限幅次数
+    port: anc/weights:limit_hits
+    every: 10
+  - name: 残差RMS
+    port: mic_rms:rms
+    every: 10

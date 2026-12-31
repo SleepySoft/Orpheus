@@ -1,0 +1,14 @@
+version: 0.1.0
+metadata:
+  name: 20 · RNC 双通道闭环教学
+  description: 公开伴随次级路径误差投影与归一化 LMS；双 ACC/MIC/SPK，真实可调声学闭环。
+models:
+- example.s20.rnc
+imports:
+- models/rnc.component.yaml
+active_environment: 匹配次路 · 双通道
+environment_files:
+  匹配次路 · 双通道: environments/matched.yaml
+  关闭学习: environments/disabled.yaml
+  估计次路反号: environments/reversed.yaml
+  独立非相关噪声: environments/uncorrelated.yaml
