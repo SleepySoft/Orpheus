@@ -996,6 +996,16 @@ def normalize_component_definition(raw: dict) -> dict:
             if is_array_parameter(value) or "bulk" in value:
                 item.setdefault("kind", "bulk")
                 item["bulk_slot"] = value.get("bulk", {}).get("slot_key", key)
+            elif (not item.get("kind") and not item.get("access")
+                  and not item.get("readonly") and item.get("readback")
+                  and not item.get("persistent") and not item.get("affects_signature")):
+                # A writable declarative scalar has a generated setting slot
+                # and setter by default. Legacy parameter catalogs infer a
+                # readback-only, non-persistent declaration as a probe when
+                # kind is absent. Normalize only this ambiguous DSL case;
+                # explicit read-only/probe/state and legacy parameters keep
+                # their existing semantics. Readback does not imply read-only.
+                item["kind"] = "setting"
             result["parameters"].append(item)
     symbols = component_symbols(raw)
     dynamic = raw.get("dynamic_interface")

@@ -1,0 +1,208 @@
+"""Regression: writable DSL readback and real EHC paced Bridge control.
+
+The native integration test is opt-in: ORPHEUS_EHC_LIVE_TEST=1.
+It builds a fresh public-only checkout under pytest tmp_path and leaves the
+developer's running server, workspace and normal build untouched.
+"""
+import copy
+import json
+import math
+import os
+import shutil
+import statistics
+import time
+from pathlib import Path
+
+import pytest
+import yaml
+
+from editor_client import EditorClient
+from orpheus_core.component_codegen import check_generated
+from orpheus_core.component_definition import normalize_component_definition
+from orpheus_core.compiler import GraphCompiler
+from orpheus_core.parameter_catalog import kind_of, id_kind_of
+from orpheus_core.project import ProjectLoader
+from orpheus_core.registry import Registry
+from orpheus_core.server.app import create_app
+from orpheus_core.subgraph import flatten_project
+
+ROOT = Path(__file__).resolve().parents[2]
+EXAMPLE = ROOT / "examples/19_ehc_learning"
+
+
+def test_declarative_readback_is_not_readonly():
+    raw = yaml.safe_load((ROOT / "components/orpheus/builtin/scalar_source/component.yaml").read_text(encoding="utf8"))
+    entry = raw["interfaces"]["value"]
+    assert entry["readback"] is True and "kind" not in entry
+    normalized = normalize_component_definition(raw)["parameters"][0]
+    assert normalized["kind"] == "setting"
+    assert id_kind_of(normalized) == "RTC"
+    # The existing legacy, non-DSL parameters inference is intentionally unchanged.
+    assert kind_of({"type": "float", "readback": True}) == "probe"
+    assert id_kind_of({"type": "float", "readback": True}) == "PROBE"
+    for access in ({"kind": "probe", "access": "read", "persistent": False},
+                   {"access": "read"}, {"readonly": True}):
+        readonly = copy.deepcopy(raw)
+        readonly["interfaces"]["value"].update(access)
+        p = normalize_component_definition(readonly)["parameters"][0]
+        assert kind_of(p) == "probe"
+    for patch in ({"persistent": True}, {"kind": "setting"}, {"access": "read_write"}):
+        explicitly_writable = copy.deepcopy(raw)
+        explicitly_writable["interfaces"]["value"].update(patch)
+        p = normalize_component_definition(explicitly_writable)["parameters"][0]
+        assert id_kind_of(p) == "RTC"
+    restart = copy.deepcopy(raw)
+    restart["interfaces"]["value"]["update_policy"] = "restart_required"
+    p = normalize_component_definition(restart)["parameters"][0]
+    assert id_kind_of(p) == "TUNE"
+
+
+def _live_doc():
+    d = yaml.safe_load((EXAMPLE / "project.yaml").read_text(encoding="utf8"))
+    d["active_environment"] = next(name for name, path in d["environment_files"].items()
+                                   if path.endswith("realtime_850.yaml"))
+    return d
+
+
+def test_ehc_live_control_ids_match_shell_registration():
+    registry = Registry([ROOT / "components"]); registry.scan()
+    project = ProjectLoader(registry).load_document(_live_doc(), EXAMPLE / "project.yaml")
+    plan = GraphCompiler(project.registry or registry).compile(flatten_project(project), backend="dynamic")
+    ids = {(e["node"], e["key"]): e for e in plan.id_map}
+    for node, key in (("anc__weights", "learning_enabled"), ("anc__weights", "step_size"),
+                      ("rpm", "value"), ("secondary_gain", "gain"), ("anc__demod", "cutoff_hz")):
+        assert ids[node, key]["kind"] == "RTC"
+        assert ids[node, key]["id"] >> 28 == 0
+    assert ids["anc__weights", "weight_norm"]["kind"] == "PROBE"
+    assert ids["mic_waveform", "waveform"]["kind"] == "PROBE"
+    for cname in ("scalar_source", "harmonic_weight_lms", "linear_gain", "iq_demodulator",
+                  "projected_nlms_weights", "white_noise"):
+        check_generated(registry.get("orpheus.builtin." + cname).manifest_path)
+
+
+@pytest.mark.skipif(os.environ.get("ORPHEUS_EHC_LIVE_TEST") != "1",
+                    reason="opt-in fresh native build and wall-clock paced run")
+def test_ehc_real_paced_live_api(tmp_path):
+    # A fresh source checkout and native build, not prewired fixture host mocks.
+    dest = tmp_path / "public"
+    dest.mkdir()
+    shutil.copy2(ROOT / "CMakeLists.txt", dest)
+    for folder in ("cmake", "orpheus_abi", "orpheus_runtime", "components", "third_party", "tests"):
+        shutil.copytree(ROOT / folder, dest / folder,
+                        ignore=shutil.ignore_patterns("build", "__pycache__"))
+    shutil.copytree(ROOT / "orpheus_core/orpheus_core", dest / "orpheus_core/orpheus_core",
+                    ignore=shutil.ignore_patterns("__pycache__"))
+    example = dest / "examples/19_ehc_learning"
+    shutil.copytree(EXAMPLE, example, ignore=shutil.ignore_patterns("build", "*.plan.json", "__pycache__"))
+    (example / "project.yaml").write_text(yaml.safe_dump(_live_doc(), allow_unicode=True, sort_keys=False),
+                                          encoding="utf8")
+
+    def ok(response):
+        assert response.is_success, response.text
+        return response.json()
+
+    def rms(a):
+        return math.sqrt(statistics.fmean(x*x for x in a))
+
+    def chronology_error(values, freq):
+        # Numerical recurrence of a continuous sampled sinusoid (cos/sin
+        # mixture of arbitrary phase), verifies ordering within each 85ms window.
+        a = 2 * math.cos(2 * math.pi * freq / 12000)
+        return max(abs(values[i] - a*values[i-1] + values[i-2]) for i in range(2, len(values)))
+
+    with EditorClient(create_app(dest)) as client:
+        base = "/api/projects/live"
+        ok(client.post("/api/projects", json={"name": "live", "from_example": "19_ehc_learning"}))
+        compiled = ok(client.post(base + "/compile", params={"backend": "dynamic"}))
+        plan = json.loads(Path(compiled["plan_path"]).read_text(encoding="utf8"))
+        assert plan["duration_frames"] == 14_400_000
+        for node in ("dry_waveform", "mic_waveform", "spk_waveform"):
+            assert plan["node_configs"][node]["port_signatures"]["in"]["sample_rate"] == 12000
+        keys = [("anc__weights", "learning_enabled"), ("anc__weights", "step_size"), ("rpm", "value")]
+        ids = {(e["node"], e["key"]): e["id"] for e in plan["id_map"] if e["kind"] == "RTC"}
+        initial = ok(client.post(base + "/run", params={"pace": True}))
+        assert initial["mode"] == "offline_live"
+        started = time.monotonic()
+        print("actual paced PID", initial["pid"], flush=True)
+
+        def status():
+            s = ok(client.get(base + "/rt/status"))
+            assert s["running"] and s["bridge_ready"], (s["exit_code"], s["logs"][-10:])
+            return s
+
+        def read(key):
+            return ok(client.post(base + "/rt/read", json={"id": ids[key]}))["value"]
+
+        def write(key, value):
+            # Name-based UI route, not direct Runtime setter or mock.
+            s = status()
+            ok(client.post(base + "/rt/param", json={"node": key[0], "param": key[1],
+                                                       "value": value, "session_id": s["session_id"]}))
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline:
+                actual = read(key)
+                if math.isclose(actual, value, abs_tol=1e-6):
+                    print("hot readback", key, actual, flush=True)
+                    return
+                time.sleep(.1)
+            pytest.fail(f"write not visible: {key} wanted {value} actual {actual}")
+
+        def capture(label, seconds, until=None):
+            deadline = time.monotonic() + seconds
+            last = None
+            while time.monotonic() < deadline:
+                probes = status()["probes"]
+                windows = [probes.get(n, {}).get("waveform", []) for n in
+                           ("dry_waveform", "mic_waveform", "spk_waveform")]
+                if all(len(w) == 1023 for w in windows):
+                    weight = probes.get("anc__weights", {})
+                    if all(key in weight for key in ("weight_norm", "updates", "effective_mu")):
+                        row = (time.monotonic() - started, *map(rms, windows),
+                               weight["weight_norm"], weight["updates"], weight["effective_mu"],
+                               probes.get("anc__reference", {}).get("frequency_hz"))
+                        last = (row, probes, windows)
+                        if until and until(row):
+                            print(label, row, flush=True)
+                            return last
+                time.sleep(.3)
+            assert last is not None, f"missing native scope data: {label}"
+            print(label, last[0], flush=True)
+            return last
+
+        learn, step, rpm = keys
+        try:
+            assert read(learn) is False
+            assert math.isclose(read(step), .002, abs_tol=1e-6) and read(rpm) == 850
+            off, probes, waves = capture("disabled startup", 3)
+            assert off[1] > .07 and abs(off[1] - off[2]) < .008 and off[3] < 1e-6
+            assert off[5] == 0
+            assert chronology_error(waves[0], 850*2/60) < 5e-5
+            assert len(probes["mic_spectrum"]["spectrum"]) == 1023
+
+            write(learn, 1)
+            learned, _, _ = capture("live convergence", 18,
+                                     lambda r: r[2] < r[1]*.23 and r[5] > 200)
+            assert learned[2] < learned[1]*.23 and learned[5] > 200
+            assert learned[4] > .15 and learned[3] > .1
+
+            write(step, 0)
+            frozen, _, _ = capture("frozen 1", 2)
+            frozen2, _, _ = capture("frozen 2", 2)
+            assert frozen[5] == frozen2[5] and abs(frozen[4] - frozen2[4]) < 1e-7
+
+            write(rpm, 1200)
+            shifted, _, waves = capture("live RPM 1200", 3)
+            assert abs(shifted[7] - 40) < 1e-3 and chronology_error(waves[0], 40) < 5e-5
+            write(step, .004)
+            relearn, probes, _ = capture("relearn", 12,
+                                           lambda r: r[5] > frozen2[5] + 100 and r[2] < r[1]*.25)
+            assert relearn[5] > frozen2[5] + 100 and relearn[2] < relearn[1]*.25
+            counts = {n: {k: probes[n][k] for k in ("underflows", "overflows")}
+                      for n in ("dry_observe_rate", "mic_observe_rate", "spk_observe_rate")}
+            assert all(v == 0 for c in counts.values() for v in c.values()), counts
+            print("attenuation dB", 20*math.log10(learned[2]/off[2]), "resampling", counts, flush=True)
+        finally:
+            stopped = ok(client.post(base + "/rt/stop"))
+            assert stopped["exit_code"] == 0 and not stopped["running"]
+            assert not ok(client.get(base + "/rt/status"))["running"]
+            print("cleanly stopped PID", stopped["pid"], flush=True)
