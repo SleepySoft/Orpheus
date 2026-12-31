@@ -65,6 +65,25 @@ test('缩放普通/谱图/多路组件后端口随边框，保存重开并拖动
     for(const p of ['out0','out1']) await checkSide('split',p,'right');
     await checkEdge('split','out0','sink0','in');await checkEdge('split','out1','sink1','in');
     const savedSize=await size('spectrum');
+    // User-selected geometry must also remain stable as high-DPI bitmap
+    // resolution changes; zoom back out before opening/saving the next view.
+    const zoom=()=>page.locator('.react-flow__viewport').evaluate(el=>new DOMMatrixReadOnly(getComputedStyle(el).transform).a);
+    const originalZoom=await zoom();
+    for(let i=0;i<20 && await zoom()<1.95;i++) {
+      await page.locator('.react-flow__controls-zoomin').click();
+      await page.waitForTimeout(180);
+      expect((await size('spectrum')).width).toBeCloseTo(savedSize.width,0);
+      expect((await size('spectrum')).height).toBeCloseTo(savedSize.height,0);
+      await checkSide('spectrum','out','right');
+    }
+    expect(await zoom()).toBeGreaterThan(1.95);
+    for(let i=0;i<20 && await zoom()>originalZoom*1.01;i++){
+      await page.locator('.react-flow__controls-zoomout').click();
+      await page.waitForTimeout(180);
+      expect((await size('spectrum')).width).toBeCloseTo(savedSize.width,0);
+      expect((await size('spectrum')).height).toBeCloseTo(savedSize.height,0);
+    }
+    await checkEdge('spectrum','out','gain','in');
     await page.getByRole('button',{name:'保存',exact:true}).click();
     await expect(page.getByText('已保存 '+name,{exact:false})).toBeVisible();
     const saved=await (await request.get(url)).json();

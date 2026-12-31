@@ -327,7 +327,6 @@ export default function Plot({
       <canvas
         ref={canvasRef}
         className="plot-canvas"
-        style={{ width: '100%', height: '100%', display: 'block', borderRadius: 4 }}
         onPointerMove={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
           setHover({ x: event.clientX - rect.left, y: event.clientY - rect.top });
