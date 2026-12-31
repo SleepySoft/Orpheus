@@ -369,7 +369,10 @@ def test_snapshot_shape(session):
     snap = s.snapshot()
     assert set(snap) == {"running", "exit_code", "started_at", "logs", "probes", "bridge",
                          "faults", "fault_ready", "fault_supported", "fault_query_error", "endpoint_faulted",
-                         "session_id", "fault_final_complete", "fault_final_error"}
+                         "session_id", "fault_final_complete", "fault_final_error",
+                         "log_start_seq", "log_end_seq"}
+    assert snap["log_start_seq"] >= 0
+    assert snap["log_end_seq"] - snap["log_start_seq"] == len(snap["logs"])
     assert snap["faults"] == [] and not snap["fault_ready"]
     assert not snap["fault_supported"] and snap["fault_query_error"] is None
     assert snap["running"] is True and snap["exit_code"] is None
