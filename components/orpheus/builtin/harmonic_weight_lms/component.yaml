@@ -21,6 +21,8 @@ interfaces:
     sample_format: f32
     channels: 1
     block_size: 2
+    semantic: vector
+    shape: [2]
     process: false
     timing: latest
   frequency:
@@ -29,6 +31,9 @@ interfaces:
     sample_format: f32
     channels: 1
     block_size: 1
+    semantic: scalar
+    shape: []
+    unit: Hz
     process: false
     timing: latest
   learn:
@@ -41,6 +46,8 @@ interfaces:
     sample_format: f32
     channels: 1
     block_size: 2
+    semantic: vector
+    shape: [2]
     drive_port_no: 1
   step_size:
     export: true

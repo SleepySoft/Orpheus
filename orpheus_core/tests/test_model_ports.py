@@ -316,3 +316,94 @@ def test_model_timing_uses_definition_without_environment(loader):
     assert not timing["clock_tree_capabilities"]["instance_task_release"]
     with pytest.raises(CompileError, match="没有找到模型"):
         preview_static_timing(p, p.registry, "missing")
+
+
+# Values at a model boundary have an independent lifecycle from audio blocks.
+def _state_contract_inputs(semantic="scalar", shape=None, initial=850.0, **overrides):
+    from orpheus_core.model_ports import contract
+    if shape is None:
+        shape = []
+    import math
+    state = {"origin": "m:rpm", "endpoint": "inner:rpm", "direction": "input",
+             "signature": {"type": "bulk", "sample_format": "f32", "channels": 1,
+                           "block_size": math.prod(shape), "timing": "latest", "process": False,
+                           "semantic": semantic, "shape": shape, **overrides},
+             "model_port": {"initial": initial}}
+    tick = {"origin": "m:tick", "endpoint": "inner:run", "direction": "input",
+            "signature": {"type": "trigger"},
+            "model_port": {"drive": {"kind": "periodic", "reference_rate": 48000, "period_frames": 24}}}
+    return contract, [state, tick]
+
+
+@pytest.mark.parametrize("semantic,shape,initial", [
+    ("scalar", [], 850.0), ("vector", [3], [1, 2, 3]),
+    ("matrix", [2, 2], [1, 2, 3, 4]),
+])
+def test_state_model_contract_no_audio_timing(semantic, shape, initial):
+    contract, bindings = _state_contract_inputs(semantic, shape, initial)
+    ports = contract("m", bindings)
+    assert ports["rpm"]["initial"] == initial
+    assert ports["rpm"]["owner"] == "tick"
+    assert ports["rpm"]["shape"] == shape
+    assert ports["rpm"]["timing"] == "latest"
+    assert "sample_rate" not in ports["rpm"]
+    assert ports["tick"]["requires"] == []
+
+
+@pytest.mark.parametrize("fault", ["rate", "shape", "process", "timing", "initial", "nan", "owner", "requires", "dtype", "multi", "storage"])
+def test_state_model_contract_rejects_invalid_state(fault):
+    from copy import deepcopy
+    contract, rows = _state_contract_inputs()
+    state, tick = rows
+    if fault == "rate":
+        state["signature"]["sample_rate"] = 48000
+    elif fault == "shape":
+        state["signature"]["shape"] = [1]
+    elif fault == "process":
+        state["signature"]["process"] = True
+    elif fault == "timing":
+        state["signature"]["timing"] = "sync"
+    elif fault == "initial":
+        state["model_port"].pop("initial")
+    elif fault == "nan":
+        state["model_port"]["initial"] = float("nan")
+    elif fault == "owner":
+        state["model_port"]["owner"] = "missing"
+    elif fault == "requires":
+        tick["model_port"]["requires"] = ["rpm"]
+    elif fault == "dtype":
+        state["signature"]["sample_format"] = "i32"
+    elif fault == "storage":
+        state["signature"].update(channels=129, semantic="vector", shape=[129])
+        state["model_port"]["initial"] = [0.0] * 129
+    elif fault == "multi":
+        second = deepcopy(tick)
+        second.update(origin="m:other", endpoint="other:run")
+        rows.append(second)
+    with pytest.raises(CompileError):
+        contract("m", rows)
+
+
+@pytest.mark.parametrize("backend", ["dynamic", "generated"])
+def test_ehc_state_model_boundary_compiles_without_pcm_adapter(loader, backend):
+    from orpheus_core.model_ports import compile_model_plan
+    project = loader.load(ROOT / "examples/19_ehc_learning/project.yaml")
+    plan = GraphCompiler(project.registry).compile(flatten_project(project), backend=backend)
+    assert plan.node_configs["rpm"]["component"] == "orpheus.builtin.scalar_source"
+    assert not any(node in plan.node_configs for node in ("pair", "split_pair", "mp0_check_rpm", "mp0_read_rpm"))
+    assert plan.node_configs["anc__reference"]["port_signatures"]["rpm"]["type"] == "bulk"
+    _, isolated, ports = compile_model_plan(project, "example.s19.ehc", target="win")
+    assert ports["rpm"]["semantic"] == "scalar"
+    assert isolated.node_configs["supply_rpm"]["component"] == "orpheus.builtin.scalar_source"
+    assert isolated.node_configs["supply_rpm"]["params"]["value"] == 850.0
+    assert "rpm" not in ports["tick"]["requires"]
+
+
+
+def test_ehc_state_source_must_publish_before_first_model_read(loader):
+    project = loader.load(ROOT / "examples/19_ehc_learning/project.yaml")
+    link = next(c for c in project.graph.connections if str(c.to_ref) == "rpm:tick")
+    project.graph.connections.remove(link)
+    project.graph.connections.append(link)
+    with pytest.raises(CompileError, match="rpm.*anc__reference"):
+        compile_env(project)

@@ -1,0 +1,27 @@
+id: orpheus.builtin.state_array_source
+name: 状态数组源
+category: 控制
+palette_level: advanced
+description: 固定维度的 f32 latest 状态源；默认状态从初值加载，宿主通过现有 BULK 数据槽更新，并在下一次触发发布全量数组。
+version: 1.0.0
+abi_version: 7
+package_type: source
+algorithm: {lifecycle: [validate, prepare, reset]}
+interfaces:
+  tick: {direction: input, type: trigger, process: true}
+  out: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", drive_port_no: 1}
+  channels: {export: true, name: 通道数, type: int, default: 1, range: [1, 128], update_policy: restart_required, affects_signature: true}
+  elements: {export: true, name: 每通道元素数, type: int, default: 1, range: [1, 1024], update_policy: restart_required, affects_signature: true}
+  initial_values:
+    export: true
+    name: 初始状态（逗号分隔）
+    type: string
+    default: "0"
+    capacity: 32768
+    widget: text
+    kind: bulk
+    update_policy: restart_required
+    shape: ["param:elements", "param:channels"]
+    bulk: {sample_format: f32, capacity: 1024, storage: algorithm.values, slot_key: values, double_bank: true, update_policy: block_boundary}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

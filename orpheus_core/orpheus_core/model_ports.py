@@ -1,6 +1,7 @@
 """模型端口声明、环境对接和独立模型编译。"""
 from __future__ import annotations
 
+import math
 import re
 from copy import deepcopy
 from dataclasses import replace
@@ -56,6 +57,42 @@ def contract(instance, bindings):
             if sig.get("sample_format", "f32") != "f32" or port["channels"] * port["block_size"] > 8192:
                 raise CompileError(f"模型端口 {instance}:{key} 需要交错 f32，每块不超过 8192 个样本")
             port.update(sample_format="f32", samples=port["channels"] * port["block_size"])
+        elif kind == "bulk":
+            # A value payload has storage extents, not a sampling cadence. The
+            # consumer's task determines when it reads the latest publication.
+            for field, limit in (("channels", 128), ("block_size", 1024)):
+                v = sig.get(field)
+                if type(v) is not int or not 1 <= v <= limit:
+                    raise CompileError(f"模型状态端口 {instance}:{key} 的 {field} 必须为 1 到 {limit} 的整数")
+                port[field] = v
+            count = port["channels"] * port["block_size"]
+            if sig.get("sample_format", "f32") != "f32" or count > 1024 or "sample_rate" in sig:
+                raise CompileError(f"模型状态端口 {instance}:{key} 需要 f32、至多 1024 个元素且不声明采样率")
+            semantic, shape = sig.get("semantic"), sig.get("shape")
+            rank = {"scalar": 0, "vector": 1, "matrix": 2}.get(semantic)
+            if (rank is None or not isinstance(shape, list) or len(shape) != rank
+                    or any(type(x) is not int or x < 1 for x in shape)
+                    or math.prod(shape) != count):
+                raise CompileError(f"模型状态端口 {instance}:{key} 需要明确 semantic/shape，且元素数量匹配存储")
+            if semantic == "scalar" and (port["channels"], port["block_size"]) != (1, 1):
+                raise CompileError(f"模型状态端口 {instance}:{key} 标量存储必须为 1×1")
+            port.update(sample_format="f32", samples=count, semantic=semantic, shape=shape)
+            if "unit" in sig:
+                port["unit"] = sig["unit"]
+            if port["direction"] == "input":
+                if sig.get("timing") != "latest" or sig.get("process") is not False:
+                    raise CompileError(f"模型状态输入 {instance}:{key} 必须是非驱动 latest")
+                initial = m.get("initial")
+                values = [initial] if semantic == "scalar" else initial
+                if (not isinstance(values, list) or len(values) != count
+                        or any(type(x) not in (float, int) or not -3.4028234663852886e38 <= x <= 3.4028234663852886e38
+                               for x in values)):
+                    raise CompileError(f"模型状态输入 {instance}:{key} 需要数量匹配的有限 f32 initial")
+                port.update(timing="latest", process=False, initial=initial)
+                if "owner" in m:
+                    port["owner"] = m["owner"]
+            elif sig.get("timing", "sync") != "sync":
+                raise CompileError(f"模型状态输出 {instance}:{key} 必须显式发布，不声明 latest")
         elif kind == "trigger":
             if b["direction"] == "input":
                 drive = m.get("drive", {})
@@ -93,6 +130,13 @@ def contract(instance, bindings):
             used.add(key)
     if inputs - used:
         raise CompileError(f"模型 {instance} 音频输入未指定驱动：{sorted(inputs - used)}")
+    for key, port in ports.items():
+        if port["type"] != "bulk" or port["direction"] != "input":
+            continue
+        owner = port.get("owner", drives[0]["id"] if len(drives) == 1 else None)
+        if not isinstance(owner, str) or owner not in {p["id"] for p in drives}:
+            raise CompileError(f"模型状态输入 {instance}:{key} 需要指定有效 owner Task")
+        port["owner"] = owner
     validate_drives(instance, ports)
     return ports
 
@@ -133,7 +177,12 @@ def bind_environment(project, *, host_replay=False):
             links = [c for c in graph.connections if str(c.to_ref) == endpoint]
             if len(links) != 1:
                 raise CompileError(f"模型端口 {instance}:{key} 必须且只能绑定一个来源")
-            if (str(links[0].from_ref), endpoint) in graph.drive_barriers:
+            if port["type"] == "bulk":
+                # State changes never invoke the model; an explicit trigger
+                # remains the only task entry. Existing latest task safety
+                # checks still prohibit direct cross-Task connections.
+                graph.drive_barriers.add((str(links[0].from_ref), endpoint))
+            elif (str(links[0].from_ref), endpoint) in graph.drive_barriers:
                 raise CompileError(f"模型端口 {instance}:{key} 不允许关闭交付")
             incoming[key] = links[0]
         for key, tick in ports.items():
@@ -194,6 +243,38 @@ def bind_environment(project, *, host_replay=False):
     return replace(project, graph=graph, tasks=tasks), entries, deliveries, adapter_sources
 
 
+def validate_state_bindings(project, task_flow, model_entries):
+    """Validate ownership and startup order after Task assignment.
+
+    Latest permits differing publication cadences, not shared memory races or
+    reading a value that has never been published. The environment is
+    responsible for the first valid publication; task order must allow it.
+    """
+    groups = {}
+    for binding in project.interface_bindings:
+        if binding.get("model_port") is not None:
+            groups.setdefault(binding["instance"], []).append(binding)
+    entries = {key: node for node, key, _ in model_entries}
+    for instance, bindings in groups.items():
+        for port in contract(instance, bindings).values():
+            if port["type"] != "bulk" or port["direction"] != "input":
+                continue
+            target = PortRef.parse(port["endpoint"]).node_id
+            owner = entries.get(f"{instance}:{port['owner']}")
+            if (not task_flow or owner not in task_flow.roots or target not in task_flow.roots
+                    or task_flow.roots[owner] != task_flow.roots[target]):
+                raise CompileError(f"模型状态输入 {instance}:{port['id']} 与 owner Task 不一致")
+            link = next(c for c in project.graph.connections if str(c.to_ref) == port["endpoint"])
+            source = link.from_ref.node_id
+            if source not in task_flow.roots or task_flow.roots[source] != task_flow.roots[target]:
+                raise CompileError(f"模型状态输入 {instance}:{port['id']} 不支持隐式跨 Task")
+            # Enforce preparation before the first read. Latest publications
+            # after that point need not match the task's cadence.
+            if task_flow.cadences[source][1] > task_flow.cadences[target][1]:
+                raise CompileError(f"模型状态输入 {instance}:{port['id']} 首次发布晚于首次读取")
+            task_flow.require_before(source, target)
+
+
 def compile_model_plan(project, model_id, target="auto", *, paths=None):
     """只用模型定义及其依赖构造独立调用入口，不继承当前环境节点和时钟。"""
     from .subgraph import _flatten_project
@@ -214,6 +295,20 @@ def compile_model_plan(project, model_id, target="auto", *, paths=None):
         tasks[root] = Task(root, root, spec["reference_rate"], spec["period_frames"])
         graph.nodes[root] = Node(root, "orpheus.builtin.task_source", task=root,
                                  params={"period_frames": spec["period_frames"]})
+        for key, port in ports.items():
+            if port.get("owner") != tick["id"] or port["type"] != "bulk":
+                continue
+            name = "supply_" + key
+            if port["semantic"] == "scalar":
+                component = "orpheus.builtin.scalar_source"
+                params = {"value": port["initial"]}
+            else:
+                component = "orpheus.builtin.state_array_source"
+                params = {"channels": port["channels"], "elements": port["block_size"],
+                          "initial_values": ",".join(str(x) for x in port["initial"])}
+            graph.nodes[name] = Node(name, component, task=root, params=params)
+            graph.connections.extend([Connection(PortRef(root, "out"), PortRef(name, "tick")),
+                                      Connection(PortRef(name, "out"), PortRef("model", key))])
         for key in tick["requires"]:
             name = "supply_" + key
             graph.nodes[name] = Node(name, "orpheus.builtin.host_audio", task=root,
@@ -228,6 +323,9 @@ def compile_model_plan(project, model_id, target="auto", *, paths=None):
         if port["type"] == "audio":
             graph.nodes[name] = Node(name, "orpheus.builtin.host_audio",
                                      params={"channels": port["channels"], "mode": 1})
+        elif port["type"] == "bulk":
+            graph.nodes[name] = Node(name, "orpheus.builtin.probe_bulk",
+                                     params={"channels": port["channels"], "elements": port["block_size"]})
         else:
             graph.nodes[name] = Node(name, "orpheus.builtin.trigger_divider", params={"factor": 1, "phase": 0})
         graph.connections.append(Connection(PortRef("model", key), PortRef(name, "in")))

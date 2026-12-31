@@ -13,6 +13,8 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+from orpheus_core.port_metadata import PORT_METADATA
+
 MAX_BYTES = 128 * 1024 * 1024
 MAX_TRACKS = 32
 MAX_VALUES = 32768
@@ -49,7 +51,8 @@ def observation_targets(plan) -> list[dict[str, Any]]:
                 modes.insert(0, "publication")
             targets.append(dict(node=node, kind=direction, name=port, dtype=dtype,
                                 channels=channels, frames=frames, signal_type=sig["type"],
-                                component=cfg["component"], modes=modes))
+                                component=cfg["component"], modes=modes,
+                                **{key: sig[key] for key in (*PORT_METADATA, "timing") if key in sig}))
     for row in getattr(plan, "model_releases", []):
         if row["policy"] == "direct":
             targets.append(dict(node=row["root"], kind="task", name=row["target_task"], dtype="u64",

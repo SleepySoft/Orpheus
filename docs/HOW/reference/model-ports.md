@@ -282,3 +282,35 @@ model_port:
     request: {from: 'capture:payload', sequence: sequence, to: 'slow/packet:payload', ready: ready}
     response: {from: 'slow/levels:payload', sequence: sequence, to: 'consume:payload', ready: ready}
 ```
+
+
+## 模型状态端口
+
+RPM、设备状态和算法控制量通常是某一时刻的数值，不是以音频采样率不断产生的样本。模型端口可以声明固定 f32 标量、向量或矩阵，通过既有 BULK 最新值数据连接输入，不需要转化为 PCM。
+
+```yaml
+interfaces:
+  rpm:
+    direction: input
+    type: bulk
+    sample_format: f32
+    channels: 1           # 既有 ABI 存储尺寸，不是音频通道
+    block_size: 1
+    timing: latest
+    process: false
+    semantic: scalar
+    shape: []
+    unit: rpm
+    maps_to: reference:rpm
+    model_port:
+      name: RPM
+      initial: 850.0
+```
+
+`shape: []` 表示一个标量，`[N]` 表示向量，`[R,C]` 表示行优先矩阵。逻辑元素数等于 `channels × block_size`，不声明 `sample_rate`。状态输入的 `initial` 是独立模型启动默认值；数组/矩阵使用同元素数的平坦列表。单驱动模型自动确定 owner，多驱动模型设置 `model_port.owner` 为实际读取此值的驱动端口 ID。输出状态不需要 initial，发布仍由算法明确执行。
+
+环境图应使用标量源（例如 `orpheus.builtin.scalar_source`，`value` 可在块边界热修改）或其他匹配的生产者。先发布状态，再提供本拍 MIC 等采样数据，最后触发模型。状态不列入 trigger 的音频 `requires`，只更新缓冲，不驱动组件、也不制造人工采样数据。源可每拍或较低频率更新，消费者读取最近一次有效发布。同一任务通过显式调用顺序保证首值；不同任务需要独立快照/事务桥，不能把 `latest` 当作线程安全同步。
+
+独立模型入口生成 `ORPHEUS_STATE_<port>_ELEMENTS`、`orpheus_model_set_<port>(const float *values, uint32_t count)`，调用方可以在初始化后、串行 Task 调用之间按需更新状态，缺省使用声明值。状态输出使用 `orpheus_model_published_<port>()` 和 `orpheus_model_read_<port>(float *values, uint32_t count)`；`published` 表示最近一次所属任务的发布次数，状态读取保留最近一次实际发布的值，不因本拍没有新发布而失效。首次发布前不可读取。状态 API 不要求音频 seq，不触发模型；非有限输入或元素数不符应被拒绝。音频 `submit`、`trigger`、`read` 保持原先行为。首版不支持任意跨线程并发操作、变长状态和非 f32 模型状态边界。
+
+例如 [EHC 学习模型](../../../examples/19_ehc_learning/README.md) 的 RPM 仅一个 f32 数值，MIC/SPK 是真实采样流，环境直接绑定三者，不再为了 RPM 合成音频或合并拆分通道。

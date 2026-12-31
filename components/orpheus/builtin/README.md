@@ -43,7 +43,7 @@ python scripts/update_builtin_component_index.py
 
 <!-- BEGIN GENERATED BUILTIN CATALOG -->
 
-当前 **140 个内置组件**：68 个常用、71 个高级、1 个隐藏兼容项。
+当前 **142 个内置组件**：69 个常用、72 个高级、1 个隐藏兼容项。
 可见与可新建还取决于目标平台；此页不包含项目定制组件与归档实现。
 
 ### 节拍与触发（6）
@@ -276,7 +276,7 @@ python scripts/update_builtin_component_index.py
 | --- | --- | --- | --- | --- | --- |
 | [串口访问桥（旧入口）](uart_link/README.md) | `uart_link` | 非音频组件：生成 OLINK 串口访问桥；半双工由主机轮询观测，全双工可主动上报 | — | 声明项 | 隐藏兼容 / 无平台限制 |
 
-### 控制（5）
+### 控制（7）
 
 | 组件 README | 短 ID | 用途 | 时钟 | 调试候选 | 展示 / 平台 |
 | --- | --- | --- | --- | --- | --- |
@@ -285,5 +285,7 @@ python scripts/update_builtin_component_index.py
 | [阈值越限](threshold_cross/README.md) | `threshold_cross` | 施密特比较器：每个 tick 采样 in（f32） | — | 未列入 | 常用 / 无平台限制 |
 | [逻辑门](logic_gate/README.md) | `logic_gate` | i32 门控逻辑运算：0与、1或、2异或、3与非、4或非、5非（仅取 a） | — | 未列入 | 常用 / 无平台限制 |
 | [参数源](parameter_source/README.md) | `parameter_source` | 由显式驱动调用，通过控制线提供保存的浮点、整数与布尔参数 | — | 原图 | 常用 / 无平台限制 |
+| [标量状态源](scalar_source/README.md) | `scalar_source` | 按显式触发发布当前标量值；一个 f32 状态值，非音频采样信号，可在块边界热更新 | — | 未列入 | 常用 / 无平台限制 |
+| [状态数组源](state_array_source/README.md) | `state_array_source` | 固定维度的 f32 latest 状态源；默认状态从初值加载，宿主通过现有 BULK 数据槽更新，并在下一次触发发布全量数组 | — | 未列入 | 高级 / 无平台限制 |
 
 <!-- END GENERATED BUILTIN CATALOG -->

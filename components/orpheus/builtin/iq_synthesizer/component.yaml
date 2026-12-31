@@ -7,7 +7,7 @@ abi_version: 7
 package_type: source
 description: 同拍旧复幅值 U 已提交后，参考 cos/sin 驱动实际输出 Re(U·R)，不学习、不更新系数。
 interfaces:
-  weight: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 2, process: false}
+  weight: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 2, semantic: vector, shape: [2], process: false}
   reference: {direction: input, type: audio, sample_format: f32, channels: 2, process: true}
   out: {direction: output, type: audio, sample_format: f32, channels: 1, drive_port_no: 1}
   applied_re: {export: true, name: U实部（本块使用）, type: float, default: 0.0, kind: probe, access: read, readback: true, persistent: false, update_policy: immediate}

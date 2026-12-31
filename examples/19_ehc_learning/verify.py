@@ -27,27 +27,44 @@ def rms(samples):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--reuse-built", action="store_true", help="Reuse DLLs from a successful current-source dual-path run of example 19")
+    parser.add_argument("--native-build", type=Path, help="Use a current-source native CMake build containing all EHC DLLs and both runners")
     args = parser.parse_args()
+    reuse = args.reuse_built or args.native_build is not None
     project_file = ROOT / "examples/19_ehc_learning/project.yaml"
     names = list(yaml.safe_load(project_file.read_text(encoding="utf-8"))["environment_files"])
     work = ROOT / "build/ehc-learning-verification"
-    runner = ROOT / "build/tests/example_series_runner.exe"
-    libraries = ROOT / "build/example-runs/19_ehc_learning-project/libraries"
-    if not args.reuse_built:
+    native = args.native_build.resolve() if args.native_build else ROOT / "build"
+    runner = native / "tests/example_series_runner.exe"
+    hot_runner = native / "tests/ehc_learning_runner.exe"
+    libraries = native / "components" if args.native_build else ROOT / "build/example-runs/19_ehc_learning-project/libraries"
+    if not reuse:
         cmake(["cmake", "--build", ROOT / "build", "--target", "example_series_runner", "ehc_learning_runner"])
     results = []
     for idx, name in enumerate(names):
         out = work / str(idx)
         out.mkdir(parents=True, exist_ok=True)
         project, registry = load(project_file, out, environment=name)
-        if idx == 0 and not args.reuse_built:
+        if idx == 0 and not reuse:
             plan, plan_path, libraries = dynamic(project, registry, out)
         else:
             plan = GraphCompiler(registry).compile(project, backend="dynamic")
             plan_path = out / "plan.json"
             plan_path.write_text(json.dumps(plan.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
         profile = yaml.safe_load((project_file.parent / list(yaml.safe_load(project_file.read_text(encoding="utf-8"))["environment_files"].values())[idx]).read_text(encoding="utf-8"))["workbench"]
-        assert len(workbench_profile(plan, observation_targets(plan), profile, project.interface_bindings)["tracks"]) >= 13
+        tracks = workbench_profile(plan, observation_targets(plan), profile, project.interface_bindings)["tracks"]
+        assert len(tracks) >= 14 and any(t["reference"] == "rpm:out" and t["signal_type"] == "bulk" for t in tracks)
+        rpm_signature = plan.node_configs["anc__reference"]["port_signatures"]["rpm"]
+        assert rpm_signature["type"] == "bulk" and rpm_signature["channels"] == 1 and rpm_signature["frames"] == 1
+        assert rpm_signature["semantic"] == "scalar" and rpm_signature["shape"] == [] and rpm_signature["unit"] == "rpm"
+        for node, port in (("anc__reference", "frequency"), ("anc__weights", "frequency")):
+            sig = plan.node_configs[node]["port_signatures"][port]
+            assert (sig["semantic"], sig["shape"], sig["unit"]) == ("scalar", [], "Hz")
+        for node, port in (("anc__demod", "out"), ("anc__weights", "baseband"),
+                           ("anc__weights", "out"), ("anc__synth", "weight")):
+            sig = plan.node_configs[node]["port_signatures"][port]
+            assert (sig["semantic"], sig["shape"]) == ("vector", [2])
+        assert plan.node_configs["rpm"]["component"] == "orpheus.builtin.scalar_source"
+        assert not {"pair", "split_pair"} & set(plan.node_configs)
         result = checked([runner, plan_path, libraries, "24", "12000",
                           "anc__weights", "weight_re", "anc__weights", "weight_im",
                           "anc__weights", "learning_ticks", "anc__weights", "limit_hits",
@@ -80,7 +97,7 @@ def main():
     plan = GraphCompiler(registry).compile(project, backend="dynamic")
     plan_path = hot_dir / "plan.json"
     plan_path.write_text(json.dumps(plan.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(checked([ROOT / "build/tests/ehc_learning_runner.exe", plan_path, libraries], cwd=hot_dir).stdout)
+    print(checked([hot_runner, plan_path, libraries], cwd=hot_dir).stdout)
     (work / "result.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 

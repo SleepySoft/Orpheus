@@ -57,13 +57,15 @@ typedef struct orpheus_builtin_quadrature_oscillator_OutputTrigger {
 
 enum {
     ORPHEUS_BUILTIN_QUADRATURE_OSCILLATOR_INPUT_IN = 0,
-    ORPHEUS_BUILTIN_QUADRATURE_OSCILLATOR_INPUT_RUN = 1,
+    ORPHEUS_BUILTIN_QUADRATURE_OSCILLATOR_INPUT_RPM = 1,
+    ORPHEUS_BUILTIN_QUADRATURE_OSCILLATOR_INPUT_RUN = 2,
 };
 #define ORPHEUS_BUILTIN_QUADRATURE_OSCILLATOR_DRIVE_FREQUENCY UINT32_C(1)
 #define ORPHEUS_BUILTIN_QUADRATURE_OSCILLATOR_DRIVE_OUT UINT32_C(2)
 #define ORPHEUS_BUILTIN_QUADRATURE_OSCILLATOR_DRIVE_TICK UINT32_C(3)
 typedef struct orpheus_builtin_quadrature_oscillator_IO {
     orpheus_builtin_quadrature_oscillator_InputF32 in;
+    orpheus_builtin_quadrature_oscillator_InputF32 rpm;
     orpheus_builtin_quadrature_oscillator_InputTrigger run;
     orpheus_builtin_quadrature_oscillator_OutputF32 frequency;
     orpheus_builtin_quadrature_oscillator_OutputF32 out;

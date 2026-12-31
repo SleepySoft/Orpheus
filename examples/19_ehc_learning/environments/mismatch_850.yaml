@@ -14,13 +14,10 @@ graph:
       x: 0
       y: 300
   - id: rpm
-    component: orpheus.builtin.host_tone
-    label: 可编辑 RPM / 宿主供数
+    component: orpheus.builtin.scalar_source
+    label: 可编辑 RPM 标量状态
     params:
-      channels: 1
-      frequency: 1.0
-      amplitude: 0.0
-      offset: 850.0
+      value: 850.0
     position:
       x: 330
       y: -120
@@ -190,29 +187,14 @@ graph:
     position:
       x: 3420
       y: 480
-  - id: pair
-    component: orpheus.builtin.interleave
-    label: 同拍配对 RPM、MIC
-    params:
-      channels: 2
-    position:
-      x: 3080
-      y: 0
-  - id: split_pair
-    component: orpheus.builtin.deinterleave
-    label: 双输入同拍交付（不改变数值）
-    params:
-      channels: 2
-    position:
-      x: 3420
-      y: 0
   connections:
   - from: clock:out
     to: rpm:tick
   - from: rpm:out
-    to: disturbance_reference:in
+    to: disturbance_reference:rpm
+    propagate_drive: false
   - from: rpm:out
-    to: pair:in0
+    to: anc:rpm
     propagate_drive: false
   - from: clock:out
     to: disturbance_reference:run
@@ -244,12 +226,6 @@ graph:
   - from: mic_spectrum:out
     to: mic_rec:in
   - from: mic_rms:out
-    to: pair:in1
-  - from: pair:out
-    to: split_pair:in
-  - from: split_pair:out0
-    to: anc:rpm
-  - from: split_pair:out1
     to: anc:mic
   - from: anc:spk
     to: spk_rms:in
@@ -268,6 +244,9 @@ graph:
 workbench:
   blocks: 12000
   tracks:
+  - name: RPM 最新标量
+    port: rpm:out
+    channel: 0
   - name: 主路径扰动 d
     port: dry_rms:out
     channel: 0

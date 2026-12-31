@@ -2,7 +2,6 @@
 #include "orpheus_runtime/runtime.h"
 #include <cmath>
 #include <cstdio>
-#include <vector>
 #define CHECK(x) do {if (!(x)) {std::fprintf(stderr,"%d: %s\n",__LINE__,#x);return 1;}} while(0)
 int main(int argc,char** argv) {
     CHECK(argc==3);
@@ -29,15 +28,16 @@ int main(int argc,char** argv) {
     };
     for (int i=0;i<4000;i++) CHECK(rt.process_block(24)==ORPHEUS_OK);
     CHECK(check_advance(850.f*2/60));
-    CHECK(set("rpm","offset",3000.f)==ORPHEUS_OK);
+    CHECK(set("rpm","value",3000.f)==ORPHEUS_OK);
     CHECK(check_advance(100));
-    CHECK(std::abs(f("rpm","offset")-3000)<1e-4);
+    CHECK(std::abs(f("rpm","value")-3000)<1e-4);
     for (int i=0;i<4000;i++) CHECK(rt.process_block(24)==ORPHEUS_OK);
-    CHECK(set("rpm","offset",850.f)==ORPHEUS_OK);
+    CHECK(set("rpm","value",850.f)==ORPHEUS_OK);
     CHECK(check_advance(850.f*2/60));
-    std::vector<float> values(24,1200.f);
-    CHECK(rt.submit_audio("rpm","in",values.data(),values.size())==ORPHEUS_OK);
+    CHECK(set("rpm","value",1200.f)==ORPHEUS_OK);
     CHECK(check_advance(40));
+    CHECK(check_advance(40)); // latest state persists; no PCM packet or ready flag
+    CHECK(set("rpm","value",850.f)==ORPHEUS_OK);
     CHECK(check_advance(850.f*2/60));
     CHECK(set("disturbance_gain","gain",0.1f)==ORPHEUS_OK);
     CHECK(set("secondary_gain","gain",0.4f)==ORPHEUS_OK);
@@ -46,6 +46,6 @@ int main(int argc,char** argv) {
     CHECK(std::abs(f("disturbance_gain","gain")-.1f)<1e-6);
     CHECK(std::abs(f("secondary_gain","gain")-.4f)<1e-6);
     CHECK(std::abs(f("anc__weights","estimated_gain")-.4f)<1e-6);
-    std::puts("Runtime RPM 850->3000->850, injected 1200 RPM, phase continuity and gain edits verified.");
+    std::puts("Runtime RPM 850->3000->850, latest state 1200 RPM, phase continuity and gain edits verified.");
     return 0;
 }

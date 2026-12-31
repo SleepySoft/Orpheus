@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from orpheus_core.port_metadata import PORT_METADATA, resolve_port_metadata, validate_port_metadata
+
 import copy
 import json
 import math
@@ -58,7 +60,7 @@ _TOP = {"id", "trigger_cadence", "graph_role", "name", "version", "abi_version",
         "codegen_template", "bridge_config", "dynamic_interface"}
 _PORT = {"name", "direction", "type", "sample_format", "channels", "block_size", "sample_rate",
          "process", "drive_port_no", "drive_divide", "count", "description", "layout", "frame_size",
-         "timing", "optional", "allow_unready", "host_binding", "ui_role"}
+         "timing", "optional", "allow_unready", "host_binding", "ui_role", *PORT_METADATA}
 _PARAM = {"export", "tune", "name", "type", "default", "range", "update_policy", "affects_signature", "readback",
           "persistent", "unit", "count", "shape", "capacity", "bindable", "control_source",
           "kind", "description", "widget", "options", "options_source", "readonly", "file_ext",
@@ -503,6 +505,19 @@ def _validate(raw):
             if field in item:
                 _string(item[field], loc + "." + field)
         if port:
+            try:
+                validate_port_metadata(item)
+            except ValueError as exc:
+                _fail(str(exc), loc)
+            for dim in item.get("shape", []):
+                if isinstance(dim, str):
+                    for attr in re.findall(r"param:([A-Za-z][A-Za-z0-9_]*)", dim):
+                        parameter = interfaces.get(attr, {})
+                        if (parameter.get("type") != "int" or is_array_parameter(parameter)
+                                or not parameter.get("affects_signature")
+                                or _parameter_default(parameter) < 1
+                                or parameter.get("range", [1])[0] < 1):
+                            _fail("shape 参数必须引用 affects_signature 的正整数参数", loc + ".shape")
             if item.get("ui_role", "primary") not in ("primary", "auxiliary"):
                 _fail("ui_role must be primary or auxiliary", loc + ".ui_role")
             if item.get("direction") not in {"input", "output"}:
@@ -816,6 +831,22 @@ def _validate(raw):
             payload = default_signature(key, "block_size")
             if size is not None and payload is not None and payload % size:
                 _fail("frame_size 必须整除默认载荷长度", f"interfaces.{key}.frame_size")
+    for key, item in interfaces.items():
+        if "direction" not in item or "shape" not in item:
+            continue
+        def dimension(expr):
+            if type(expr) is int:
+                return expr
+            result = 1
+            for atom in expr.split("*"):
+                result *= (_parameter_default(interfaces[atom[6:]]) if atom.startswith("param:") else int(atom))
+            return result
+        channels = default_signature(key, "channels") if "channels" in item else 1
+        frames = default_signature(key, "block_size") if "block_size" in item else 1
+        try:
+            resolve_port_metadata(item, dimension, channels * frames if channels is not None and frames is not None else None)
+        except ValueError as exc:
+            _fail(str(exc), f"interfaces.{key}.shape")
     slot_keys = set()
     for key, item in interfaces.items():
         if "direction" in item:

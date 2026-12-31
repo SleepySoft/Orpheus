@@ -107,6 +107,7 @@ class ControlConnection:
 COMPOSITE_PORT_CONTRACT = (
     "type", "sample_format", "format", "channels", "block_size", "sample_rate",
     "layout", "frame_size", "timing", "process", "drive_port_no",
+    "semantic", "shape", "unit",
 )
 
 

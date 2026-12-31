@@ -20,6 +20,10 @@ def _model_header(model_id, ports, releases, declarations, output_tasks):
               ' * 提交或入口预检失败可纠正后重试。执行失败须 teardown 后重新 init。',
               *([' * 音频为交错 f32，count 是整块样本数（通道数 × 每通道帧数）。']
                 if any(p['type'] == 'audio' for p in ports.values()) else []),
+              *([' * 状态为固定形状 f32（输入须 finite）：初始化使用声明的默认值，set 修改下次任务发布的 latest 状态。',
+                 ' * count 必须精确等于 ELEMENTS；set/read 在任务外串行调用，不参与音频 seq/ready；非线程安全。',
+                 ' * 状态输出首次发布后一直可读；published 报告最近所属任务新发布次数（可以为 0）。']
+                if any(p['type'] == 'bulk' for p in ports.values()) else []),
               ' */', declarations['init'], declarations['teardown']]
     tasks = [p for p in ports.values() if "drive" in p]
     incoming = {r["target"]: r for r in releases}
@@ -65,6 +69,15 @@ def _model_header(model_id, ports, releases, declarations, output_tasks):
                       f"enum {{ {prefix}_CHANNELS = {p['channels']}, {prefix}_FRAMES = {p['block_size']},",
                       f"       {prefix}_RATE_HZ = {p['sample_rate']}, {prefix}_SAMPLES = {p['samples']} }};"])
 
+    def state(p):
+        key = p['id']
+        count = p['channels'] * p['block_size']
+        shape = p.get('shape')
+        shape_text = 'scalar' if shape == [] else ' × '.join(map(str, shape or [count]))
+        unit = (' | ' + _label(p['unit'])) if p.get('unit') else ''
+        lines.extend([f"/* {key} ({_label(p['name'])}) | {shape_text} | f32{unit} | count = {count} */",
+                      f"enum {{ ORPHEUS_STATE_{key}_ELEMENTS = {count} }};"])
+
     for p in tasks:
         key, d = p['id'], p['drive']
         lines += ['', f"/* 任务 {key} | {_label(p['name'])} */",
@@ -73,6 +86,10 @@ def _model_header(model_id, ports, releases, declarations, output_tasks):
         for name in p['requires']:
             audio(ports[name])
             lines.append(declarations['submit_' + name])
+        for name, port in ports.items():
+            if port['type'] == 'bulk' and port['direction'] == 'input' and port['owner'] == key:
+                state(port)
+                lines.append(declarations['set_' + name])
         if key in incoming:
             lines += [f"/* 交付 on_{incoming[key]['release']} 的原始请求，输入使用 request.sequence。 */",
                       declarations['run_' + key], '/* 仅供旧图级处理器使用，具名回调模式下拒绝此入口。 */']
@@ -85,11 +102,13 @@ def _model_header(model_id, ports, releases, declarations, output_tasks):
         lines.append(f"/* 发布任务 {output_tasks[key]} */")
         if p['type'] == 'audio':
             audio(p)
+        elif p['type'] == 'bulk':
+            state(p)
         else:
             kind = '任务释放' if 'release' in p else '普通触发输出'
             lines.append(f"/* {kind} {key} ({_label(p['name'])}) */")
         lines.append(declarations['published_' + key])
-        if p['type'] == 'audio':
+        if p['type'] in ('audio', 'bulk'):
             lines.append(declarations['read_' + key])
     return [*lines, '', '#ifdef __cplusplus', '}', '#endif']
 
@@ -135,6 +154,8 @@ def export_model(project, model_id, output, root, target="auto"):
     declarations = {}
     output_tasks = {}
     code = ['\n#include "orpheus_model.h"', 'static int mp_active;']
+    if any(p['type'] == 'bulk' for p in ports.values()):
+        code += ['#include <math.h>', '#include "orpheus_control.h"']
     reset = []
     demo = ['#include "orpheus_model.h"']
     deferred = {}
@@ -164,6 +185,27 @@ def export_model(project, model_id, output, root, target="auto"):
                     *(["if (mp_notifying) return ORPHEUS_ERR_PROCESSING;"] if releases else []),
                     f"if (!mp_active || !mp_published_{key}) return ORPHEUS_ERR_PROCESSING;",
                     f'return orpheus_audio_read("capture_{key}", "out", samples, count);'])
+            elif port["type"] == "bulk":
+                count = port["channels"] * port["block_size"]
+                code.append(f"static int mp_has_state_{key};")
+                reset.append(f"mp_has_state_{key} = 0;")
+                function(f"int orpheus_model_read_{key}(float* values, uint32_t count)", [
+                    *(["if (mp_notifying) return ORPHEUS_ERR_PROCESSING;"] if releases else []),
+                    f"if (!mp_active || !mp_has_state_{key}) return ORPHEUS_ERR_PROCESSING;",
+                    f"if (!values || count != {count}u) return ORPHEUS_ERR_INVALID_ARG;",
+                    f'return orpheus_control_get_bulk("capture_{key}", "values", values, count);'])
+        elif port["type"] == "bulk":
+            count = port["channels"] * port["block_size"]
+            write = [f'return orpheus_control_write_bulk("supply_{key}", "values", values, count);']
+            if port.get("semantic") == "scalar" or port.get("shape") == []:
+                write = ["OrpheusValue v = {0};", "v.type = ORPHEUS_VALUE_FLOAT;", "v.value.f32 = values[0];",
+                         f'return orpheus_control_set_value("supply_{key}", "value", v);']
+            function(f"int orpheus_model_set_{key}(const float* values, uint32_t count)", [
+                *(["if (mp_notifying) return ORPHEUS_ERR_PROCESSING;"] if releases else []),
+                "if (!mp_active) return ORPHEUS_ERR_PROCESSING;",
+                f"if (!values || count != {count}u) return ORPHEUS_ERR_INVALID_ARG;",
+                "for (uint32_t i = 0; i < count; ++i)",
+                "    if (!isfinite(values[i])) return ORPHEUS_ERR_INVALID_ARG;", *write])
 
     for key, tick in ports.items():
         if "drive" not in tick:
@@ -214,6 +256,8 @@ def export_model(project, model_id, output, root, target="auto"):
                     calls = "sequence_" + generator._sanitized_node_id(target)
                 trigger.extend([f"mp_published_{out} = 0;", f"uint64_t before_{out} = {calls};"])
                 published.append(f"mp_published_{out} = {calls} - before_{out};")
+                if port["type"] == "bulk":
+                    published.append(f"if (mp_published_{out}) mp_has_state_{out} = 1;")
         trigger += [f'int rc = orpheus_graph_process_task_{sym}({task["block_size"]}u);',
                     "if (rc) { mp_active = 0; return rc; }", *published, "return ORPHEUS_OK;"]
         entry = f"int orpheus_model_trigger_{key}(uint64_t seq)"

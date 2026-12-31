@@ -7,14 +7,19 @@ category: 示例模型
 interfaces:
   rpm:
     direction: input
-    type: audio
-    sample_rate: 48000
-    block_size: 24
+    type: bulk
+    block_size: 1
     channels: 1
     sample_format: f32
-    maps_to: reference:in
+    semantic: scalar
+    shape: []
+    unit: rpm
+    timing: latest
+    process: false
+    maps_to: reference:rpm
     model_port:
-      name: RPM 数值流
+      name: RPM 标量状态
+      initial: 850.0
   mic:
     direction: input
     type: audio
@@ -37,7 +42,6 @@ interfaces:
         reference_rate: 48000
         period_frames: 24
       requires:
-      - rpm
       - mic
   spk:
     direction: output

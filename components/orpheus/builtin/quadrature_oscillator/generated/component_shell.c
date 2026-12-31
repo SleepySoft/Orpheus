@@ -4,6 +4,7 @@
 
 static const OrpheusPort ports[] = {
     {.id="in", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
+    {.id="rpm", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
     {.id="run", .direction=ORPHEUS_PORT_INPUT, .type=ORPHEUS_PORT_TRIGGER, .sample_format=ORPHEUS_FORMAT_F32, .channels=0, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
     {.id="frequency", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_BULK, .sample_format=ORPHEUS_FORMAT_F32, .channels=1, .sample_rate=0, .block_size=1, .is_variable=false, .channels_param=NULL},
     {.id="out", .direction=ORPHEUS_PORT_OUTPUT, .type=ORPHEUS_PORT_AUDIO, .sample_format=ORPHEUS_FORMAT_F32, .channels=2, .sample_rate=0, .block_size=0, .is_variable=false, .channels_param=NULL},
@@ -20,7 +21,7 @@ static const OrpheusParameter params[] = {
 
 static const OrpheusComponentDescriptor descriptor = {
     .id="orpheus.builtin.quadrature_oscillator", .version="1.0.0", .abi_version=7,
-    .ports=ports, .port_count=5,
+    .ports=ports, .port_count=6,
     .params=params, .param_count=5,
     .state_size=sizeof(orpheus_builtin_quadrature_oscillator_State), .alignment=_Alignof(orpheus_builtin_quadrature_oscillator_State),
     .scratch_size=0, .latency_samples=0,
@@ -211,10 +212,22 @@ static int process(void* state, const OrpheusProcessContext* ctx) {
         ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
         return ORPHEUS_ERR_INVALID_ARG;
     io.in.samples=io.in.buffer ? (const float*)io.in.buffer->data : NULL;
-    io.run.input_index=1;
-    if (ctx->inputs && ctx->input_count>(1) && ctx->inputs[1])
+    double _orpheus_payload_rpm=(double)(1);
+    if (!isfinite(_orpheus_payload_rpm) || _orpheus_payload_rpm < 1
+            || _orpheus_payload_rpm > UINT32_MAX || _orpheus_payload_rpm != (uint32_t)_orpheus_payload_rpm)
         return ORPHEUS_ERR_INVALID_ARG;
-    io.run.delivery=ctx->trigger_input==(1) ? ctx->delivery : NULL;
+    io.rpm.input_index=1;
+    io.rpm.buffer=(ctx->inputs && ctx->input_count > (1)) ? ctx->inputs[1] : NULL;
+    if (!valid_buffer(io.rpm.buffer, (uint32_t)(1),
+        ORPHEUS_FORMAT_F32, sizeof(float), _Alignof(float)))
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.rpm.samples=io.rpm.buffer ? (const float*)io.rpm.buffer->data : NULL;
+    if (io.rpm.buffer && io.rpm.buffer->frame_count != (uint32_t)_orpheus_payload_rpm)
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.run.input_index=2;
+    if (ctx->inputs && ctx->input_count>(2) && ctx->inputs[2])
+        return ORPHEUS_ERR_INVALID_ARG;
+    io.run.delivery=ctx->trigger_input==(2) ? ctx->delivery : NULL;
     if (io.run.delivery && io.run.delivery->buffer) return ORPHEUS_ERR_INVALID_ARG;
     double _orpheus_payload_frequency=(double)(1);
     if (!isfinite(_orpheus_payload_frequency) || _orpheus_payload_frequency < 1

@@ -142,6 +142,9 @@
           "channels": { "type": ["integer", "string"] },
           "sample_rate": { "type": ["integer", "string"] },
           "block_size": { "type": ["integer", "string"] },
+          "semantic": {"enum": ["scalar", "vector", "matrix"]},
+          "shape": {"type": "array", "maxItems": 2, "items": {"oneOf": [{"type": "integer", "minimum": 1, "maximum": 4294967294}, {"type": "string", "pattern": "^(?:param:[A-Za-z][A-Za-z0-9_]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))*|[1-9][0-9]*(?:\\*(?:param:[A-Za-z][A-Za-z0-9_]*|[1-9][0-9]*))+)$"}]}},
+          "unit": {"type": "string", "minLength": 1, "maxLength": 128},
           "layout": { "type": "string", "minLength": 1, "description": "非音频数据布局标识；连接两端须完全相同，不隐式转换" },
           "frame_size": { "type": ["integer", "string"], "minimum": 0, "description": "非音频数组内部的分帧长度；须整除 block_size，0 表示整个数组为一帧；连接两端须相同" },
           "count": { "type": ["integer", "string"], "description": "Variable pin count expression, e.g. param:channels; port is replicated as <id>0..<id>N-1" },
@@ -163,6 +166,8 @@
           "model_port": {
             "type": "object",
             "properties": {
+              "initial": {"oneOf": [{"type": "number"}, {"type": "array", "minItems": 1, "maxItems": 1024, "items": {"type": "number"}}]},
+              "owner": {"type": "string", "minLength": 1},
               "name": { "type": "string" },
               "position": {
                 "type": "object", "required": ["x", "y"],
@@ -191,6 +196,11 @@
           "bulk_slot": false
         },
         "allOf": [
+          {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}, {"required": ["unit"]}]}, "then": {"required": ["type"], "properties": {"type": {"const": "bulk"}}}},
+          {"if": {"anyOf": [{"required": ["semantic"]}, {"required": ["shape"]}]}, "then": {"required": ["semantic", "shape"]}},
+          {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "scalar"}}}, "then": {"properties": {"shape": {"minItems": 0, "maxItems": 0}}}},
+          {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "vector"}}}, "then": {"properties": {"shape": {"minItems": 1, "maxItems": 1}}}},
+          {"if": {"required": ["semantic"], "properties": {"semantic": {"const": "matrix"}}}, "then": {"properties": {"shape": {"minItems": 2, "maxItems": 2}}}},
           {
             "if": { "required": ["host_binding"] },
             "then": { "properties": { "type": { "const": "audio" } } }

@@ -1,0 +1,15 @@
+id: orpheus.builtin.scalar_source
+name: 标量状态源
+category: 控制
+palette_level: common
+version: 1.0.0
+abi_version: 7
+package_type: source
+description: 按显式触发发布当前标量值；一个 f32 状态值，非音频采样信号，可在块边界热更新。
+algorithm: {lifecycle: [set_parameter]}
+interfaces:
+  tick: {name: 触发, direction: input, type: trigger, process: true}
+  out: {name: 标量状态, direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, semantic: scalar, shape: [], drive_port_no: 1}
+  value: {export: true, name: 当前状态值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
+memory: {alignment: 8}
+execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}
