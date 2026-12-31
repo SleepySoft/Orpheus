@@ -433,6 +433,8 @@ def create_app(project_root: Path, *,
             session.uses_audio_device = device
             session.uses_local_component_build = Path(argv[0]).resolve().is_relative_to((root / "build").resolve())
             try:
+                if hasattr(session, "bind_parameter_aliases"):
+                    session.bind_parameter_aliases(getattr(plan, "parameter_aliases", []))
                 rt_sessions.adopt(name, session)
             except Exception:
                 session.close()
@@ -2375,6 +2377,8 @@ def create_app(project_root: Path, *,
         )
         try:
             session.connect(expected_graph_hash=plan.bridge_identity["graph_hash"], expected_id_map_hash=plan.bridge_identity["id_map_hash"])
+            if hasattr(session, "bind_parameter_aliases"):
+                session.bind_parameter_aliases(getattr(plan, "parameter_aliases", []))
             rt_sessions.adopt(name, session)
         except RuntimeError as exc:
             session.close()
@@ -2435,6 +2439,8 @@ def create_app(project_root: Path, *,
                 log_sink.close()
             raise
         try:
+            if hasattr(session, "bind_parameter_aliases"):
+                session.bind_parameter_aliases(getattr(plan, "parameter_aliases", []))
             rt_sessions.adopt(name, session)
         except RuntimeError as exc:
             session.close()

@@ -106,7 +106,7 @@ import ApplicationTemplateDialog from './ApplicationTemplateDialog';
 import { viewEntry } from './identityUtils';
 import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
-import { liveTarget, readTarget, targetKind, runtimeAddress, matchesRuntimeValue, sendLiveParameter } from './liveParameter';
+import { liveTarget, parameterAddress, targetKind, runtimeAddress, matchesRuntimeValue, sendLiveParameter } from './liveParameter';
 import { interfaceState, initialInterfaceUi, updateInterfaceUi, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
 import { t as $t, useLocale } from './i18n';
 
@@ -1337,36 +1337,45 @@ function Editor() {
     if (!current || !sessionId || !rtRef.current.running || !editingActiveRef.current
         || rtRef.current.sessionId !== sessionId) return {};
     const seq = ++runtimeReadSequence.current;
-    const unique = [...new Map(targets.map(t => [runtimeAddress(t), t])).values()];
+    const unique = [...new Map(targets.map(t => [runtimeAddress(t.origin || t), t])).values()];
     const active = () => currentProjectRef.current === current && rtRef.current.running
       && rtRef.current.sessionId === sessionId && editingActiveRef.current;
-    const results = {};
+    const results = {}, origins = {};
     for (let i = 0; i < unique.length && active(); i += 64) {
       const batch = unique.slice(i, i + 64);
       let entries;
       try {
-        const reply = await api.rtReadParameters(current, batch, sessionId);
+        const reply = await api.rtReadParameters(current, batch.map(t => t.origin || {node:t.node,key:t.key}), sessionId);
         if (!active() || reply?.session_id !== sessionId) return {};
         entries = reply.entries;
         if (!Array.isArray(entries)) throw Error('missing runtime readback');
       } catch (error) {
-        entries = batch.map(t => ({ ...t, error: api.errorDetail(error) }));
+        entries = batch.map(t => ({ ...(t.origin || t), error: api.errorDetail(error) }));
       }
       for (const target of batch) {
         const key = runtimeAddress(target);
-        const entry = entries.find(e => e.node === target.node && e.key === target.key);
-        results[key] = { target, seq, ...(entry && !entry.error && Object.prototype.hasOwnProperty.call(entry, 'value')
-          ? { value: entry.value, kind: entry.kind, ready: true }
-          : { error: entry?.error || $t('未获得宿主读回'), ready: false }) };
+        const origin = target.origin || target;
+        const entry = entries.find(e => e.node === origin.node && e.key === origin.key);
+        const sameLeaf = entry && entry.canonical_node === target.node && entry.canonical_key === target.key;
+        const result = { target, seq, ...(sameLeaf && !entry.error && Number.isInteger(entry.id)
+          && Object.prototype.hasOwnProperty.call(entry, 'value')
+          ? { value: entry.value, id: entry.id, kind: entry.kind, ready: true }
+          : { error: entry?.error || $t('宿主参数映射未确认'), ready: false }) };
+        results[key] = result;
+        origins[runtimeAddress(origin)] = result;
       }
     }
     if (!active()) return {};
     setRuntimeValues(prev => {
-      const values = prev?.project === current && prev?.sessionId === sessionId ? { ...prev.values } : {};
-      Object.entries(results).forEach(([key, entry]) => {
-        if (!values[key] || entry.seq >= values[key].seq) values[key] = entry;
+      const sameSession = prev?.project === current && prev?.sessionId === sessionId;
+      const values = sameSession ? { ...prev.values } : {};
+      const verifiedOrigins = sameSession ? { ...prev.origins } : {};
+      Object.entries(origins).forEach(([key, entry]) => {
+        if (!verifiedOrigins[key] || entry.seq >= verifiedOrigins[key].seq) verifiedOrigins[key] = entry;
+        const leaf = runtimeAddress(entry.target);
+        if (entry.ready && (!values[leaf] || entry.seq >= values[leaf].seq)) values[leaf] = entry;
       });
-      return { project: current, sessionId, values };
+      return { project: current, sessionId, values, origins: verifiedOrigins };
     });
     return results;
   }, [current]);
@@ -1389,7 +1398,7 @@ function Editor() {
     try {
       if (!sessionId || endpointFaulted) throw Error($t('运行会话尚未建立或已故障'));
       targets = edits.map(edit => ({ ...edit,
-        target: liveTarget(views, edit.viewKey, edit.nodeId, edit.key, edit.flatId, edit.trail),
+        target: parameterAddress(views, edit.viewKey, edit.nodeId, edit.key, edit.flatId, edit.trail, true),
         kind: targetKind(views, edit.viewKey, edit.nodeId, edit.key, edit.flatId, edit.trail) }));
     } catch (error) {
       report($t('未执行实时写入：{0}', [api.errorDetail(error)]));
@@ -1402,7 +1411,7 @@ function Editor() {
       if (!active(rtRef.current)) return false;
       const address = target.node + '.' + target.key;
       try {
-        await sendLiveParameter(api.rtSetParam, current, target, value, sessionId);
+        await sendLiveParameter(api.rtSetParam, current, target.origin, value, sessionId);
         // A successful bridge ACK is transport admission, not proof that the
         // next block applied the setting. Confirm the concrete native value.
         if (kind !== 'command') {
@@ -3170,17 +3179,25 @@ function Editor() {
     if (!rt.running) return null;
     if (!runtimeSessionActive) return { ready: false, error: $t('当前运行会话与设计无法确认一致') };
     try {
-      const target = readTarget(views, viewKey, nodeId, key, flatId, trail);
-      const value = runtimeValues?.project === current && runtimeValues?.sessionId === rt.sessionId
-        ? runtimeValues.values[runtimeAddress(target)] : undefined;
+      const target = parameterAddress(views, viewKey, nodeId, key, flatId, trail);
+      const state = runtimeValues?.project === current && runtimeValues?.sessionId === rt.sessionId ? runtimeValues : null;
+      const origin = runtimeAddress(target.origin);
+      const leaf = runtimeAddress(target);
+      const verification = state?.origins?.[origin];
+      const value = state?.values[leaf];
+      if (origin !== leaf && (!verification?.ready || runtimeAddress(verification.target) !== leaf))
+        return { target, ready: false, error: verification?.error };
+      if (verification && !verification.ready) return { ...verification, target };
       const probe = rt.probes?.[target.node]?.[target.key];
-      if (probe !== undefined) return { target, ready: true, value: probe };
-      return value || { target, ready: false };
+      if (probe !== undefined) return { target, ready: true, value: probe, id: verification?.id };
+      return value && (origin === leaf || value.id === verification?.id) ? { ...value, target } : { target, ready: false };
     } catch (error) { return { ready: false, error: api.errorDetail(error) }; }
   };
   const selectedRuntimeTargetKey = JSON.stringify(runtimeSessionActive && selectedNode
-    ? (selectedNode.data.parameters || []).filter(p => p.kind !== 'probe' && p.kind !== 'bulk')
-      .map(p => getRuntimeParam(activeView, selectedId, p.id, undefined, viewPaths[activeView])?.target).filter(Boolean)
+    ? (selectedNode.data.parameters || []).filter(p => p.kind !== 'bulk' && p.form !== 'BULK')
+      .map(p => ({ p, target: getRuntimeParam(activeView, selectedId, p.id, undefined, viewPaths[activeView])?.target }))
+      .filter(({p, target}) => target && (p.kind !== 'probe' || runtimeAddress(target.origin) !== runtimeAddress(target)))
+      .map(({target}) => target)
     : []);
   useEffect(() => {
     const targets = JSON.parse(selectedRuntimeTargetKey);

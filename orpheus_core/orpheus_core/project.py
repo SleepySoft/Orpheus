@@ -243,6 +243,8 @@ class Project:
     extra: dict[str, Any] = field(default_factory=dict)
     interface_bindings: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
     parameter_bindings: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
+    # Flattened public names only; never another parameter storage or native ID.
+    parameter_aliases: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)
     task_release_routes: list[dict[str, Any]] = field(default_factory=list)
     # Internal instance identities populated only by flattening, never by YAML.
     task_entry_anchors: list[dict[str, Any]] = field(default_factory=list, repr=False, compare=False)

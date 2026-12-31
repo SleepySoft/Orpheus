@@ -36,6 +36,7 @@ function resolveTarget(views, viewKey, nodeId, key, flatId, trail, writable) {
   visit('main', [], []);
   if (matches.length !== 1) throw Error($t('无法确定实例，请从主图进入目标实例'));
   let { node, ids } = matches[0];
+  const origin = { node: ids.join('__'), key };
   const seen = new Set();
   while (node && !seen.has(node)) {
     seen.add(node);
@@ -48,7 +49,7 @@ function resolveTarget(views, viewKey, nodeId, key, flatId, trail, writable) {
       throw Error($t('需重新编译，下次运行生效'));
     }
     const child = node.data.component;
-    if (!isSubRef(child) && !schema.maps_to) return { node: ids.join('__'), key, schema };
+    if (!isSubRef(child) && !schema.maps_to) return { node: ids.join('__'), key, schema, origin };
     const mapping = /^([^:]+):([^:]+)$/.exec(schema.maps_to || '');
     if (!mapping) break;
     ids.push(mapping[1]);
@@ -66,6 +67,13 @@ export function liveTarget(views, viewKey, nodeId, key, flatId, trail) {
 export function readTarget(views, viewKey, nodeId, key, flatId, trail) {
   const target = resolveTarget(views, viewKey, nodeId, key, flatId, trail, false);
   return { node: target.node, key: target.key };
+}
+
+// The browser may resolve hierarchy for display/cache, but sends the public
+// address to the host-side frozen plan for authoritative alias resolution.
+export function parameterAddress(views, viewKey, nodeId, key, flatId, trail, writable = false) {
+  const target = resolveTarget(views, viewKey, nodeId, key, flatId, trail, writable);
+  return { node: target.node, key: target.key, origin: target.origin };
 }
 
 export function targetKind(views, viewKey, nodeId, key, flatId, trail) {

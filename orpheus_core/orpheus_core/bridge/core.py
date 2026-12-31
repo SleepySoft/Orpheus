@@ -77,6 +77,8 @@ class BridgeSession:
         self._by_node_key = {
             (entry["node"], entry["key"]): entry for entry in self._id_map
         }
+        self._parameter_aliases: dict[tuple[str, str], tuple[dict[str, Any] | None, bool]] = {}
+        self._parameter_aliases_bound = False
         self.call_timeout = call_timeout
         self.call_retries = call_retries
         self.bulk_timeout = bulk_timeout
@@ -555,8 +557,33 @@ class BridgeSession:
         if parsed["error"]:
             raise RuntimeError(f"{operation} 被 Endpoint 拒绝（ERROR flag）")
 
-    def _entry(self, node: str, key: str) -> dict[str, Any]:
-        entry = self._by_node_key.get((node, key))
+    def bind_parameter_aliases(self, aliases: list[dict[str, Any]]) -> None:
+        """Freeze host-side names from the exact compiled plan before adoption."""
+        if self._parameter_aliases_bound:
+            raise RuntimeError("Runtime parameter aliases are already frozen")
+        resolved = {}
+        for alias in aliases:
+            origin = alias["node"], alias["key"]
+            target = alias["target_node"], alias["target_key"]
+            if origin in resolved or origin in self._by_node_key:
+                raise RuntimeError(f"Ambiguous runtime parameter alias {origin}")
+            entry = self._by_node_key.get(target)
+            if alias["id"] != (entry["id"] if entry else None):
+                raise RuntimeError(f"Runtime alias {origin} does not match registered Data ID")
+            resolved[origin] = (entry, bool(alias["writable"] and entry and entry["kind"] == "RTC"))
+        self._parameter_aliases = resolved
+        self._parameter_aliases_bound = True
+
+    def _entry(self, node: str, key: str, *, writable: bool = False) -> dict[str, Any]:
+        address = node, key
+        if address in self._parameter_aliases:
+            entry, can_write = self._parameter_aliases[address]
+            if entry is None:
+                raise RuntimeError(f"Runtime alias {node}.{key} has no registered Data ID")
+            if writable and not can_write:
+                raise RuntimeError(f"Runtime alias {node}.{key} is not hot writable")
+            return entry
+        entry = self._by_node_key.get(address)
         if entry is None:
             raise RuntimeError(f"数据点不存在: {node}.{key}")
         return entry
@@ -692,7 +719,7 @@ class BridgeSession:
 
     def set_parameter(self, node: str, param: str, value: Any) -> None:
         self._require_write_access()
-        entry = self._entry(node, param)
+        entry = self._entry(node, param, writable=True)
         if entry["kind"] in ("PROBE", "STATE"):
             raise RuntimeError(f"{node}.{param} 为只读（{entry['kind']}）")
         response = self.call(
@@ -718,7 +745,8 @@ class BridgeSession:
             raise RuntimeError(f"{node}.{key} has an invalid scalar readback") from exc
         if isinstance(value, float) and not math.isfinite(value):
             raise RuntimeError(f"{node}.{key} readback is not finite")
-        return {"id": entry["id"], "kind": entry["kind"], "value": value}
+        return {"id": entry["id"], "kind": entry["kind"], "value": value,
+                "canonical_node": entry["node"], "canonical_key": entry["key"]}
 
     def read_id(self, data_id: int) -> Any:
         entry = self._by_id.get(data_id)
@@ -741,7 +769,7 @@ class BridgeSession:
 
     def write_bulk(self, node: str, key: str, values: list[int | float]) -> None:
         self._require_write_access()
-        self.write_bulk_id(self._entry(node, key)["id"], values)
+        self.write_bulk_id(self._entry(node, key, writable=True)["id"], values)
 
     def write_bulk_id(self, data_id: int, values: list[int | float]) -> None:
         self._require_write_access()

@@ -73,6 +73,11 @@ def test_ehc_live_control_ids_match_shell_registration():
                       ("rpm", "value"), ("secondary_gain", "gain"), ("anc__demod", "cutoff_hz")):
         assert ids[node, key]["kind"] == "RTC"
         assert ids[node, key]["id"] >> 28 == 0
+    learning = ids["anc__weights", "learning_enabled"]
+    alias = next(a for a in plan.parameter_aliases if (a["node"], a["key"]) == ("anc", "learning"))
+    assert alias == {"node": "anc", "key": "learning", "target_node": "anc__weights",
+                     "target_key": "learning_enabled", "id": learning["id"], "writable": True}
+    assert ("anc", "learning") not in ids
     assert ids["anc__weights", "weight_norm"]["kind"] == "PROBE"
     assert ids["mic_waveform", "waveform"]["kind"] == "PROBE"
     from orpheus_core.tuning_import import inspect_model
@@ -200,6 +205,8 @@ def test_ehc_real_paced_live_api(tmp_path):
             return s
 
         live_session_id = status()["session_id"]
+        outer_learning = ("anc", "learning")
+        ids[outer_learning] = ids[("anc__weights", "learning_enabled")]
 
         def read(key):
             reply = ok(client.post(base + "/rt/parameters/read", json={
@@ -208,6 +215,17 @@ def test_ehc_real_paced_live_api(tmp_path):
             assert reply["session_id"] == live_session_id and entry["id"] == ids[key]
             assert "error" not in entry
             return entry["value"]
+
+        def read_learning_pair(value):
+            reply = ok(client.post(base + "/rt/parameters/read", json={
+                "session_id": live_session_id, "targets": [
+                    {"node": "anc", "key": "learning"},
+                    {"node": "anc__weights", "key": "learning_enabled"}]}))
+            assert len(reply["entries"]) == 2
+            for entry in reply["entries"]:
+                assert entry["id"] == ids[outer_learning] and entry["value"] is value
+                assert (entry["canonical_node"], entry["canonical_key"]) == ("anc__weights", "learning_enabled")
+            print("same Data ID", ids[outer_learning], "outer and inner", value, flush=True)
 
         def write(key, value):
             # Name-based UI route, not direct Runtime setter or mock.
@@ -266,6 +284,7 @@ def test_ehc_real_paced_live_api(tmp_path):
             assert client.post(base + "/rt/parameters/read", json={
                 "session_id": "stale", "targets": [{"node": learn[0], "key": learn[1]}]}).status_code == 409
             assert read(learn) is False
+            read_learning_pair(False)
             assert math.isclose(read(step), .002, abs_tol=1e-6) and read(rpm) == 850
             off, probes, waves = capture("disabled startup", 3)
             assert off[1] > .07 and abs(off[1] - off[2]) < .008 and off[3] < 1e-6
@@ -273,7 +292,12 @@ def test_ehc_real_paced_live_api(tmp_path):
             assert chronology_error(waves[0], 850*2/60) < 5e-5
             assert len(probes["mic_spectrum"]["spectrum"]) == 1023
 
-            write(learn, 1)
+            write(outer_learning, True)
+            read_learning_pair(True)
+            write(learn, False)
+            read_learning_pair(False)
+            write(outer_learning, True)
+            read_learning_pair(True)
             learned, _, _ = capture("live convergence", 18,
                                      lambda r: r[2] < r[1]*.23 and r[5] > 200)
             assert learned[2] < learned[1]*.23 and learned[5] > 200
@@ -371,3 +395,81 @@ def test_ehc_real_paced_live_api(tmp_path):
             stop = ok(client.post(base + "/rt/stop"))
             assert stop["exit_code"] == 0 and stop["execution"]["environment"] == matched
         print("matched actual JOB environment", other["environment"], flush=True)
+
+
+        # Two nested mapping levels, two instances, actual native host.
+        fixture = dest / "examples/alias_fixture"
+        fixture.mkdir()
+        tick = lambda target: {"id": "tick", "direction": "input", "type": "trigger", "maps_to": target}
+        param = lambda key, target, **extra: {"id": key, "direction": "input", "type": "float",
+                                               "maps_to": target, **extra}
+        spec = {
+            "version": "0.1.0",
+            "metadata": {"name": "alias isolation"},
+            "sample_rate": 48000, "block_size": 24, "flow_mode": "task_sequence",
+            "graph": {"nodes": [
+                {"id": "clock", "component": "orpheus.builtin.task_source",
+                 "params": {"period_frames": 24, "duration_s": 10}},
+                {"id": "left", "component": "sub:outer", "params": {"outer_value": -1}},
+                {"id": "right", "component": "sub:outer", "params": {"outer_value": 7}}],
+                "connections": [{"from": "clock:out", "to": f"{i}:tick"} for i in ("left", "right")]},
+            "subcomponents": [
+                {"id": "inner", "ports": [tick("source:tick")], "public_parameters": [
+                    param("inner_value", "source:value"),
+                    {**param("observe", "source:value"), "direction": "output"},
+                    param("startup", "source:value", update_policy="restart_required")],
+                 "graph": {"nodes": [{"id": "source", "component": "orpheus.builtin.scalar_source",
+                                      "params": {"value": 0}}], "connections": []}},
+                {"id": "outer", "ports": [tick("child:tick")], "public_parameters": [
+                    param("outer_value", "child:inner_value", default=2),
+                    {**param("observe", "child:observe"), "direction": "output"},
+                    param("startup", "child:startup")],
+                 "graph": {"nodes": [{"id": "child", "component": "sub:inner"}], "connections": []}},
+            ]}
+        (fixture / "project.yaml").write_text(yaml.safe_dump(spec, allow_unicode=True), encoding="utf8")
+        ok(client.post("/api/projects", json={"name": "alias_test", "from_example": "alias_fixture"}))
+        base = "/api/projects/alias_test"
+        compiled = ok(client.post(base + "/compile", params={"backend": "dynamic"}))
+        frozen = json.loads(Path(compiled["plan_path"]).read_text(encoding="utf8"))
+        # Names never appear as extra native data points.
+        assert not any(e["key"] in ("outer_value", "inner_value", "observe", "startup")
+                       for e in frozen["id_map"])
+        ok(client.post(base + "/run", params={"pace": True}))
+        session_id = ok(client.get(base + "/rt/status"))["session_id"]
+        def aliased_read(instance, expected):
+            targets = [{"node": instance, "key": "outer_value"},
+                       {"node": instance + "__child", "key": "inner_value"},
+                       {"node": instance + "__child__source", "key": "value"},
+                       {"node": instance, "key": "observe"},
+                       {"node": instance, "key": "startup"}]
+            reply = ok(client.post(base + "/rt/parameters/read", json={
+                "session_id": session_id, "targets": targets}))
+            entries = reply["entries"]
+            assert len(entries) == 5
+            ids = {e["id"] for e in entries}
+            assert len(ids) == 1
+            assert all(e["value"] == expected and e["canonical_node"] == instance + "__child__source"
+                       and e["canonical_key"] == "value" for e in entries), entries
+            return next(iter(ids))
+        def alter(node, param, value):
+            return client.post(base + "/rt/param", json={"node": node, "param": param,
+                                                         "value": value, "session_id": session_id})
+        try:
+            left_id, right_id = aliased_read("left", -1), aliased_read("right", 7)
+            assert left_id != right_id
+            for blocked in ("observe", "startup"):
+                assert alter("left", blocked, 99).status_code == 400
+            assert aliased_read("left", -1) == left_id
+            ok(alter("left", "outer_value", 3))
+            time.sleep(.1)
+            assert aliased_read("left", 3) == left_id and aliased_read("right", 7) == right_id
+            ok(alter("left__child__source", "value", 5))
+            time.sleep(.1)
+            assert aliased_read("left", 5) == left_id
+            ok(alter("right__child", "inner_value", 9))
+            time.sleep(.1)
+            assert aliased_read("right", 9) == right_id and aliased_read("left", 5) == left_id
+            print("two-level aliases, independent native ids", left_id, right_id, flush=True)
+        finally:
+            stop = ok(client.post(base + "/rt/stop"))
+            assert stop["exit_code"] == 0

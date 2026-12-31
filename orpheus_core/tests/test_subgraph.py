@@ -229,6 +229,9 @@ def test_flatten_runtime_addresses_keep_two_instance_overrides_independent():
     ids = {entry["node"]: entry["id"] for entry in plan.id_map
            if entry["key"] == "gain_db" and entry["node"] in ("acc1__gain", "acc2__gain")}
     assert len(ids) == 2 and ids["acc1__gain"] != ids["acc2__gain"]
+    assert {(a["node"], a["key"], a["id"]) for a in plan.parameter_aliases} == {
+        ("acc1", "gain_db", ids["acc1__gain"]), ("acc2", "gain_db", ids["acc2__gain"])}
+    assert not any(e["node"] in ("acc1", "acc2") for e in plan.id_map)
     assert project.subcomponents[0].graph.nodes["gain"].params["gain_db"] == -6.0
 
 

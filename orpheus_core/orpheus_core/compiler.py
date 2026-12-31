@@ -145,6 +145,8 @@ class ExecutionPlan:
     buffers: dict[str, dict[str, Any]] = field(default_factory=dict)
     connections: list[dict[str, str]] = field(default_factory=list)
     graph_parameter_slots: list[dict[str, Any]] = field(default_factory=list)
+    # Editor/session namespace only, not additional native registrations.
+    parameter_aliases: list[dict[str, Any]] = field(default_factory=list)
     duration_frames: int = 0   # 离线宿主运行时长提示（纯时钟图按扫频 duration_s 推导；0=宿主默认）
     declarations: list[dict[str, Any]] = field(default_factory=list)  # 声明式平台节点（execution.none）
     bridges: list[dict[str, Any]] = field(default_factory=list)  # 外部访问桥（不参与音频执行）
@@ -1903,6 +1905,25 @@ class GraphCompiler:
         plan.modules = self._build_module_layout(execution_order)
         # 数据点 ID 表：同一份工程内稳定，动态 Runtime 与代码生成共用同一寻址
         plan.id_map = self._build_id_map(plan, getattr(project, "double_bank", "auto"))
+        registered = {(r["node"], r["key"]): r for r in plan.id_map}
+        aliases = set()
+        for alias in project.parameter_aliases:
+            origin = alias["node"], alias["key"]
+            target = alias["target_node"], alias["target_key"]
+            if origin in aliases or origin[0] in project.graph.nodes:
+                raise CompileError(f"Ambiguous public parameter alias {origin}")
+            aliases.add(origin)
+            if target[0] not in project.graph.nodes:
+                raise CompileError(f"Public parameter {origin} maps to missing node {target[0]}")
+            atom = project.graph.nodes[target[0]]
+            component = self.registry.get(atom.component)
+            declarations = ((*component.manifest.get("parameters", []), *component.manifest.get("bulk_slots", []))
+                            if component is not None else ())
+            if not any(p["id"] == target[1] for p in declarations):
+                raise CompileError(f"Public parameter {origin} maps to unknown parameter {target}")
+            entry = registered.get(target)
+            plan.parameter_aliases.append({**alias, "id": entry["id"] if entry else None,
+                "writable": bool(alias["writable"] and entry and entry["kind"] == "RTC")})
         plan.model_port_sources = {node: path for node, path in adapter_sources.items() if node in plan.node_configs}
         if deliveries:
             from .model_drives import finish_deliveries

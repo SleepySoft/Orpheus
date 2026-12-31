@@ -516,3 +516,31 @@ def test_rt_start_serial_requires_port():
             assert r.status_code == 400 and "port" in r.json()["detail"]
         finally:
             client.delete(f"/api/projects/{name}")
+
+
+def test_public_parameter_alias_binding_is_frozen_and_checked():
+    alias = {"node": "front", "key": "gain", "target_node": "front__trim",
+             "target_key": "gain_db", "id": GAIN_ID, "writable": True}
+    old = BridgeSession(PipeTransport(), OlinkCodec(), ID_MAP)
+    current = BridgeSession(PipeTransport(), OlinkCodec(), ID_MAP)
+    try:
+        old.bind_parameter_aliases([])
+        assert old._entry("front__trim", "gain_db")["id"] == GAIN_ID
+        with pytest.raises(RuntimeError):
+            old._entry("front", "gain")
+        with pytest.raises(RuntimeError, match="already frozen"):
+            old.bind_parameter_aliases([alias])
+        with pytest.raises(RuntimeError, match="Data ID"):
+            current.bind_parameter_aliases([{**alias, "id": RMS_ID}])
+        with pytest.raises(RuntimeError, match="Ambiguous"):
+            current.bind_parameter_aliases([alias, alias])
+        with pytest.raises(RuntimeError, match="Ambiguous"):
+            current.bind_parameter_aliases([{**alias, "node": "front__trim", "key": "gain_db"}])
+        current.bind_parameter_aliases([alias, {**alias, "key": "read_only", "writable": False}])
+        assert current._entry("front", "gain", writable=True) is current._entry("front__trim", "gain_db")
+        assert current._entry("front", "read_only")["id"] == GAIN_ID
+        with pytest.raises(RuntimeError, match="not hot writable"):
+            current._entry("front", "read_only", writable=True)
+    finally:
+        old.close()
+        current.close()

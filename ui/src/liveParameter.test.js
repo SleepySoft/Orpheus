@@ -1,4 +1,4 @@
-import { liveTarget, readTarget, runtimeAddress, matchesRuntimeValue, sendLiveParameter } from './liveParameter';
+import { liveTarget, readTarget, parameterAddress, runtimeAddress, matchesRuntimeValue, sendLiveParameter } from './liveParameter';
 import { docToViews } from './graphUtils';
 
 function graph(extra = {}) {
@@ -65,4 +65,25 @@ test('initialization-only registered scalars can read but cannot hot write', () 
   expect(matchesRuntimeValue(false, false)).toBe(true);
   expect(matchesRuntimeValue(.002000000095, .002)).toBe(true);
   expect(matchesRuntimeValue(0, .002)).toBe(false);
+});
+
+test('nested aliases send concrete public origins but cache only the canonical leaf', () => {
+  const views = docToViews({
+    graph: {nodes: [{id:'left',component:'outer'}, {id:'right',component:'outer'}], connections: []},
+    subcomponents: [
+      {id:'outer', public_parameters:[{id:'level',direction:'input',maps_to:'child:inner'}],
+       graph:{nodes:[{id:'child',component:'inner'}], connections:[]}},
+      {id:'inner', public_parameters:[{id:'inner',direction:'input',maps_to:'leaf:gain_db'}],
+       graph:{nodes:[{id:'leaf',component:'gain'}],connections:[]}},
+    ],
+  },[{id:'gain',parameters:[{id:'gain_db',type:'float',kind:'setting'}]}]).views;
+  const outer = parameterAddress(views,'main','right','level',undefined,undefined,true);
+  const middle = parameterAddress(views,'sub:outer','child','inner','right__child',undefined,true);
+  const leaf = parameterAddress(views,'sub:inner','leaf','gain_db','right__child__leaf');
+  expect(outer.origin).toEqual({node:'right',key:'level'});
+  expect(middle.origin).toEqual({node:'right__child',key:'inner'});
+  expect(leaf.origin).toEqual({node:'right__child__leaf',key:'gain_db'});
+  expect(runtimeAddress(outer)).toEqual(runtimeAddress(middle));
+  expect(runtimeAddress(middle)).toEqual(runtimeAddress(leaf));
+  expect(runtimeAddress(parameterAddress(views,'main','left','level'))).not.toEqual(runtimeAddress(outer));
 });

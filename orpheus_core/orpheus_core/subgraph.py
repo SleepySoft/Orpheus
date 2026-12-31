@@ -176,6 +176,7 @@ def _resolve_public_parameter(
     parameter_id: str,
     subs: dict[str, Subcomponent],
     stack: tuple[str, ...] = (),
+    chain: list | None = None,
 ) -> tuple[Subcomponent, object, PortRef]:
     public = next(
         (candidate for candidate in sub.public_parameters if candidate.id == parameter_id),
@@ -183,6 +184,8 @@ def _resolve_public_parameter(
     )
     if public is None:
         raise CompileError(f"component {sub.id!r} has no public parameter {parameter_id!r}")
+    if chain is not None:
+        chain.append(public)
     target = PortRef.parse(public.maps_to)
     node = sub.graph.nodes[target.node_id]
     if not is_subcomponent_ref(node.component, subs):
@@ -194,7 +197,7 @@ def _resolve_public_parameter(
     if child is None:
         raise CompileError(f"undefined composite component: {node.component!r}")
     _, leaf_public, nested = _resolve_public_parameter(
-        child, target.port_id, subs, (*stack, sub.id)
+        child, target.port_id, subs, (*stack, sub.id), chain
     )
     return child, leaf_public, PortRef(
         node_id=f"{target.node_id}{NODE_SEP}{nested.node_id}", port_id=nested.port_id
@@ -278,8 +281,19 @@ def _expand_graph(
                 "node": public_node,
             })
         for parameter in sub.public_parameters:
+            chain = []
+            _, _, leaf = _resolve_public_parameter(sub, parameter.id, subs, chain=chain)
+            context.parameter_aliases.append({
+                "node": prefix + node.id, "key": parameter.id,
+                "target_node": f"{prefix}{node.id}{NODE_SEP}{leaf.node_id}",
+                "target_key": leaf.port_id,
+                "writable": all(p.direction == "input"
+                                and p.update_policy in ("immediate", "smoothed", "block_boundary")
+                                and p.contract.get("access") != "read"
+                                and not p.contract.get("affects_signature")
+                                for p in chain),
+            })
             if parameter.contract:
-                _, _, leaf = _resolve_public_parameter(sub, parameter.id, subs)
                 context.parameter_bindings.append({
                     "origin": f"{prefix}{node.id}:{parameter.id}",
                     "endpoint": f"{prefix}{node.id}{NODE_SEP}{leaf}",
@@ -426,6 +440,7 @@ def _flatten_project(
     graph.drive_connections = project.drive_connections
     flat.interface_bindings = []
     flat.parameter_bindings = []
+    flat.parameter_aliases = []
     flat.graph = _expand_graph(graph, subs, prefix="", stack=(),
                                context=flat, registry=registry or project.registry, source_paths=source_paths)
     flat.drive_connections = flat.graph.drive_connections
