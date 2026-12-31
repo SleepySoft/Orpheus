@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from orpheus_core.compiler import CompileError, ExecutionPlan
+from orpheus_core.generated_output import GeneratedChanges, generated_output
 from orpheus_core.parameter_catalog import ID_SLOT_MODULE, id_value
 from orpheus_core.project import Project
 from orpheus_core.registry import Registry
@@ -182,7 +183,15 @@ class CodeGenerator:
             return f"{mod_camel}{node_camel}{param_camel}"
         return f"{mod_camel}{param_camel}"
 
-    def generate(self, plan: ExecutionPlan, output_dir: Path) -> None:
+    def generate(self, plan: ExecutionPlan, output_dir: Path) -> GeneratedChanges:
+        """Render a complete project and report actually changed output paths."""
+        changes = GeneratedChanges()
+        with generated_output(output_dir, changes) as stage:
+            self._generate(plan, stage)
+        return changes
+
+    def _generate(self, plan: ExecutionPlan, output_dir: Path) -> None:
+        """Generate into a clean, unpublished output tree."""
         if plan.graph_parameter_slots and plan.flow_mode != "task_sequence":
             raise CompileError("代码生成的图参数槽需要显式 Task")
         from orpheus_core.component_codegen import check_generated

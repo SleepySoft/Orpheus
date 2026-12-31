@@ -144,9 +144,15 @@ def _emit_callbacks(releases, code, function, demo):
 
 
 def export_model(project, model_id, output, root, target="auto"):
+    from .generated_output import generated_output
+    with generated_output(output) as stage:
+        return _export_model(project, model_id, stage, root, target)
+
+
+def _export_model(project, model_id, output, root, target):
     plan, ports = isolated_model(project, model_id, target)
     generator = CodeGenerator(project.registry, root)
-    generator.generate(plan, output)
+    generator._generate(plan, output)
     public = [{k: v for k, v in port.items() if k != "endpoint"} for port in ports.values()]
     (output / "model_ports.json").write_text(json.dumps(
         {"version": 1, "model": model_id, "ports": public}, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
