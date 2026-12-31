@@ -23,6 +23,10 @@ interfaces:
     channels: param:channels
     drive_port_no: 1
     drive_divide: 1
+    logical_type: f32
+    semantic: vector
+    shape: ["param:channels"]
+    axes: [channel]
   channels:
     export: true
     name: 通道数

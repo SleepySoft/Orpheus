@@ -8,10 +8,10 @@ package_type: source
 description: 单样本节拍下发布当前和指定延迟的多通道历史窗口，窗口由最新向最早排列，初始历史全零。
 algorithm: {lifecycle: [validate, prepare, reset, destroy]}
 interfaces:
-  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: 1, process: false}
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: 1, process: false, logical_type: f32, semantic: vector, shape: ["param:channels"], axes: [reference]}
   run: {direction: input, type: trigger, process: true}
-  current: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:length", drive_port_no: 1}
-  delayed: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:length", drive_port_no: 2}
+  current: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:length", drive_port_no: 1, logical_type: f32, semantic: matrix, shape: ["param:length", "param:channels"], axes: [tap, reference]}
+  delayed: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:length", drive_port_no: 2, logical_type: f32, semantic: matrix, shape: ["param:length", "param:channels"], axes: [tap, reference]}
   tick: {direction: output, type: trigger, drive_port_no: 3}
   channels: {export: true, name: 参考通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}
   length: {export: true, name: 窗口样本数, type: int, default: 16, range: [1, 128], update_policy: restart_required, affects_signature: true}

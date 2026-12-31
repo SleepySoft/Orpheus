@@ -12,18 +12,18 @@ description: >-
   未连接输入使用a_default/b_default/c_default。无数据驱动时可显式触发tick。
   比较输出为f32的0或1，保留IEEE算术，不隐式夹界；NULL输出仍交付，零量子不交付。
 interfaces:
-  a: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true}
-  b: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true}
-  c: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true}
+  a: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true, semantic: "scalar", shape: [], logical_type: "f32"}
+  b: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true, semantic: "scalar", shape: [], logical_type: "f32"}
+  c: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, process: true, semantic: "scalar", shape: [], logical_type: "f32"}
   tick: {direction: input, type: trigger, process: true}
-  out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, drive_port_no: 1}
-  operation_slot: {name: 运算(0最小/1最大/2大于/3不等/4选择/5直通/6加/7减/8乘/9除/10绝对值/11对数)槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
+  out: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, drive_port_no: 1, semantic: "scalar", shape: [], logical_type: "f32"}
+  operation_slot: {name: 运算(0最小/1最大/2大于/3不等/4选择/5直通/6加/7减/8乘/9除/10绝对值/11对数)槽, direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary, semantic: "scalar", shape: [], logical_type: "i32"}
   operation: {export: true, name: "运算(0最小/1最大/2大于/3不等/4选择/5直通/6加/7减/8乘/9除/10绝对值/11对数)", type: int, default: 5, range: [0, 11], update_policy: block_boundary, readback: true}
-  a_default_slot: {name: 未连接a的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
+  a_default_slot: {name: 未连接a的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary, semantic: "scalar", shape: [], logical_type: "f32"}
   a_default: {export: true, name: 未连接a的值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
-  b_default_slot: {name: 未连接b的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
+  b_default_slot: {name: 未连接b的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary, semantic: "scalar", shape: [], logical_type: "f32"}
   b_default: {export: true, name: 未连接b的值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
-  c_default_slot: {name: 未连接c的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
+  c_default_slot: {name: 未连接c的值槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary, semantic: "scalar", shape: [], logical_type: "f32"}
   c_default: {export: true, name: 未连接c的值, type: float, default: 0.0, update_policy: block_boundary, readback: true}
 memory: {alignment: 8}
 execution: {realtime_safe: true, supports_inplace: false}

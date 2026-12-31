@@ -1,5 +1,7 @@
 # 通用组件库：归属、命名与分类
 
+数学数据端口的声明和已覆盖清单见[内置组件端口逻辑类型总览](builtin-port-logical-types.md)。
+
 当前组件、用于选源的说明和全部 README 见[内置组件总览与索引](../../../components/orpheus/builtin/README.md)。[实施清单](component-library-plan.md)保留当时的分类与迁出历史。
 
 ## 归属先于分类

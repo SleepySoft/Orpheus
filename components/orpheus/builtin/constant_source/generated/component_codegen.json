@@ -1,5 +1,5 @@
 {
-  "configuration_sha256": "af5e327506549b28ceada497b8a69d0d534fe65fa32069a00fbf3661075e3056",
+  "configuration_sha256": "c56ed305c98cfb0175a5f8cef1610fd34f597dd35ea777191b8406ab36f8d592",
   "files": {
     "component_api.h": "58d9cfa276dea4c7e4ca64b116902553e296c1a381e357c5c44f712e75d559f6",
     "component_shell.c": "0be1c1d4d1081644124ab012b9100543b8aca3ec806fd677bd608daf3c265e23",

@@ -33,7 +33,7 @@ interfaces:
     range: [1, 64]
     update_policy: restart_required
     affects_signature: true
-  target_gain_slot: {name: 目标增益槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
+  target_gain_slot: {name: 目标增益槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary, semantic: "scalar", shape: [], logical_type: "f32"}
   target_gain:
     export: true
     name: 目标增益
@@ -43,7 +43,7 @@ interfaces:
     bindable: true
     readback: true
     persistent: true
-  ramp_coefficient_slot: {name: 每样本指数乘数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
+  ramp_coefficient_slot: {name: 每样本指数乘数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary, semantic: "scalar", shape: [], logical_type: "f32"}
   ramp_coefficient:
     export: true
     name: 每样本指数乘数
@@ -53,7 +53,7 @@ interfaces:
     bindable: true
     readback: true
     persistent: true
-  remaining_blocks_slot: {name: 剩余调用块数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary}
+  remaining_blocks_slot: {name: 剩余调用块数槽, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, optional: true, ui_role: auxiliary, semantic: "scalar", shape: [], logical_type: "f32"}
   remaining_blocks:
     export: true
     name: 剩余调用块数

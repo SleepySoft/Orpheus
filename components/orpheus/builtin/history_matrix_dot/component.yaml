@@ -8,9 +8,9 @@ package_type: source
 description: 将当前历史向量与最新矩阵权值相乘，输出每个通道的一个实时样本；不修改权值。
 algorithm: {lifecycle: [validate, prepare]}
 interfaces:
-  history: {direction: input, type: bulk, sample_format: f32, channels: "param:references", block_size: "param:length", process: true}
-  weights: {direction: input, type: bulk, sample_format: f32, channels: "param:speakers", block_size: "param:weight_columns", process: false, timing: latest}
-  out: {direction: output, type: audio, sample_format: f32, channels: "param:speakers", block_size: 1, drive_port_no: 1}
+  history: {direction: input, type: bulk, sample_format: f32, channels: "param:references", block_size: "param:length", process: true, logical_type: f32, semantic: matrix, shape: ["param:length", "param:references"], axes: [tap, reference]}
+  weights: {direction: input, type: bulk, sample_format: f32, channels: "param:speakers", block_size: "param:weight_columns", process: false, timing: latest, logical_type: f32, semantic: matrix, shape: ["param:weight_columns", "param:speakers"], axes: [coefficient, speaker]}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:speakers", block_size: 1, drive_port_no: 1, logical_type: f32, semantic: vector, shape: ["param:speakers"], axes: [speaker]}
   references: {export: true, name: 参考通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}
   length: {export: true, name: 历史窗口样本数, type: int, default: 16, range: [1, 128], update_policy: restart_required, affects_signature: true}
   speakers: {export: true, name: 输出通道数, type: int, default: 1, range: [1, 8], update_policy: restart_required, affects_signature: true}

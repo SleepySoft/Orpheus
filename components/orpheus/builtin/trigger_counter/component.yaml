@@ -16,7 +16,7 @@ interfaces:
   tick: {direction: input, type: trigger, process: true}
   reset: {direction: input, type: trigger, process: true, optional: true}
   out: {direction: output, type: trigger, drive_port_no: 1}
-  count: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
+  count: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2, semantic: "scalar", shape: [], logical_type: "i32"}
   target: {export: true, name: 计数目标, type: int, default: 4, range: [1, 2147483647], update_policy: block_boundary, readback: true}
   wrap: {export: true, name: 到目标后循环, type: bool, default: true, update_policy: block_boundary, readback: true}
 memory: {alignment: 8}

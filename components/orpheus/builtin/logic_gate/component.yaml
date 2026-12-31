@@ -12,9 +12,9 @@ abi_version: 7
 package_type: source
 algorithm: {lifecycle: [validate, reset]}
 interfaces:
-  a: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, process: true}
-  b: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, process: true}
-  out: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 1}
+  a: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, process: true, semantic: "scalar", shape: [], logical_type: "i32"}
+  b: {direction: input, type: bulk, sample_format: i32, channels: 1, block_size: 1, process: true, semantic: "scalar", shape: [], logical_type: "i32"}
+  out: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 1, semantic: "scalar", shape: [], logical_type: "i32"}
   operation: {export: true, name: 运算(0与/1或/2异或/3与非/4或非/5非), type: int, default: 0, range: [0, 5], update_policy: block_boundary, readback: true}
   a_default: {export: true, name: 未交付a的值, type: int, default: 0, update_policy: block_boundary, readback: true}
   b_default: {export: true, name: 未交付b的值, type: int, default: 0, update_policy: block_boundary, readback: true}

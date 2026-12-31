@@ -20,10 +20,10 @@ description: >-
 algorithm: {lifecycle: [validate]}
 input_alternatives: [[in, spectrum]]
 interfaces:
-  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", process: true}
-  spectrum: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", layout: halfcomplex, frame_size: "param:fft_size", process: true}
+  in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", process: true, logical_type: "complex<f32>", semantic: tensor, shape: ["param:batches", "rfft_bins:param:fft_size", "param:channels"], axes: [batch, bin, channel], logical_layout: halfcomplex}
+  spectrum: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:fft_size*param:batches", layout: halfcomplex, frame_size: "param:fft_size", process: true, logical_type: "complex<f32>", semantic: tensor, shape: ["param:batches", "rfft_bins:param:fft_size", "param:channels"], axes: [batch, bin, channel], logical_layout: halfcomplex}
   run: {direction: input, type: trigger, process: true}
-  out: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:bins*2*param:batches", drive_port_no: 1}
+  out: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:bins*2*param:batches", drive_port_no: 1, logical_type: "complex<f32>", semantic: matrix, shape: ["param:batches*param:bins", "param:channels"], axes: [element, channel], logical_layout: ri_split_channels}
   tick: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
   channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
   fft_size: {export: true, name: 每帧半复数槽数, type: int, default: 256, range: [2, 65536], update_policy: restart_required, affects_signature: true}

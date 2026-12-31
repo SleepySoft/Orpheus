@@ -24,6 +24,10 @@ interfaces:
     block_size: param:length
     process: false
     timing: latest
+    logical_type: f32
+    semantic: matrix
+    shape: ["param:length", "param:references"]
+    axes: [tap, reference]
   error:
     direction: input
     type: bulk
@@ -32,6 +36,10 @@ interfaces:
     block_size: 1
     process: false
     timing: latest
+    logical_type: f32
+    semantic: vector
+    shape: ["param:speakers"]
+    axes: [speaker]
   learn:
     direction: input
     type: trigger
@@ -43,6 +51,10 @@ interfaces:
     channels: param:speakers
     block_size: param:weight_columns
     drive_port_no: 1
+    logical_type: f32
+    semantic: matrix
+    shape: ["param:weight_columns", "param:speakers"]
+    axes: [coefficient, speaker]
   references:
     export: true
     name: 参考通道数

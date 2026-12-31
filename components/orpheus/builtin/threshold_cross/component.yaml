@@ -14,9 +14,9 @@ package_type: source
 algorithm: {lifecycle: [validate, reset]}
 interfaces:
   tick: {direction: input, type: trigger, process: true}
-  in: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest}
+  in: {direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, timing: latest, semantic: "scalar", shape: [], logical_type: "f32"}
   out: {direction: output, type: trigger, drive_port_no: 1}
-  level: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
+  level: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2, semantic: "scalar", shape: [], logical_type: "i32"}
   threshold: {tune: true, name: 阈值, type: float, default: 0.5, update_policy: block_boundary, readback: true}
   hysteresis: {tune: true, name: 滞回, type: float, default: 0.0, update_policy: block_boundary, readback: true}
   mode: {export: true, name: 边沿模式, type: int, default: 2, range: [0, 2], update_policy: restart_required}

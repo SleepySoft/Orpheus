@@ -19,7 +19,7 @@ interfaces:
   start: {direction: input, type: trigger, process: true}
   reset: {direction: input, type: trigger, process: true, optional: true}
   out: {direction: output, type: trigger, drive_port_no: 1}
-  remaining: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2}
+  remaining: {direction: output, type: bulk, sample_format: i32, channels: 1, block_size: 1, drive_port_no: 2, semantic: "scalar", shape: [], logical_type: "i32"}
   duration: {export: true, name: 计时时长(步), type: int, default: 1, range: [1, 2147483647], update_policy: block_boundary, readback: true}
 memory: {alignment: 8}
 execution: {sample_rate_independent: true, realtime_safe: true, supports_inplace: false}

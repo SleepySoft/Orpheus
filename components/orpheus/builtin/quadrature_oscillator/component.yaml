@@ -8,7 +8,7 @@ package_type: source
 description: 输入数值乘频率比例及阶次得到Hz；连续积分相位，依次发布末频率、cos/sin参考块及完成触发。
 algorithm: {lifecycle: [prepare, reset]}
 interfaces:
-  in: {direction: input, type: audio, sample_format: f32, channels: 1, process: false, optional: true}
+  in: {direction: input, type: audio, sample_format: f32, channels: 1, process: false, optional: true, logical_type: f32, semantic: scalar, shape: []}
   rpm: {name: RPM 状态, direction: input, type: bulk, sample_format: f32, channels: 1, block_size: 1, semantic: scalar, shape: [], unit: rpm, timing: latest, process: false, optional: true}
   run: {direction: input, type: trigger, process: true}
   frequency: {direction: output, type: bulk, sample_format: f32, channels: 1, block_size: 1, semantic: scalar, shape: [], unit: Hz, drive_port_no: 1}

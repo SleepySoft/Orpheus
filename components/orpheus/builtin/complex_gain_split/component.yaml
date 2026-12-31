@@ -15,10 +15,10 @@ description: >-
   IEEE特殊值按原生乘法/减法传播。两输出可分别悬空；先验证全部输出再写，
   禁止输出与任一输入或另一输出重叠。无持久算法状态、无运行期分配。
 interfaces:
-  in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements*2", process: true}
-  gain: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", timing: latest}
-  impulse: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements*2", drive_port_no: 1}
-  reverb: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements*2", drive_port_no: 2}
+  in: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements*2", process: true, logical_type: "complex<f32>", semantic: matrix, shape: ["param:elements", "param:channels"], axes: [element, channel], logical_layout: ri_split_channels}
+  gain: {direction: input, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements", timing: latest, logical_type: f32, semantic: matrix, shape: ["param:elements", "param:channels"], axes: [element, channel]}
+  impulse: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements*2", drive_port_no: 1, logical_type: "complex<f32>", semantic: matrix, shape: ["param:elements", "param:channels"], axes: [element, channel], logical_layout: ri_split_channels}
+  reverb: {direction: output, type: bulk, sample_format: f32, channels: "param:channels", block_size: "param:elements*2", drive_port_no: 2, logical_type: "complex<f32>", semantic: matrix, shape: ["param:elements", "param:channels"], axes: [element, channel], logical_layout: ri_split_channels}
   channels: {export: true, name: 通道数, type: int, default: 1, range: [1, 64], update_policy: restart_required, affects_signature: true}
   elements: {export: true, name: 每通道复数点数, type: int, default: 129, range: [1, 65536], update_policy: restart_required, affects_signature: true}
   tick: {direction: input, type: trigger, process: true}

@@ -12,7 +12,7 @@ package_type: source
 algorithm: {lifecycle: [normalize, prepare, reset, destroy]}
 interfaces:
   in: {direction: input, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:hop_size*param:num_frames", process: true}
-  out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:frame_size*param:num_frames", drive_port_no: 1}
+  out: {direction: output, type: audio, sample_format: f32, channels: "param:channels", block_size: "param:frame_size*param:num_frames", drive_port_no: 1, logical_type: f32, semantic: tensor, shape: ["param:num_frames", "param:frame_size", "param:channels"], axes: [window, sample, channel], logical_layout: row_major_block}
   channels: {export: true, name: 通道数, type: int, default: 2, range: [1, 64], update_policy: restart_required, affects_signature: true}
   frame_size: {export: true, name: 帧长, type: int, default: 128, range: [2, 4096], update_policy: restart_required, affects_signature: true}
   hop_size: {export: true, name: 帧移, type: int, default: 64, range: [1, 4096], update_policy: restart_required, affects_signature: true}
