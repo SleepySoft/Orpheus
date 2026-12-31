@@ -58,6 +58,11 @@ interfaces:
     type: int
     update_policy: block_boundary
     maps_to: weights:estimated_delay_samples
+  step_size:
+    name: 归一化学习率
+    type: float
+    update_policy: block_boundary
+    maps_to: weights:step_size
   learning:
     name: 学习使能
     type: bool

@@ -12,3 +12,4 @@ environment_files:
   3000 RPM 匹配次路: environments/matched_3000.yaml
   850 RPM 关闭学习: environments/disabled_850.yaml
   850 RPM 次路180度失配: environments/mismatch_850.yaml
+  850 RPM 实时观察（按现实时间推进）: environments/realtime_850.yaml

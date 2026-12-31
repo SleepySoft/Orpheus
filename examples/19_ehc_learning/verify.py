@@ -31,7 +31,10 @@ def main():
     args = parser.parse_args()
     reuse = args.reuse_built or args.native_build is not None
     project_file = ROOT / "examples/19_ehc_learning/project.yaml"
-    names = list(yaml.safe_load(project_file.read_text(encoding="utf-8"))["environment_files"])
+    env_files = yaml.safe_load(project_file.read_text(encoding="utf-8"))["environment_files"]
+    offline_files = ("matched_850.yaml", "matched_3000.yaml", "disabled_850.yaml", "mismatch_850.yaml")
+    names = [next(n for n, path in env_files.items() if Path(path).name == f) for f in offline_files]
+    realtime_name = next(n for n, path in env_files.items() if Path(path).name == "realtime_850.yaml")
     work = ROOT / "build/ehc-learning-verification"
     native = args.native_build.resolve() if args.native_build else ROOT / "build"
     runner = native / "tests/example_series_runner.exe"
@@ -50,7 +53,7 @@ def main():
             plan = GraphCompiler(registry).compile(project, backend="dynamic")
             plan_path = out / "plan.json"
             plan_path.write_text(json.dumps(plan.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
-        profile = yaml.safe_load((project_file.parent / list(yaml.safe_load(project_file.read_text(encoding="utf-8"))["environment_files"].values())[idx]).read_text(encoding="utf-8"))["workbench"]
+        profile = yaml.safe_load((project_file.parent / env_files[name]).read_text(encoding="utf-8"))["workbench"]
         tracks = workbench_profile(plan, observation_targets(plan), profile, project.interface_bindings)["tracks"]
         assert len(tracks) >= 14 and any(t["reference"] == "rpm:out" and t["signal_type"] == "bulk" for t in tracks)
         rpm_signature = plan.node_configs["anc__reference"]["port_signatures"]["rpm"]
@@ -98,6 +101,20 @@ def main():
     plan_path = hot_dir / "plan.json"
     plan_path.write_text(json.dumps(plan.__dict__, ensure_ascii=False, indent=2), encoding="utf-8")
     print(checked([hot_runner, plan_path, libraries], cwd=hot_dir).stdout)
+    realtime_dir = work / "realtime"; realtime_dir.mkdir(exist_ok=True)
+    project, registry = load(project_file, realtime_dir, environment=realtime_name)
+    plan = GraphCompiler(registry).compile(project, backend="dynamic")
+    assert plan.node_configs["clock"]["params"]["duration_s"] == 300.0
+    assert plan.node_configs["anc__weights"]["params"]["learning_enabled"] is False
+    assert plan.node_configs["anc__weights"]["params"]["step_size"] == 0.002
+    assert not any(cfg["component"] == "orpheus.builtin.wav_out" for cfg in plan.node_configs.values())
+    for prefix in ("dry", "mic", "spk"):
+        sig = plan.node_configs[prefix + "_observe_rate"]["port_signatures"]["out"]
+        assert sig["sample_rate"] == 12000 and sig["frames"] == 6
+        assert plan.node_configs[prefix + "_waveform"]["component"] == "orpheus.builtin.probe_waveform"
+    profile = yaml.safe_load((project_file.parent / env_files[realtime_name]).read_text(encoding="utf-8"))["workbench"]
+    assert len(workbench_profile(plan, observation_targets(plan), profile, project.interface_bindings)["tracks"]) >= 14
+    print("Realtime preset graph and workbench profile verified (no WAV recording).")
     (work / "result.json").write_text(json.dumps(results, ensure_ascii=False, indent=2), encoding="utf-8")
     return 0
 
