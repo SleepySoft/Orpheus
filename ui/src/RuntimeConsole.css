@@ -1,0 +1,20 @@
+.runtime-console { display:flex; flex-direction:column; min-height:0; padding:4px 10px 6px; overflow:hidden; box-sizing:border-box; }
+.runtime-console-toolbar { display:flex; align-items:center; gap:6px; min-height:25px; flex:none; }
+.runtime-console-toolbar button { background:transparent; border:1px solid #c6d0d7; border-radius:4px; padding:3px 8px; color:inherit; cursor:pointer; font-size:12px; white-space:nowrap; }
+.runtime-console-toolbar button[aria-pressed="true"] { color:#087b96; border-color:#4cc9f0; }
+.runtime-console-toolbar button:disabled { opacity:.5; cursor:default; }
+.runtime-console-diagnosis.has-fault { color:#b4233a; border-color:#b4233a; }
+.runtime-console-spacer { flex:1; }
+.runtime-console .runtime-fault-panel { height:auto; min-height:0; max-height:40%; flex:none; margin:4px 0; padding:4px 6px; }
+.runtime-console .runtime-fault-list { max-height:72px; height:auto; }
+.runtime-console .rb-gauge { margin:0; min-width:0; max-width:55%; font-size:11px; }
+.runtime-console-scroll { flex:1; min-height:0; overflow:auto; background:#f0f3f6; border-radius:4px; }
+.runtime-console-row { display:grid; grid-template-columns:72px minmax(0,1fr); gap:6px; padding:3px 6px; font-size:12px; border-bottom:1px solid #dce2e8; }
+.runtime-console-row time { color:#707b85; font-variant-numeric:tabular-nums; font-size:11px; }
+.runtime-console-message { min-width:0; }
+.runtime-console-text { white-space:pre-wrap; overflow-wrap:anywhere; font-family:Consolas,monospace; }
+.runtime-console-start,.runtime-console-end,.runtime-console-gap { background:#e2e8ee; }
+.runtime-console-error { color:#b4233a; }
+.runtime-console-empty { padding:8px; font-size:12px; color:#78818a; }
+
+.runtime-console-execution { font-size:11px; color:#68727c; font-variant-numeric:tabular-nums; white-space:nowrap; }

@@ -186,6 +186,16 @@ UI -> BridgeSession -> PipeTransport -> rt_host BridgeEndpoint -> Runtime::messa
 
 Runtime 的音频线程保持不变。Endpoint 在控制线程处理 CALL；probe/observation pump 在低优先级线程读取快照并发送 NOTIFICATION。
 
+#### 运行状态与控制台
+
+编辑器顶部「▶ 运行」在启用现实时间推进时启动 `offline_live` 会话；构建 Job 完成只表示启动准备完成，不代表音频计算结束。「生成并编译运行（离线验证）」仍是独立的批量验证入口。`rt/status` 的 `running`、`exit_code` 与 `execution` 表示会话和本机子进程状态，不以 Job 的完成状态推断运行结束。
+
+- `execution.mode` 区分主动实时推进与设备运行。`planned_frames`、`sample_rate`、`planned_seconds` 是启动计划（无固定时长则为空）；当 `duration_source=file_input` 时实际输入文件长度可覆盖计划，不将计划当作已处理帧数。`time_cap_seconds` 是服务器预计发出停止请求的安全时限，不是音频进度。
+- `started_at` 和 `ended_at` 为 Unix 秒；结束时间是主机侧首次观察到退出的时刻。`elapsed_seconds` 用单调时钟测量从启动起的会话耗时（包含握手、控制和停止收尾），不受系统时间校准影响。`stop_requested` 是已记录的停止请求，`stop_reason` 反映观察到的结果（用户停止、计划时限、内部清理、正常进程退出或进程异常）。缺少退出码不等同于成功退出；远程端点不必提供本机进程的这些字段。
+- 每个会话将 native stderr 与 Bridge 事件以**收到并追加的顺序**放进同一个有界日志缓存，并返回 `logs` 及半开游标 `[log_start_seq, log_end_seq)`；区间长度等于数组长度。序号在同一 `session_id` 内单调递增，重复文本是不同记录。轮询不是无损全量日志流；错过已被淘汰的范围应显示缺口，不重构或伪造记录。宿主日志继续按现有 Log Sink 保存，stderr 不会污染二进制 Bridge stdout。
+- 编辑器控制台统一显示操作与会话事件，并按接收顺序追加实时日志。清空控制台只丢弃页面显示的历史，保留已消费游标、宿主日志和故障地图。组件故障诊断与日志显示是两类信息；请求清除组件当前错误仍按版本校验，且保留历史故障计数。
+
+
 ### 7.2 生成代码在 PC 运行
 
 `orpheus_graph` 使用 GeneratedBackend；`host_win` 或 `host_cli` 只选择 Pipe/TCP/stdio Adapter。UI 使用同一 BridgeSession，不需要知道目标是动态 DLL Runtime 还是静态生成图。

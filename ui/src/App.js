@@ -1,5 +1,6 @@
 import { nodeFaults, faultInstanceLabel, EMPTY_FAULTS, mergeRuntimeSnapshot } from './runtimeFaults';
-import RuntimeFaultPanel from './RuntimeFaultPanel';
+import RuntimeConsole from './RuntimeConsole';
+import { useRuntimeConsole } from './runtimeConsoleState';
 import DebugWorkspace, { ScalarValueEditor } from './DebugWorkspace';
 import { sourcePick } from './audioDebugModel';
 import { DebugMarker, useDebugCanvas } from './DebugGraph';
@@ -350,6 +351,7 @@ function Editor() {
   const [idMap, setIdMap] = useState([]); // 编译响应携带的数据点 ID 表（0x ID / 用途/形式/类型）
   const { inventory: deviceOptions, refresh: refreshDevices } = useDeviceInventory(api.listDevices);
   const [rt, setRt] = useState({ running: false, logs: [], probes: {} });
+  const [runtimeConsole, clearRuntimeConsole] = useRuntimeConsole(current + ':' + documentVersion, rt);
   const [logCollapsed, setLogCollapsed] = useState(minimal);
   const [logHeight, setLogHeight] = useState(180);
   const { screenToFlowPosition, getNode, getZoom, setCenter, fitBounds, fitView } = useReactFlow();
@@ -687,12 +689,8 @@ function Editor() {
         // process just died while we thought it was running: surface the reason
         if (!s.running && rtRef.current.running) {
           setLogCollapsed(false);
-          setLog({
-            title: s.exit_code === 0 ? $t('实时会话已结束') : $t("实时进程异常退出 (code {0})", [s.exit_code]),
-            lines: (s.logs || []).slice(-20),
-          });
           setStatus(
-            s.exit_code === 0 ? $t('实时会话已结束') : $t("实时进程异常退出 (code {0})，原因见日志", [s.exit_code])
+            s.exit_code == null ? $t('实时会话已断开，退出状态未确认') : s.exit_code === 0 ? $t('实时会话已结束') : $t("实时进程异常退出 (code {0})，原因见日志", [s.exit_code])
           );
           // 离线实时播放结束后刷新产物列表（wav_out 在宿主退出时落盘）
           api
@@ -2305,7 +2303,7 @@ function Editor() {
       setStatus($t('连接串口设备…'));
       try {
         await api.rtStart(current, { target: 'serial', port, baud: serialBaud });
-        setRt({ running: true, logs: [], probes: {} });
+        setRt({ running: true, logs: [], probes: {}, execution: { mode: 'serial' } });
         setStatus($t("串口会话已连接 {0} @{1}（远程设备调音中）", [port, serialBaud]));
       } catch (e) {
         setStatus($t('串口连接失败'));
@@ -2333,7 +2331,7 @@ function Editor() {
       const runSuffix = ignoredSuffix + (tuningNote ? ' · ' + tuningNote : '') + (executionNote ? ' · ' + executionNote : '');
       if (r.mode === 'realtime' || r.mode === 'offline_live') {
         // device graph: base host started a realtime session
-        setRt({ running: true, logs: [], probes: {}, sessionId: r.tuning?.live?.session_id });
+        setRt({ running: true, logs: [], probes: {}, sessionId: r.session_id || r.tuning?.live?.session_id, execution: r.execution || { mode: r.mode } });
         setStatus(
           r.mode === 'offline_live'
             ? $t("离线实时播放中（按真实时长，可观察进度/曲线）{0}", [runSuffix])
@@ -2407,7 +2405,7 @@ function Editor() {
         });
       }
       if (r.mode === 'realtime') {
-        setRt({ running: true, logs: [], probes: {} });
+        setRt({ running: true, logs: [], probes: {}, sessionId: r.session_id || r.tuning?.live?.session_id, execution: r.execution || { mode: r.mode } });
         setStatus($t("编译后实时运行中（通过 Bridge 调参）{0}", [ignoredSuffix]));
         return;
       }
@@ -3530,7 +3528,7 @@ function Editor() {
         viewKey={nodeReading.viewKey} note={nodeNotes[nodeNoteKey(nodeReading.viewKey, nodeReading.nodeId)] || ''}
         initialTab={nodeReading.tab} todoId={nodeReading.todoId} ownerDocument={nodeReading.ownerDocument}
         onClose={() => setNodeReading(null)} />}
-      {!debug && (logs.length > 0 || outputs.length > 0 || generatedInfo || rt.logs.length > 0 || rt.running || jobProgress || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
+      {!debug && (logs.length > 0 || outputs.length > 0 || generatedInfo || runtimeConsole.records.length > 0 || rt.running || jobProgress || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
         <div className={`bottombar ${logCollapsed ? 'collapsed' : ''}`}>
           <div
             className="bottombar-header"
@@ -3542,7 +3540,7 @@ function Editor() {
                 className={`bottombar-tab ${bottomTab === 'console' ? 'active' : ''}`}
                 onClick={() => { setBottomTab('console'); setLogCollapsed(false); }}
               >
-                {$t("控制台")}{logs.length > 0 ? ` (${logs.length})` : ''}
+                {$t("控制台")}{logs.length + runtimeConsole.records.length > 0 ? ` (${logs.length + runtimeConsole.records.length})` : ''}
               </button>
               <button
                 className={`bottombar-tab ${bottomTab === 'outputs' ? 'active' : ''}`}
@@ -3569,15 +3567,17 @@ function Editor() {
             </button>
           </div>
           {!logCollapsed && bottomTab === 'console' && (
-            <div className="bottombar-body" style={{ height: logHeight }}>
-              {(buildingComponents || rt.running || rt.logs.length > 0 || rt.faultFinalComplete === false || rt.faults?.some((f) => f.flags || f.count)) && (
-                <div className="log">
-                  <strong>{$t("实时日志")}</strong>
-                  <RuntimeFaultPanel labelFor={(fault) => faultInstanceLabel(views, fault.node)} connected={rt.running} startFailed={rt.endpointFaulted} supported={rt.faultSupported} ready={rt.faultReady} error={rt.faultError} faults={rt.faults} finalComplete={rt.faultFinalComplete} finalError={rt.faultFinalError}
-                    onClear={canEdit && !rt.endpointFaulted && !rt.stopping && rt.sessionId ? (fault) => api.rtClearFault(current, fault.index, fault.generation, rt.sessionId)
+            <RuntimeConsole key={current + ':' + documentVersion}
+              height={logHeight} entries={logs} runtime={runtimeConsole} rt={rt}
+              onClear={() => { setLogs([]); clearRuntimeConsole(); }}
+              faultProps={{ labelFor: (fault) => faultInstanceLabel(views, fault.node),
+                connected: rt.running, startFailed: rt.endpointFaulted, supported: rt.faultSupported,
+                ready: rt.faultReady, error: rt.faultError, faults: rt.faults,
+                finalComplete: rt.faultFinalComplete, finalError: rt.faultFinalError,
+                onClear: canEdit && !rt.endpointFaulted && !rt.stopping && rt.sessionId ? (fault) => api.rtClearFault(current, fault.index, fault.generation, rt.sessionId)
                       .then(() => setStatus($t('已请求清除错误，下次处理时按版本校验；历史记录保留')))
-                      .catch((error) => setStatus($t("清除请求失败：{0}", [error.message]))) : undefined} />
-                  {(() => {
+                      .catch((error) => setStatus($t("清除请求失败：{0}", [error.message]))) : undefined }}
+              hostStatus={(() => {
                     const rb = rt.probes && rt.probes["__host__"] && rt.probes["__host__"].rb;
                     if (!rb) return null;
                     if (!rb.bridge) {
@@ -3602,27 +3602,7 @@ function Editor() {
                         <span className={"rb-text " + warn}>{rb.level}/{rb.capacity} {$t("帧 (")}{pct}{$t("%) · 欠载")} {rb.underruns} {$t("· 溢出")} {rb.overruns}</span>
                       </div>
                     );
-                  })()}
-                  <pre>{rt.logs.slice(-100).join('\n') || $t('（等待日志…）')}</pre>
-                </div>
-              )}
-              {logs.map((entry) => (
-                <div className="log" key={entry.id}>
-                  <div className="log-entry-header">
-                    <strong>{entry.title}</strong>
-                    <span className="muted log-entry-time">{entry.time.toLocaleTimeString()}</span>
-                  </div>
-                  {entry.lines.map((line, i) => (
-                    <pre key={i}>{line}</pre>
-                  ))}
-                </div>
-              ))}
-              {logs.length > 0 && (
-                <div className="log-entry-footer">
-                  <button className="bottombar-tab" onClick={() => setLogs([])}>{$t("清空控制台")}</button>
-                </div>
-              )}
-            </div>
+                  })()}/>
           )}
           {!logCollapsed && bottomTab === 'outputs' && (
             <div className="bottombar-body" style={{ height: logHeight }}>
