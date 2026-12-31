@@ -12,7 +12,7 @@ function liveParameterKind(schema) {
 }
 
 // A definition tab may have been opened without choosing a concrete instance.
-export function liveTarget(views, viewKey, nodeId, key, flatId, trail) {
+function resolveTarget(views, viewKey, nodeId, key, flatId, trail, writable) {
   if (trail && (trail[0]?.viewKey !== 'main' || trail.at(-1)?.viewKey !== viewKey
       || trail.slice(1).some(({ nodeId, viewKey: child }, i) =>
         !views[trail[i].viewKey]?.nodes.some(n => n.id === nodeId && n.data.component === child)))) {
@@ -40,14 +40,15 @@ export function liveTarget(views, viewKey, nodeId, key, flatId, trail) {
   while (node && !seen.has(node)) {
     seen.add(node);
     const schema = node.data.parameters?.find(p => p.id === key);
-    if (!schema || schema.direction === 'output' || schema.form === 'BULK'
+    if (!schema || schema.form === 'BULK' || schema.kind === 'bulk') break;
+    if (writable && (schema.direction === 'output'
         || !['setting', 'command'].includes(liveParameterKind(schema))
-        || !canEditDesignParameter(schema, node.data)) break;
-    if (isInitializationParameter(schema)) {
+        || !canEditDesignParameter(schema, node.data))) break;
+    if (writable && isInitializationParameter(schema)) {
       throw Error($t('需重新编译，下次运行生效'));
     }
     const child = node.data.component;
-    if (!isSubRef(child) && !schema.maps_to) return { node: ids.join('__'), key };
+    if (!isSubRef(child) && !schema.maps_to) return { node: ids.join('__'), key, schema };
     const mapping = /^([^:]+):([^:]+)$/.exec(schema.maps_to || '');
     if (!mapping) break;
     ids.push(mapping[1]);
@@ -55,6 +56,28 @@ export function liveTarget(views, viewKey, nodeId, key, flatId, trail) {
     node = views[child]?.nodes.find(n => n.id === mapping[1]);
   }
   throw Error($t('参数映射无效或不可在线写入'));
+}
+
+export function liveTarget(views, viewKey, nodeId, key, flatId, trail) {
+  const target = resolveTarget(views, viewKey, nodeId, key, flatId, trail, true);
+  return { node: target.node, key: target.key };
+}
+
+export function readTarget(views, viewKey, nodeId, key, flatId, trail) {
+  const target = resolveTarget(views, viewKey, nodeId, key, flatId, trail, false);
+  return { node: target.node, key: target.key };
+}
+
+export function targetKind(views, viewKey, nodeId, key, flatId, trail) {
+  return liveParameterKind(resolveTarget(views, viewKey, nodeId, key, flatId, trail, true).schema);
+}
+
+export const runtimeAddress = target => JSON.stringify([target.node, target.key]);
+export function matchesRuntimeValue(actual, wanted) {
+  if (typeof actual !== typeof wanted) return false;
+  if (typeof actual === 'number') return Number.isFinite(actual) && Number.isFinite(wanted)
+    && Math.abs(actual-wanted) <= 1e-7 + Math.abs(wanted)*1e-6;
+  return actual === wanted;
 }
 
 export async function sendLiveParameter(write, project, target, value, sessionId) {

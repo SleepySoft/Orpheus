@@ -1,4 +1,4 @@
-import { liveTarget, sendLiveParameter } from './liveParameter';
+import { liveTarget, readTarget, runtimeAddress, matchesRuntimeValue, sendLiveParameter } from './liveParameter';
 import { docToViews } from './graphUtils';
 
 function graph(extra = {}) {
@@ -43,3 +43,26 @@ test.each([{ kind: 'setting', readback: true }, { access: 'read_write', readback
   ('explicit writable setting %j can also be read back', extra => {
     expect(liveTarget(graph(extra), 'main', 'right', 'air_db')).toEqual({node:'right__air', key:'gain_db'});
   });
+
+test('two concrete instances read independent leaves without confusing design defaults', () => {
+  const views = graph({ type: 'bool', default: true, kind: 'setting' });
+  const left = readTarget(views, 'main', 'left', 'air_db');
+  const right = readTarget(views, 'sub:core', 'air', 'gain_db', 'right__air');
+  expect(left).toEqual({node:'left__air',key:'gain_db'});
+  expect(right).toEqual({node:'right__air',key:'gain_db'});
+  expect(runtimeAddress(left)).not.toBe(runtimeAddress(right));
+  const values = {[runtimeAddress(left)]: false, [runtimeAddress(right)]: true};
+  expect(values[runtimeAddress(left)]).toBe(false);
+  expect(values[runtimeAddress(right)]).toBe(true);
+  expect(() => readTarget(views, 'sub:core', 'air', 'gain_db')).toThrow();
+});
+
+test('initialization-only registered scalars can read but cannot hot write', () => {
+  const views = graph({ update_policy: 'restart_required', type: 'float', default: 1 });
+  expect(readTarget(views, 'main', 'right', 'air_db')).toEqual({node:'right__air',key:'gain_db'});
+  expect(() => liveTarget(views, 'main', 'right', 'air_db')).toThrow();
+  expect(matchesRuntimeValue(false, true)).toBe(false);
+  expect(matchesRuntimeValue(false, false)).toBe(true);
+  expect(matchesRuntimeValue(.002000000095, .002)).toBe(true);
+  expect(matchesRuntimeValue(0, .002)).toBe(false);
+});

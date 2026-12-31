@@ -210,6 +210,28 @@ def test_flatten_public_parameter_instance_override():
     assert project.subcomponents[0].graph.nodes["gain"].params["gain_db"] == -6.0
 
 
+def test_flatten_runtime_addresses_keep_two_instance_overrides_independent():
+    project = make_project()
+    project.subcomponents[0].public_parameters = [
+        SubParameter(id="gain_db", direction="input", maps_to="gain:gain_db", default=-6.0),
+    ]
+    project.graph.nodes["acc1"].params["gain_db"] = -18.0
+    project.graph.nodes["acc2"] = Node(id="acc2", component="sub:chain", params={"gain_db": -3.0})
+    project.graph.nodes["sink2"] = Node(id="sink2", component="orpheus.builtin.probe_rms",
+                                       params={"channels": 2})
+    project.graph.connections += [conn("src:out", "acc2:in"), conn("acc2:out", "sink2:in")]
+    flat = flatten_project(project)
+    registry = Registry([ROOT / "components"])
+    registry.scan()
+    plan = GraphCompiler(registry).compile(flat, backend="dynamic")
+    assert plan.node_configs["acc1__gain"]["params"]["gain_db"] == -18.0
+    assert plan.node_configs["acc2__gain"]["params"]["gain_db"] == -3.0
+    ids = {entry["node"]: entry["id"] for entry in plan.id_map
+           if entry["key"] == "gain_db" and entry["node"] in ("acc1__gain", "acc2__gain")}
+    assert len(ids) == 2 and ids["acc1__gain"] != ids["acc2__gain"]
+    assert project.subcomponents[0].graph.nodes["gain"].params["gain_db"] == -6.0
+
+
 def test_flatten_rejects_public_output_override():
     project = make_project()
     project.subcomponents[0].public_parameters = [

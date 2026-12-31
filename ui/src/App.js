@@ -106,7 +106,7 @@ import ApplicationTemplateDialog from './ApplicationTemplateDialog';
 import { viewEntry } from './identityUtils';
 import { PLACEHOLDER_ID, newTodo } from './placeholder';
 import ProjectLoading from './ProjectLoading';
-import { liveTarget, sendLiveParameter } from './liveParameter';
+import { liveTarget, readTarget, targetKind, runtimeAddress, matchesRuntimeValue, sendLiveParameter } from './liveParameter';
 import { interfaceState, initialInterfaceUi, updateInterfaceUi, canEditDesignParameter, validateTriggerConnection } from './interfaceModel';
 import { t as $t, useLocale } from './i18n';
 
@@ -1331,6 +1331,45 @@ function Editor() {
     [catalogById, activeView, view.nodes, screenToFlowPosition, updateView, doc, flowMode, canEditRef, activeSub, policy]
   );
 
+  const [runtimeValues, setRuntimeValues] = useState(null);
+  const runtimeReadSequence = useRef(0);
+  const readRuntimeParameters = useCallback(async (targets, sessionId = rtRef.current.sessionId) => {
+    if (!current || !sessionId || !rtRef.current.running || !editingActiveRef.current
+        || rtRef.current.sessionId !== sessionId) return {};
+    const seq = ++runtimeReadSequence.current;
+    const unique = [...new Map(targets.map(t => [runtimeAddress(t), t])).values()];
+    const active = () => currentProjectRef.current === current && rtRef.current.running
+      && rtRef.current.sessionId === sessionId && editingActiveRef.current;
+    const results = {};
+    for (let i = 0; i < unique.length && active(); i += 64) {
+      const batch = unique.slice(i, i + 64);
+      let entries;
+      try {
+        const reply = await api.rtReadParameters(current, batch, sessionId);
+        if (!active() || reply?.session_id !== sessionId) return {};
+        entries = reply.entries;
+        if (!Array.isArray(entries)) throw Error('missing runtime readback');
+      } catch (error) {
+        entries = batch.map(t => ({ ...t, error: api.errorDetail(error) }));
+      }
+      for (const target of batch) {
+        const key = runtimeAddress(target);
+        const entry = entries.find(e => e.node === target.node && e.key === target.key);
+        results[key] = { target, seq, ...(entry && !entry.error && Object.prototype.hasOwnProperty.call(entry, 'value')
+          ? { value: entry.value, kind: entry.kind, ready: true }
+          : { error: entry?.error || $t('未获得宿主读回'), ready: false }) };
+      }
+    }
+    if (!active()) return {};
+    setRuntimeValues(prev => {
+      const values = prev?.project === current && prev?.sessionId === sessionId ? { ...prev.values } : {};
+      Object.entries(results).forEach(([key, entry]) => {
+        if (!values[key] || entry.seq >= values[key].seq) values[key] = entry;
+      });
+      return { project: current, sessionId, values };
+    });
+    return results;
+  }, [current]);
   const liveSequence = useRef(0);
   const pushLive = useCallback(async (edits) => {
     const { running, sessionId, stopping, endpointFaulted } = rtRef.current;
@@ -1349,7 +1388,9 @@ function Editor() {
     let targets;
     try {
       if (!sessionId || endpointFaulted) throw Error($t('运行会话尚未建立或已故障'));
-      targets = edits.map(edit => ({ ...edit, target: liveTarget(views, edit.viewKey, edit.nodeId, edit.key, edit.flatId, edit.trail) }));
+      targets = edits.map(edit => ({ ...edit,
+        target: liveTarget(views, edit.viewKey, edit.nodeId, edit.key, edit.flatId, edit.trail),
+        kind: targetKind(views, edit.viewKey, edit.nodeId, edit.key, edit.flatId, edit.trail) }));
     } catch (error) {
       report($t('未执行实时写入：{0}', [api.errorDetail(error)]));
       return false;
@@ -1357,18 +1398,30 @@ function Editor() {
     report($t('等待宿主确认参数写入…'));
     const failures = [];
     let confirmed;
-    for (const { target, value } of targets) {
+    for (const { target, value, kind } of targets) {
       if (!active(rtRef.current)) return false;
       const address = target.node + '.' + target.key;
       try {
         await sendLiveParameter(api.rtSetParam, current, target, value, sessionId);
-        confirmed = address + ' = ' + value;
+        // A successful bridge ACK is transport admission, not proof that the
+        // next block applied the setting. Confirm the concrete native value.
+        if (kind !== 'command') {
+          let actual;
+          for (let attempt = 0; attempt < 12 && active(rtRef.current); ++attempt) {
+            actual = (await readRuntimeParameters([target], sessionId))[runtimeAddress(target)];
+            if (actual?.ready && matchesRuntimeValue(actual.value, value)) break;
+            await new Promise(resolve => setTimeout(resolve, 75));
+          }
+          if (!active(rtRef.current) || !actual?.ready || !matchesRuntimeValue(actual.value, value))
+            throw Error($t('宿主未确认实际生效值：{0}', [String(actual?.value ?? actual?.error ?? '—')]));
+          confirmed = address + ' = ' + actual.value;
+        } else confirmed = address + ' ' + $t('命令已接收');
       } catch (error) { failures.push(address + ' · ' + (error.response?.data?.detail || error.message)); }
     }
     const summary = edits.length > 1 ? $t("宿主已确认 {0}/{1} 项", [edits.length - failures.length, edits.length]) : '';
     report(failures.length ? $t('未确认写入 ') + failures[0] + ' ' + summary : summary || $t('宿主已确认 ') + confirmed);
     return failures.length === 0 && active(rtRef.current);
-  }, [current, views, externalChange]);
+  }, [current, views, externalChange, readRuntimeParameters]);
 
   const onParamChange = useCallback(
     async (paramId, value) => {
@@ -1378,7 +1431,8 @@ function Editor() {
       if (schema && !canEditDesignParameter(schema, editedNode.data)) return;
       const live = rtRef.current.running;
       if (live) {
-        if (!await pushLive([{ viewKey: activeView, nodeId: selectedId, key: paramId, value, trail: viewPaths[activeView] }])) return;
+        await pushLive([{ viewKey: activeView, nodeId: selectedId, key: paramId, value, trail: viewPaths[activeView] }]);
+        return; // a live instance edit must never alter a shared definition
       } else if (!structureGuardRef.current()) return;
       updateView(activeView, (v) => {
         const nodes = v.nodes.map((nd) => {
@@ -1437,7 +1491,8 @@ function Editor() {
       if (schema && !canEditDesignParameter(schema, nd.data)) return;
       const live = rtRef.current.running;
       if (live) {
-        if (!await pushLive([{ viewKey, nodeId, key: paramId, value, flatId }])) return;
+        await pushLive([{ viewKey, nodeId, key: paramId, value, flatId }]);
+        return;
       } else if (!structureGuardRef.current()) return;
       updateView(viewKey, (v) => {
         const nodes = v.nodes.map((n) => {
@@ -1527,7 +1582,8 @@ function Editor() {
         }
         const edits = items.flatMap(item => Object.entries(item.values || {}).map(([key, value]) =>
           ({ viewKey: item.viewKey, nodeId: item.nodeId, flatId: item.flatId, key, value })));
-        if (!await pushLive(edits)) return;
+        await pushLive(edits);
+        return;
       } else if (!structureGuardRef.current()) return;
       setViews((prev) => {
         const next = {};
@@ -3108,6 +3164,35 @@ function Editor() {
   };
   const selectedPort = projected.nodes.find(node => node.id === selectedId)?.data;
   const selectedNode = displayNodes.find((node) => node.id === selectedId) || null;
+  const runtimeSessionActive = !!rt.running && !rt.starting && !rt.stopping && !!rt.sessionId
+    && editingActive && !rt.endpointFaulted && !externalChange && !environmentOperation;
+  const getRuntimeParam = (viewKey, nodeId, key, flatId, trail) => {
+    if (!rt.running) return null;
+    if (!runtimeSessionActive) return { ready: false, error: $t('当前运行会话与设计无法确认一致') };
+    try {
+      const target = readTarget(views, viewKey, nodeId, key, flatId, trail);
+      const value = runtimeValues?.project === current && runtimeValues?.sessionId === rt.sessionId
+        ? runtimeValues.values[runtimeAddress(target)] : undefined;
+      const probe = rt.probes?.[target.node]?.[target.key];
+      if (probe !== undefined) return { target, ready: true, value: probe };
+      return value || { target, ready: false };
+    } catch (error) { return { ready: false, error: api.errorDetail(error) }; }
+  };
+  const selectedRuntimeTargetKey = JSON.stringify(runtimeSessionActive && selectedNode
+    ? (selectedNode.data.parameters || []).filter(p => p.kind !== 'probe' && p.kind !== 'bulk')
+      .map(p => getRuntimeParam(activeView, selectedId, p.id, undefined, viewPaths[activeView])?.target).filter(Boolean)
+    : []);
+  useEffect(() => {
+    const targets = JSON.parse(selectedRuntimeTargetKey);
+    if (!runtimeSessionActive || !targets.length) return undefined;
+    let cancelled = false, timer;
+    const read = async () => {
+      await readRuntimeParameters(targets, rt.sessionId);
+      if (!cancelled) timer = setTimeout(read, 1500);
+    };
+    read();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [selectedRuntimeTargetKey, runtimeSessionActive, rt.sessionId, readRuntimeParameters]);
   const localSlots = selectedNode && activeView === 'main'
     ? Object.entries(doc?.graph_parameter_slots || {}).filter(([endpoint]) => endpoint.startsWith(`${selectedNode.id}:`)) : [];
   const isSlotConnected = (port) => view.edges.some((edge) => edge.type !== 'control'
@@ -3519,6 +3604,9 @@ function Editor() {
               heading={!activeSub}
               onParamChange={onParamChange}
               structureEditable={structureEditable} canLiveEdit={id => canLiveEdit(activeView, selectedId, id, undefined, viewPaths[activeView])}
+              runtimeRunning={!!rt.running}
+              runtimeValue={id => getRuntimeParam(activeView, selectedId, id, undefined, viewPaths[activeView])}
+              refreshRuntime={() => readRuntimeParameters(JSON.parse(selectedRuntimeTargetKey))}
               onTodosChange={onTodosChange}
               todosReadOnly={!!activeSub?.read_only}
               onNodeNoteChange={handleNodeNoteChange}
@@ -3639,6 +3727,9 @@ function Editor() {
         <ParamBrowser
           readOnly={!canEdit || !editingActive}
           structureEditable={structureEditable} canLiveEdit={(e,id) => canLiveEdit(e.viewKey,e.nodeId,id,e.flatId)}
+          runtimeValue={(e,id) => getRuntimeParam(e.viewKey,e.nodeId,id,e.flatId)}
+          refreshRuntime={(e,id) => { const target = getRuntimeParam(e.viewKey,e.nodeId,id,e.flatId)?.target;
+            if (target) readRuntimeParameters([target]); }}
           projectName={current}
           views={views}
           catalogById={catalogById}

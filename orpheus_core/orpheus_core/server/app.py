@@ -205,6 +205,16 @@ class RtParamRequest(BaseModel):
     value: float | int | str
 
 
+class RtParameterAddress(BaseModel):
+    node: str
+    key: str
+
+
+class RtParameterReadRequest(BaseModel):
+    session_id: str = Field(min_length=1)
+    targets: list[RtParameterAddress] = Field(min_length=1, max_length=64)
+
+
 class RtBulkRequest(BaseModel):
     session_id: str | None = None
     node: str
@@ -2497,6 +2507,24 @@ def create_app(project_root: Path, *,
         except RuntimeError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"status": "sent"}
+
+    @app.post("/api/projects/{name:project_name}/rt/parameters/read")
+    def rt_read_parameters(name: str, req: RtParameterReadRequest) -> dict[str, Any]:
+        session = rt_sessions.get(name)
+        if session is None or not session.running:
+            raise HTTPException(status_code=400, detail="realtime session not running")
+        if req.session_id != session.session_id:
+            raise HTTPException(status_code=409, detail="runtime session changed")
+        entries = []
+        for target in req.targets:
+            address = {"node": target.node, "key": target.key}
+            try:
+                entries.append({**address, **session.read_parameter(target.node, target.key)})
+            except RuntimeError as exc:
+                entries.append({**address, "error": str(exc)})
+        if rt_sessions.get(name) is not session or not session.running:
+            raise HTTPException(status_code=409, detail="runtime session changed")
+        return {"session_id": session.session_id, "entries": entries}
 
     @app.post("/api/projects/{name:project_name}/rt/bulk")
     def rt_write_bulk(name: str, req: RtBulkRequest) -> dict[str, Any]:

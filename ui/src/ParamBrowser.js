@@ -214,6 +214,7 @@ export default function ParamBrowser({
   onClose,
   readOnly = false,
   structureEditable = true, canLiveEdit = () => false,
+  runtimeValue = () => null, refreshRuntime = () => {},
 }) {
   const [search, setSearch] = useState('');
   const [showFragments, setShowFragments] = useState(false);
@@ -383,7 +384,7 @@ export default function ParamBrowser({
         const n = snap.nodes.find((x) => x.node === e.flatId);
         const probes = {};
         for (const p of e.byKind.probe || []) {
-          const live = rt.probes?.[e.flatId]?.[p.id] ?? nodeProbe(e)[p.id];
+          const live = rt.running ? rt.probes?.[e.flatId]?.[p.id] : nodeProbe(e)[p.id];
           if (live !== undefined) probes[p.id] = live;
         }
         return { ...n, probes };
@@ -538,7 +539,7 @@ export default function ParamBrowser({
                         {(e.byKind[kind] || []).map((p) => {
                           const value = nodeParams(e)[p.id] ?? p.default;
                           if (p.hostDeliveryStatus) {
-                            const live = rt.probes?.[e.flatId]?.[p.id] ?? nodeProbe(e)[p.id];
+                            const live = rt.running ? rt.probes?.[e.flatId]?.[p.id] : nodeProbe(e)[p.id];
                             return (
                               <div key={p.id} className="pb-row pb-delivery-status">
                                 <span className="pb-name">{p.name || p.id}</span>
@@ -550,7 +551,7 @@ export default function ParamBrowser({
                           }
                           if (kind === 'probe' && !canEditParameter(p)) {
                             const live =
-                              rt.probes?.[e.flatId]?.[p.id] ?? nodeProbe(e)[p.id];
+                              rt.running ? rt.probes?.[e.flatId]?.[p.id] : nodeProbe(e)[p.id];
                             return (
                               <div key={p.id} className="pb-row pb-probe">
                                 <span className="pb-name">{p.name || p.id}</span>
@@ -607,17 +608,27 @@ export default function ParamBrowser({
                               </div>
                             );
                           }
+                          const live = rt.running ? runtimeValue(e, p.id) : null;
+                          const command = kind === 'command';
                           return (
                             <div key={p.id} className="pb-row">
-                              <ParamField
-                                schema={p}
-                                disabled={readOnly || (!structureEditable && !canLiveEdit(e,p.id))}
-                                value={value}
-                                onChange={(id, v) =>
-                                  onNodeParamChange(e.viewKey, e.nodeId, id, v, e.flatId)
-                                }
-                                ctx={{ ...ctx, nodeData: { component: e.component, params: nodeParams(e), parameters: catalogById[e.component]?.parameters || [] } }}
-                              />
+                              {rt.running && !live?.ready && !command
+                                ? <div className="param-field readonly">
+                                    <label>{p.name || p.id}</label>
+                                    <span>{$t('实时值未确认')}{live?.error ? ': ' + live.error : ''}</span>
+                                  </div>
+                                : <ParamField schema={p}
+                                    disabled={readOnly || (!structureEditable && !canLiveEdit(e,p.id))}
+                                    value={rt.running && live?.ready ? live.value : value}
+                                    onChange={(id, v) => onNodeParamChange(e.viewKey, e.nodeId, id, v, e.flatId)}
+                                    ctx={{ ...ctx, nodeData: { component: e.component, params: nodeParams(e), parameters: catalogById[e.component]?.parameters || [] } }}
+                                  />}
+                              {rt.running && <span className="pb-meta">
+                                {live?.ready ? $t('宿主读回：{0}.{1}', [live.target?.node || e.flatId, live.target?.key || p.id]) : $t('未读取具体实例')}
+                                {' · '}{e.viewKey === 'main' ? $t('实例配置值：{0}', [String(value ?? '—')]) : $t('定义配置值（可能被实例覆盖）：{0}', [String(value ?? '—')])}
+                                {!command && live?.ready && !canLiveEdit(e,p.id) && ' · ' + $t('不可热写')}
+                                {live?.target && <button type="button" onClick={() => refreshRuntime(e,p.id)}>{$t('刷新实时值')}</button>}
+                              </span>}
                               {renderId(e.flatId, p.id)}
                             </div>
                           );

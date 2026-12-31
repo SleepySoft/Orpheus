@@ -140,3 +140,20 @@ test('参数、Buffer 与端口按分组折叠，观测更新不重新展开也�
   expect(sections[0].open).toBe(false);
   expect(sections[2].open).toBe(true);
 });
+
+test('running child parameter shows verified instance value, never definition default', () => {
+  const node = {id:'weights', data:{params:{learning_enabled:true},
+    parameters:[{id:'learning_enabled',name:'Learning',type:'bool',default:true,kind:'setting'}],ports:[]}};
+  const address = {node:'anc__weights',key:'learning_enabled'};
+  const render = entry => act(() => root.render(<ParamPanel node={node} viewKey="sub:ehc"
+    flowMode="task_sequence" structureEditable={false} runtimeRunning
+    runtimeValue={() => entry} canLiveEdit={() => true} onParamChange={jest.fn()} />));
+  render({target:address,ready:false});
+  expect(container.querySelector('[data-interface="parameter:learning_enabled"] .param-field input')).toBeNull();
+  render({target:address,ready:true,value:false});
+  expect(container.querySelector('[data-interface="parameter:learning_enabled"] .param-field input').checked).toBe(false);
+  expect(container.querySelector('[data-interface="parameter:learning_enabled"]').textContent).toContain('anc__weights.learning_enabled');
+  render({target:address,ready:true,value:true});
+  expect(container.querySelector('[data-interface="parameter:learning_enabled"] .param-field input').checked).toBe(true);
+  expect(node.data.params.learning_enabled).toBe(true);
+});

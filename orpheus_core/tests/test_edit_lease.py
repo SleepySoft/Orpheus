@@ -145,7 +145,7 @@ def test_no_token_cannot_write_any_surface(tmp_path, method, path):
 def test_read_only_posts_do_not_need_edit_rights(tmp_path):
     with TestClient(create_app(tmp_path)) as client:
         acquire(client)
-        for path in ("interfaces", "lesson/check", "rt/read", "rt/read_bulk"):
+        for path in ("interfaces", "lesson/check", "rt/read", "rt/read_bulk", "rt/parameters/read"):
             response = client.post(f"/api/projects/missing/{path}", json={})
             assert response.status_code != 409
 

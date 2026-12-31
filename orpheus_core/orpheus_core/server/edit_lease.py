@@ -49,7 +49,7 @@ def install_edit_lease(app: FastAPI) -> None:
     lease = WorkspaceEditLease()
     app.state.edit_lease = lease
     prefix = "/api/editor"
-    read_operations = {"/lesson/check", "/interfaces", "/timing", "/rt/read", "/rt/read_bulk",
+    read_operations = {"/lesson/check", "/interfaces", "/timing", "/rt/read", "/rt/read_bulk", "/rt/parameters/read",
                        "/tuning/fragments/export", "/model-ports/check", "/model-ports/export"}
 
     def refused() -> JSONResponse:

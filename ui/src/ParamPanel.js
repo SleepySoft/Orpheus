@@ -48,6 +48,7 @@ export default function ParamPanel({
   onInterfaceChange,
   heading = true,
   structureEditable = true, canLiveEdit = () => false,
+  runtimeRunning = false, runtimeValue = () => null, refreshRuntime,
 }) {
   if (!node) {
     return (
@@ -88,15 +89,30 @@ export default function ParamPanel({
 
   const renderField = (schema) => {
     const hostDelivery = isHostDeliveryStatus(schema, node.data);
+    const runtime = runtimeRunning ? runtimeValue(schema.id) : null;
+    const designValue = params?.[schema.id] ?? schema.default;
+    const command = schema.kind === 'command';
     return (
       <div key={schema.id} className="declared-interface" data-interface={`parameter:${schema.id}`}>
-        <ParamField schema={schema}
-          value={hostDelivery ? node.data.probe?.[schema.id]
-            : canEditParameter(schema) ? params?.[schema.id] ?? schema.default
-            : node.data.probe?.[schema.id] ?? params?.[schema.id] ?? schema.default}
-          disabled={!canEditDesignParameter(schema, node.data) || (!structureEditable && !canLiveEdit(schema.id))}
-          disabledLabel={hostDelivery ? $t('宿主交付') : $t('只读')}
-          onChange={onParamChange} ctx={widgetCtx} />
+        {runtimeRunning && !runtime?.ready && !command
+          ? <div className="param-field readonly">
+              <label>{schema.name || schema.id}</label>
+              <span role="status">{$t('实时值未确认')}{runtime?.error ? ': ' + runtime.error : ''}</span>
+            </div>
+          : <ParamField schema={schema}
+              value={runtimeRunning && runtime?.ready ? runtime.value
+                : hostDelivery ? node.data.probe?.[schema.id]
+                : canEditParameter(schema) ? designValue
+                : node.data.probe?.[schema.id] ?? designValue}
+              disabled={!canEditDesignParameter(schema, node.data) || (!structureEditable && !canLiveEdit(schema.id))}
+              disabledLabel={hostDelivery ? $t('宿主交付') : $t('只读')}
+              onChange={onParamChange} ctx={widgetCtx} />}
+        {runtimeRunning && <small className="runtime-param-source">
+          {runtime?.ready ? $t('宿主读回：{0}.{1}', [runtime.target?.node || '', runtime.target?.key || schema.id])
+            : command ? $t('当前会话命令') : $t('未读取具体实例')}
+          {' · '}{viewKey === 'main' ? $t('实例配置值：{0}', [String(designValue ?? '—')]) : $t('定义配置值（可能被实例覆盖）：{0}', [String(designValue ?? '—')])}
+          {!command && runtime?.ready && !canLiveEdit(schema.id) && ' · ' + $t('不可热写')}
+        </small>}
         <div className="interface-meta">
           <code title={parameterMeta(schema)}>{schema.id}</code>
           {parameterBadges(schema, node).map((badge) => <span key={badge} className="iface-badge">{badge}</span>)}
@@ -115,6 +131,10 @@ export default function ParamPanel({
   return (
     <div className="sidebar">
       {heading && <h3>{$t("组件属性")}</h3>}
+      {runtimeRunning && <p className="muted">
+        {$t('运行时按具体实例读回；热修改仅影响当前会话。')}
+        {refreshRuntime && <button type="button" onClick={refreshRuntime}>{$t('刷新实时值')}</button>}
+      </p>}
       {!node.data.bridgeConfig && flowMode !== 'task_sequence' && (
         <div className="param-field">
           <label>{$t("所属 Task")}</label>

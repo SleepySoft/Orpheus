@@ -707,6 +707,19 @@ class BridgeSession:
         response = self.call(data_id, message.encode_scalar(type_name, value))
         self._check_ok(response, f"WRITE 0x{data_id:08x}")
 
+    def read_parameter(self, node: str, key: str) -> dict[str, Any]:
+        """Read the registered scalar of a concrete runtime instance."""
+        entry = self._entry(node, key)
+        if entry.get("form") != "SCALAR":
+            raise RuntimeError(f"{node}.{key} is not a scalar")
+        try:
+            value = self.read_id(entry["id"])
+        except (ValueError, IndexError, struct.error) as exc:
+            raise RuntimeError(f"{node}.{key} has an invalid scalar readback") from exc
+        if isinstance(value, float) and not math.isfinite(value):
+            raise RuntimeError(f"{node}.{key} readback is not finite")
+        return {"id": entry["id"], "kind": entry["kind"], "value": value}
+
     def read_id(self, data_id: int) -> Any:
         entry = self._by_id.get(data_id)
         type_name = entry["type"] if entry else "float"

@@ -182,6 +182,8 @@ export const rtStop = (name) => unwrap(api.post(`${projectPath(name)}/rt/stop`))
 export const rtStatus = (name, config) => unwrap(api.get(`${projectPath(name)}/rt/status`, config));
 export const rtSetParam = (name, node, param, value, sessionId) =>
   unwrap(api.post(`${projectPath(name)}/rt/param`, { node, param, value, session_id: sessionId }));
+export const rtReadParameters = (name, targets, sessionId) =>
+  unwrap(api.post(`${projectPath(name)}/rt/parameters/read`, { targets, session_id: sessionId }));
 export const rtWriteBulk = (name, node, key, values, sessionId) =>
   unwrap(api.post(`${projectPath(name)}/rt/bulk`, { node, key, values, ...(sessionId ? { session_id: sessionId } : {}) }));
 export const rtResolve = (name, id) =>

@@ -199,8 +199,15 @@ def test_ehc_real_paced_live_api(tmp_path):
             assert s["execution"]["elapsed_seconds"] >= 0 and s["execution"]["ended_at"] is None
             return s
 
+        live_session_id = status()["session_id"]
+
         def read(key):
-            return ok(client.post(base + "/rt/read", json={"id": ids[key]}))["value"]
+            reply = ok(client.post(base + "/rt/parameters/read", json={
+                "session_id": live_session_id, "targets": [{"node": key[0], "key": key[1]}]}))
+            entry = reply["entries"][0]
+            assert reply["session_id"] == live_session_id and entry["id"] == ids[key]
+            assert "error" not in entry
+            return entry["value"]
 
         def write(key, value):
             # Name-based UI route, not direct Runtime setter or mock.
@@ -256,6 +263,8 @@ def test_ehc_real_paced_live_api(tmp_path):
             assert conflict.status_code == 409, conflict.text
             assert client.delete(base).status_code == 409
             assert status()["pid"] == initial["pid"]
+            assert client.post(base + "/rt/parameters/read", json={
+                "session_id": "stale", "targets": [{"node": learn[0], "key": learn[1]}]}).status_code == 409
             assert read(learn) is False
             assert math.isclose(read(step), .002, abs_tol=1e-6) and read(rpm) == 850
             off, probes, waves = capture("disabled startup", 3)

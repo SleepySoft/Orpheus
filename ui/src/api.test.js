@@ -107,6 +107,7 @@ test('工程操作和下载资源统一使用嵌套工程路径', async () => {
     ['post', '/rt/stop', () => api.rtStop(name)],
     ['get', '/rt/status', () => api.rtStatus(name)],
     ['post', '/rt/param', () => api.rtSetParam(name, 'n', 'p', 1)],
+    ['post', '/rt/parameters/read', () => api.rtReadParameters(name, [{node:'n',key:'p'}], 'session')],
     ['post', '/rt/bulk', () => api.rtWriteBulk(name, 'n', 'k', [])],
     ['get', '/rt/resolve', () => api.rtResolve(name, 1)],
     ['get', '/rt/map', () => api.rtMap(name)],
