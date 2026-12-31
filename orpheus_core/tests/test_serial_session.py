@@ -323,6 +323,24 @@ def test_half_duplex_polls_observations(session):
     assert bridge.snapshot()["probes"]["front__mon"]["rms"] == pytest.approx(0.625)
 
 
+def test_probe_read_generation_and_stale_failure(session):
+    bridge, device = session
+    device.probes[RMS_ID] = struct.pack("<f", 0.625)
+    assert bridge.poll_observations() == 1
+    first = bridge.snapshot()['probe_meta']['front__mon']['rms']
+    same = bridge.snapshot()['probe_meta']['front__mon']['rms']
+    assert same['generation'] == first['generation'] and same['age_ms'] >= first['age_ms']
+    assert not first['stale'] and first['error'] is None
+    bridge._handle_notification({'route':RMS_ID, 'payload':b''})
+    stale=bridge.snapshot()
+    assert stale['probes']['front__mon']['rms'] == pytest.approx(.625)
+    meta=stale['probe_meta']['front__mon']['rms']
+    assert meta['stale'] and meta['generation']==first['generation'] and meta['error']
+    bridge.poll_observations()
+    new=bridge.snapshot()['probe_meta']['front__mon']['rms']
+    assert new['generation'] > first['generation'] and not new['stale'] and new['error'] is None
+
+
 def test_unmatched_response_is_logged_without_blocking(session):
     s, dev = session
     frame = message.make_frame(GAIN_ID, 0x7777, message.RESPONSE)
@@ -367,7 +385,7 @@ def test_resolve_and_map_local(session):
 def test_snapshot_shape(session):
     s, _ = session
     snap = s.snapshot()
-    assert set(snap) == {"running", "exit_code", "started_at", "logs", "probes", "bridge",
+    assert set(snap) == {"running", "exit_code", "started_at", "logs", "probes", "probe_meta", "bridge",
                          "faults", "fault_ready", "fault_supported", "fault_query_error", "endpoint_faulted",
                          "session_id", "fault_final_complete", "fault_final_error",
                          "log_start_seq", "log_end_seq"}

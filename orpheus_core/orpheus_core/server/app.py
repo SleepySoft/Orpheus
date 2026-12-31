@@ -64,6 +64,7 @@ from orpheus_core.subgraph import flatten_project
 from orpheus_core.todos import collect_todos
 from orpheus_core.tuning_import import inspect_model
 from orpheus_core.server.editor_tuning import EditorTuning, EditorTuningError, MAX_UPLOAD
+from orpheus_core.server import live_observation
 from orpheus_core.server.observation import workbench_profile, observation_targets, prepare_observation, observation_summary, validate_observation, observation_identity
 
 RUN_TIMEOUT_SECONDS = 60
@@ -1765,6 +1766,12 @@ def create_app(project_root: Path, *,
         if any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values()) or len(plan.tasks) > 1 + len(plan.model_releases):
             raise HTTPException(400, "Continuous observation supports a single-clock offline graph only")
         targets = observation_targets(plan)
+        for target in targets:
+            target['live_supported'] = (target['kind'] == 'output' and target['signal_type'] == 'audio'
+                                        and target['dtype'] == 'f32' and 'publication' in target['modes'])
+            if target['live_supported']:
+                target['rate'] = plan.node_configs[target['node']]['port_signatures'][target['name']]['sample_rate']
+                target['sample_rate'] = target['rate']
         profile = rec.project.extra.get("workbench")
         if profile is not None:
             flat = flatten_project(rec.project)
@@ -1776,6 +1783,43 @@ def create_app(project_root: Path, *,
                 "duration_seconds": plan.duration_frames / plan.sample_rate if plan.duration_frames else None,
                 "sample_rate": plan.sample_rate, "tick": plan.schedule["tick"], "targets": targets,
                 "releases": plan.model_releases, "workbench": profile}
+
+    def live_files(name, run_id):
+        try:
+            rec = manager.get(name)
+            req, artifact = live_observation.paths(rec.directory, run_id)
+            return rec, (req, artifact, live_observation.read_config(req))
+        except ProjectError as exc:
+            raise HTTPException(exc.status_code, exc.message) from exc
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+    def live_status(name, session):
+        files = getattr(session, 'live_observation_files', None)
+        if files is None: return {}
+        try:
+            return {'observation': live_observation.status(manager.get(name).directory, files,
+                         running=session.running)}
+        except (ValueError, OSError, ProjectError) as exc:
+            return {'observation': {'run_id': files[2]['run_id'], 'status': 'incomplete', 'error': str(exc)}}
+
+    @app.get("/api/projects/{name:project_name}/observations/{run_id}/live")
+    def live_window(name: str, run_id: str, track: int = 0, channel: int = 0,
+                    start: int | None = None, end: int | None = None, seconds: float | None = None,
+                    pixels: int = 800, raw: bool = False, epoch: int | None = None):
+        rec, files = live_files(name, run_id)
+        session = rt_sessions.get(name)
+        active = bool(session and session.running and
+                      getattr(session, 'live_observation_files', (None,None,{}))[2].get('run_id') == run_id)
+        try:
+            return live_observation.window(rec.directory, files, track=track, channel=channel,
+                     start=start, end=end, seconds=seconds, pixels=pixels, raw=raw, running=active, epoch=epoch)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except (ValueError, OSError) as exc:
+            raise HTTPException(400, str(exc)) from exc
 
     def execute_run(name: str, rec, pace: bool, on_progress=None, run_id=None,
                     observation=None) -> dict[str, Any]:
@@ -1796,11 +1840,11 @@ def create_app(project_root: Path, *,
         note = {"execution_note": LOCAL_INLINE_WARNING} if LOCAL_INLINE_WARNING in plan.warnings else {}
         built = []
         has_device = any(cfg["component"] in DEVICE_COMPONENTS for cfg in plan.node_configs.values())
-        if observation is not None and (has_device or pace or len(plan.tasks) > 1 + len(plan.model_releases) or not run_id):
-            raise HTTPException(400, "Continuous observation requires a single-clock unpaced offline run job")
+        if observation is not None and (has_device or len(plan.tasks) > 1 + len(plan.model_releases) or not run_id):
+            raise HTTPException(400, "Continuous observation requires a single-clock dynamic offline run job")
         if observation is not None:
             try:
-                validate_observation(plan, observation, revision=rec.revision)
+                (live_observation.validate_live if pace else validate_observation)(plan, observation, revision=rec.revision)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from exc
 
@@ -1847,6 +1891,15 @@ def create_app(project_root: Path, *,
             (rec.directory / "outputs").mkdir(exist_ok=True)
             launch=editor_tuning_begin(rec,plan,run_id=run_id)
             host_plan,extras=editor_tuning_args(launch,plan_path)
+            live_capture = None
+            if observation is not None:
+                try:
+                    live_capture = live_observation.prepare_live(plan, observation, rec.directory,
+                                                               run_id, rec.revision, plan_path)
+                    extras = [*extras, '--live-observe-config', str(live_capture[0]),
+                              '--live-observe-output', str(live_capture[1])]
+                except (ValueError, OSError) as exc:
+                    raise HTTPException(400, str(exc)) from exc
             try:
                 session = start_process_bridge(
                     name, rec,
@@ -1863,7 +1916,21 @@ def create_app(project_root: Path, *,
             tuning_status=editor_tuning_finish(rec,launch)
             if launch and launch.selected and tuning_status["last_application"]["status"]!="loaded":
                 session.stop();raise HTTPException(409,tuning_status["last_application"]["error"])
+            if live_capture is not None:
+                try:
+                    deadline = time.monotonic() + 2.0
+                    while True:
+                        try:
+                            live_observation.header_for(live_capture[1], live_capture[2]); break
+                        except (FileNotFoundError, ValueError):
+                            if time.monotonic() >= deadline or not session.running: raise
+                            time.sleep(.025)
+                    session.live_observation_files = live_capture
+                except (OSError, ValueError) as exc:
+                    session.stop()
+                    raise HTTPException(409, f'Native host did not start requested live recording: {exc}') from exc
             return {"mode": "offline_live", "status": "started", "pid": session.proc.pid,"tuning":tuning_status,
+                    **live_status(name, session),
                     "log_path": "logs/dynamic-paced.log",
                     "built_components": built, "ignored_nodes": plan.ignored_nodes,
                     "warnings": plan.warnings, **note, **session_execution(session)}
@@ -2380,7 +2447,7 @@ def create_app(project_root: Path, *,
             mark_stop("user_stop")
         session.stop()
         proc = getattr(session, "proc", None)  # 子进程会话有 exit_code；串口会话没有
-        return {**session.snapshot(), "status": "stopped", "exit_code": proc.poll() if proc else None}
+        return {**session.snapshot(), **live_status(name, session), "status": "stopped", "exit_code": proc.poll() if proc else None}
 
     @app.get("/api/projects/{name:project_name}/rt/status")
     def rt_status(name: str) -> dict[str, Any]:
@@ -2392,7 +2459,7 @@ def create_app(project_root: Path, *,
         if session is None:
             return {"running": False, "starting": False, "logs": [], "probes": {}}
         note = getattr(session, "execution_note", None)
-        return {**session.snapshot(), "starting": False,
+        return {**session.snapshot(), **live_status(name, session), "starting": False,
                 **({"execution_note": note} if note else {})}
 
     @app.get("/api/projects/{name:project_name}/rt/faults")

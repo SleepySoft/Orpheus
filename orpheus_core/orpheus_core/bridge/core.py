@@ -88,6 +88,8 @@ class BridgeSession:
         self._logs: deque[str] = deque(maxlen=MAX_LOG_LINES)
         self._log_end_seq = 0
         self._probes: dict[str, dict[str, Any]] = {}
+        self._probe_meta: dict[str, dict[str, Any]] = {}
+        self._probe_generation = 0
         self._faults: list[dict[str, Any]] = []
         self._fault_error: str | None = None
         self._fault_names: list[str] | None = None
@@ -254,6 +256,21 @@ class BridgeSession:
                 f"忽略非预期帧 type={parsed['type']} route=0x{parsed['route']:08x}"
             )
 
+    def _probe_success(self, node, key, value):
+        with self._condition:
+            self._probe_generation += 1
+            self._probes.setdefault(node, {})[key] = value
+            self._probe_meta.setdefault(node, {})[key] = {
+                "generation": self._probe_generation, "received": time.monotonic(),
+                "stale": False, "error": None,
+            }
+
+    def _probe_failed(self, node, key, exc):
+        with self._condition:
+            meta = self._probe_meta.setdefault(node, {}).setdefault(
+                key, {"generation": None, "received": None})
+            meta.update(stale=True, error=str(exc)[:512])
+
     def _handle_notification(self, parsed: dict[str, Any]) -> None:
         entry = self._by_id.get(parsed["route"])
         if entry is None or entry["kind"] != "PROBE":
@@ -262,8 +279,11 @@ class BridgeSession:
         payload = parsed["payload"]
         try:
             if entry["form"] == "BULK" or entry.get("count", 1) > 1:
-                count = min(entry.get("count", 1), len(payload) // 4)
-                value = list(struct.unpack(f"<{count}f", payload[: count * 4]))
+                count = entry.get("count", 1)
+                if len(payload) != count * 4:
+                    raise ValueError("Probe payload length does not match declared shape")
+                dtype = "i" if entry["type"] == "int" else "f"
+                value = list(struct.unpack(f"<{count}{dtype}", payload))
             else:
                 value = message.decode_scalar(entry["type"], payload)
                 if entry["type"] == "string":
@@ -271,11 +291,11 @@ class BridgeSession:
                         value = json.loads(value)
                     except json.JSONDecodeError:
                         pass
-        except (struct.error, IndexError):
+        except (ValueError, struct.error, IndexError) as exc:
+            self._probe_failed(entry["node"], entry["key"], exc)
             self._log(f"探针帧 payload 长度异常: 0x{parsed['route']:08x}")
             return
-        with self._condition:
-            self._probes.setdefault(entry["node"], {})[entry["key"]] = value
+        self._probe_success(entry["node"], entry["key"], value)
 
     def poll_observations(self, *, include_bulk: bool = True, live_bulk: bool = True) -> int:
         """串行读取 Probe，离线录制结束后可跳过需要下一块边界的 BULK。"""
@@ -285,10 +305,10 @@ class BridgeSession:
                 response = self.call(message.ROUTE_HOST_AUDIO)
                 self._check_ok(response, "HOST AUDIO")
                 status = message.decode_host_audio(response["payload"])
-                with self._condition:
-                    self._probes["__host__"] = {"rb": status}
+                self._probe_success("__host__", "rb", status)
                 updated += 1
-            except (RuntimeError, ValueError, struct.error):
+            except (RuntimeError, ValueError, struct.error) as exc:
+                self._probe_failed("__host__", "rb", exc)
                 # A failed sample must never retain a stale water level as live.
                 with self._condition:
                     self._probes.pop("__host__", None)
@@ -328,8 +348,7 @@ class BridgeSession:
                     deadline = (time.monotonic() + min(self.bulk_timeout, LIVE_PROBE_BULK_TIMEOUT)
                                 if live_snapshot else None)
                     value = self.read_bulk(data_id=entry["id"], snapshot=live_snapshot, deadline=deadline)
-                    with self._condition:
-                        self._probes.setdefault(entry["node"], {})[entry["key"]] = value
+                    self._probe_success(entry["node"], entry["key"], value)
                     updated += 1
                     continue
                 response = self.call(entry["id"])
@@ -340,7 +359,8 @@ class BridgeSession:
                 }
                 self._handle_notification(parsed)
                 updated += 1
-            except (RuntimeError, struct.error, IndexError) as exc:
+            except (RuntimeError, ValueError, struct.error, IndexError) as exc:
+                self._probe_failed(entry["node"], entry["key"], exc)
                 self._log(f"Probe 轮询失败 0x{entry['id']:08x}: {exc}")
         return updated
 
@@ -888,6 +908,11 @@ class BridgeSession:
             log_end_seq = self._log_end_seq
             log_start_seq = log_end_seq - len(logs)
             probes = {node: dict(values) for node, values in self._probes.items()}
+            now = time.monotonic()
+            probe_meta = {node: {key: {"generation": meta["generation"],
+                "age_ms": (now - meta["received"]) * 1000 if meta["received"] is not None else None,
+                "stale": meta["stale"] or not self.running, "error": meta["error"]}
+                for key, meta in entries.items()} for node, entries in self._probe_meta.items()}
             faults = [dict(entry) for entry in self._faults]
             fault_error = self._fault_error
             fault_ready = self._faults_ready
@@ -902,6 +927,7 @@ class BridgeSession:
             "log_start_seq": log_start_seq,
             "log_end_seq": log_end_seq,
             "probes": probes,
+            "probe_meta": probe_meta,
             "faults": faults,
             "fault_query_error": fault_error,
             "fault_ready": fault_ready,
