@@ -182,7 +182,12 @@ export default function EditorHeader({ activity, project, projects, examples, ed
           </select>
         </label>
         {quick($t('调音数据'), 'tuning', $t('导入、选择和导出实际 Runtime 调音数据'), noProject)}
-        {pace && !isSerial && <span className="header-pace-mode" title={$t('仅普通运行按现实时间推进，独立 C 工程仍离线验证')}>{$t('实时推进')}</span>}
+        <label className={`header-pace-toggle${pace && !isSerial ? ' active' : ''}`}
+          title={isSerial ? $t('串口设备使用设备时钟，不适用本地实时推进')
+            : buildReason || $t('仅普通运行按现实时间推进，独立 C 工程仍离线验证；设备节拍由设备驱动')}>
+          <input type="checkbox" aria-label={$t('实时')} checked={pace && !isSerial}
+            disabled={!!buildReason || isSerial} onChange={(event) => actions.pace(event.target.checked)} />{$t('实时')}
+        </label>
         {quick($t('▶ 运行'), 'run', isSerial ? $t('连接已部署设备并开始调音会话，不下载或生成固件') : pace
           ? $t('普通运行：主动推进的图将按现实时间执行，可实时观察并停止')
           : $t('保存工程，检查并构建所用组件，再通过动态 Runtime 执行'), buildReason, 'primary')}
@@ -277,9 +282,6 @@ export default function EditorHeader({ activity, project, projects, examples, ed
             }}><span className="header-command-title">{$t("下载工程 ZIP")}</span><small>{$t("下载当前工程包；生成代码可在生成结果区另行下载。")}</small></a></div>
         </MenuGroup>
         <MenuGroup title={$t("运行选项")}>
-          <label className="header-menu-check"><input type="checkbox" aria-label={$t("按现实时间推进")} checked={pace}
-            disabled={!!buildReason || isSerial} onChange={(event) => actions.pace(event.target.checked)} />{$t("按现实时间推进")}
-            <small>{$t("仅对顶部 ▶ 运行生效，可实时观察并停止；设备节拍仍由设备驱动。独立 C 工程始终离线验证。")}</small></label>
           <label className="header-menu-check"><input type="checkbox" aria-label={$t("调试旁路")} checked={debugMode} disabled={!!buildReason}
             onChange={(event) => invoke('debugMode', () => actions.debugMode(event.target.checked))} />{$t("调试旁路")}
             <small>{$t("忽略孤立节点和无有效时钟的残留流；保留链路仍做完整校验。修改后立即保存工程。")}</small></label>

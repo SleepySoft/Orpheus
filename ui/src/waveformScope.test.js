@@ -63,8 +63,8 @@ test('Schmitt qualification rejects chatter and NaN-spanning crossings, supports
 test('automatic trigger aligns real periodic windows, no synthetic interpolation samples', () => {
   const first = sine(1023, 0);
   const second = sine(1023, 18);
-  const a = advanceScope(null, first, 48000);
-  const b = advanceScope(a, second, 48000);
+  const a = advanceScope(null, first, 48000, {mode:'trigger'});
+  const b = advanceScope(a, second, 48000, {mode:'trigger'});
   expect(a.status).toBe('triggered');
   expect(b.status).toBe('triggered');
   expect(a.frame.values).toHaveLength(481);
@@ -80,22 +80,31 @@ test('automatic trigger aligns real periodic windows, no synthetic interpolation
 });
 
 test('HOLD retains a full previous capture, pause retains Fs and axes, silence clears hold', () => {
-  const a = advanceScope(null, sine(1023), 48000);
+  const a = advanceScope(null, sine(1023), 48000, {mode:'trigger'});
   const noTrigger = Array.from({ length: 1023 }, (_, i) => 0.5 + i * 0.0001);
-  const b = advanceScope(a, noTrigger, 48000);
+  const b = advanceScope(a, noTrigger, 48000, {mode:'trigger'});
   expect(b.status).toBe('hold');
   expect(b.frame).toBe(a.frame);
   expect(b.vertical).toBe(a.vertical);
-  const frozen = advanceScope(b, sine(1023), 2000, { ...DEFAULT_SCOPE_SETTINGS, vertical: 'auto' }, true);
+  const frozen = advanceScope(b, sine(1023), 2000, { ...DEFAULT_SCOPE_SETTINGS, mode:'trigger', vertical: 'auto' }, true);
   expect(frozen).toBe(b);
   expect(frozen.frame.fs).toBe(48000);
-  const changedRate = advanceScope(b, noTrigger, 2000);
+  const changedRate = advanceScope(b, noTrigger, 2000, {mode:'trigger'});
   expect(changedRate.status).toBe('auto');
   expect(changedRate.frame.fs).toBe(2000);
-  const silent = advanceScope(b, new Array(1023).fill(0), 48000);
+  const silent = advanceScope(b, new Array(1023).fill(0), 48000, {mode:'trigger'});
   expect(silent.status).toBe('auto');
   expect(silent.frame.stats.peak).toBe(0);
   expect(silent.lastTrigger).toBeNull();
+});
+
+test('first scope capture defaults to latest; explicit trigger mode stays available', () => {
+  const samples=sine(1023);
+  expect(DEFAULT_SCOPE_SETTINGS.mode).toBe('latest');
+  const latest=advanceScope(null,samples,48000);
+  expect(latest.status).toBe('latest');
+  expect(latest.frame.values).toEqual(samples.slice(-latest.frame.values.length));
+  expect(advanceScope(latest,samples,48000,{mode:'trigger'}).status).toBe('triggered');
 });
 
 test('latest mode does not concatenate overlapping captures; gaps remain gaps', () => {

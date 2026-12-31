@@ -21,7 +21,7 @@ test('node controls freeze one window and resume latest real capture', () => {
   const values = () => JSON.parse(container.querySelector('[data-testid=plot]').dataset.values);
   try {
     render(data([1, 2, 3, 4, 5, 6], 2000));
-    act(() => button('最新').click());
+    expect(button('最新').getAttribute('aria-pressed')).toBe('true');
     expect(container.querySelector('.scope-widget').dataset.scopeState).toBe('latest');
     expect(values()).toEqual([4, 5, 6]);
     act(() => button('暂停').click());
@@ -59,4 +59,19 @@ test('enlarged controls provide physical time bases only for the actual rate/win
     act(() => root.unmount());
     delete global.IS_REACT_ACT_ENVIRONMENT;
   }
+});
+
+test('an existing explicit trigger preference is respected when opening a monitor', () => {
+  const container=document.createElement('div'),root=createRoot(container);
+  global.IS_REACT_ACT_ENVIRONMENT=true;
+  try{
+    const waveform=Array.from({length:1023},(_,i)=>Math.sin(i/8));
+    const data={probe:{waveform},rate:{sample_rate:48000}};
+    const settings={mode:'trigger',slope:'rising',level:0,hysteresis:0.005,timebase:'auto',vertical:'fixed'};
+    const Wrapper=()=>{const [state,setState]=React.useState({'scope.settings':settings});return <WaveformWidget large data={data} monitor={{state,setState}}/>;};
+    act(()=>root.render(<Wrapper/>));
+    const buttons=[...container.querySelectorAll('button')];
+    expect(buttons.find(b=>b.textContent==='触发').getAttribute('aria-pressed')).toBe('true');
+    expect(container.querySelector('.scope-widget').dataset.scopeState).toBe('triggered');
+  }finally{act(()=>root.unmount());delete global.IS_REACT_ACT_ENVIRONMENT;}
 });

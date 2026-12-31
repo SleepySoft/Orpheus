@@ -134,17 +134,36 @@ test('时钟树在常用操作紧跟参数总览，只读也可查看', async ()
 });
 
 
-test('实时推进明确作用于顶部普通运行，独立 C 入口明确只做离线验证', async () => {
+test('实时开关紧邻运行，只有一个，生成验证不受影响', async () => {
   render({ execution: { ...base.execution, pace: true } });
-  expect(container.querySelector('.header-pace-mode').textContent).toBe('实时推进');
+  const checkbox = () => container.querySelector('[aria-label="实时"]');
+  expect(container.querySelectorAll('[aria-label="实时"]')).toHaveLength(1);
+  expect(checkbox().checked).toBe(true);
+  expect(checkbox().closest('label').nextElementSibling).toBe(button('▶ 运行'));
+  expect(checkbox().closest('label').title).toContain('独立 C 工程仍离线验证');
   expect(button('▶ 运行').title).toContain('按现实时间执行');
+  act(() => checkbox().click());
+  expect(actions.pace).toHaveBeenCalledWith(false);
   click('构建与运行');
+  expect(container.querySelectorAll('[aria-label="实时"]')).toHaveLength(1);
   const generated = button('生成并编译运行（离线验证）');
   expect(generated.textContent).toContain('不受实时推进选项控制');
-  expect(document.querySelector('[aria-label="按现实时间推进"]').closest('label').textContent).toContain('仅对顶部 ▶ 运行生效');
-  await act(async () => button('生成并编译运行（离线验证）').click());
+  await act(async () => generated.click());
   expect(actions.runGenerated).toHaveBeenCalledTimes(1);
   expect(actions.run).not.toHaveBeenCalled();
   render({ execution: { ...base.execution, pace: false } });
-  expect(container.querySelector('.header-pace-mode')).toBeNull();
+  expect(checkbox().checked).toBe(false);
+  act(() => checkbox().click());
+  expect(actions.pace).toHaveBeenLastCalledWith(true);
+  render({ execution: { ...base.execution, pace: true, running: true } });
+  expect(checkbox().disabled).toBe(true);
+  render({ execution: { ...base.execution, pace: true, starting: true } });
+  expect(checkbox().disabled).toBe(true);
+  render({ execution: { ...base.execution, pace: true, target:'serial:COM3' } });
+  expect(checkbox().checked).toBe(false);
+  expect(checkbox().disabled).toBe(true);
+  expect(checkbox().closest('label').title).toContain('设备时钟');
+  render({ execution: { ...base.execution, pace: true, target:'local' } });
+  expect(checkbox().checked).toBe(true);
+  expect(checkbox().disabled).toBe(false);
 });

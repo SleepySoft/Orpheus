@@ -31,7 +31,7 @@ test('EHC 所见即所运行：环境和工程锁定、刷新恢复、结构锁�
     await model.click();await expect(active()).toHaveValue(LIVE);
     await active().selectOption(MATCH);await expect(tab(MATCH)).toHaveAttribute('aria-selected','true');await expect(node('clock')).toBeVisible();
     await active().selectOption(LIVE);await expect(tab(LIVE)).toHaveAttribute('aria-selected','true');
-    await b('构建与运行').click();await page.getByRole('checkbox',{name:'按现实时间推进'}).check();await page.keyboard.press('Escape');
+    await page.getByRole('checkbox',{name:'实时',exact:true}).check();
     const gate=new Promise(resolve=>{release=resolve});
     let jobReached=false;
     await page.route('**'+url+'/jobs',async r=>{
@@ -72,7 +72,7 @@ test('EHC 所见即所运行：环境和工程锁定、刷新恢复、结构锁�
     await expect(page.getByRole('log').locator('.runtime-console-end').last()).toContainText(LIVE);
     // navigate directly to the 6-second preset and run it: don't use dropdown.
     await openEnv(MATCH).click();await expect(active()).toHaveValue(MATCH);await expect(tab(MATCH)).toHaveAttribute('aria-selected','true');
-    await b('构建与运行').click();await page.getByRole('checkbox',{name:'按现实时间推进'}).check();await page.keyboard.press('Escape');
+    await page.getByRole('checkbox',{name:'实时',exact:true}).check();
     await b('▶ 运行').click();
     await expect.poll(async()=> {const s=await rt();return s.running?s.execution?.environment:'idle'},{timeout:180000}).toBe(MATCH);
     running=true;const match=await rt();expect(match.execution.planned_seconds).toBe(6);

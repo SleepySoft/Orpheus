@@ -1,7 +1,7 @@
 /** Scope helpers. Each input is one native publication, never a stream chunk. */
 export const WAVEFORM_CAPACITY = 1023;
 export const DEFAULT_SCOPE_SETTINGS = {
-  mode: 'trigger', slope: 'rising', level: 0, hysteresis: 0.005,
+  mode: 'latest', slope: 'rising', level: 0, hysteresis: 0.005,
   timebase: 'auto', vertical: 'fixed',
 };
 

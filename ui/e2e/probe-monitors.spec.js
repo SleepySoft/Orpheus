@@ -88,12 +88,13 @@ test('原生 440 Hz 连续波形窗口与触发示波器', async ({ page, reques
     const node = page.locator('.react-flow__node[data-id="scope"]');
     const scope = node.locator('.scope-widget');
     await expect(scope).toBeVisible({timeout:60000});
-    await page.getByRole('button',{name:'构建与运行',exact:true}).click();
-    await page.getByRole('checkbox',{name:'按现实时间推进',exact:true}).check();
+    await page.getByRole('checkbox',{name:'实时',exact:true}).check();
     await page.getByRole('button',{name:'▶ 运行',exact:true}).click();
     const status=page.locator('.editor-statusbar .status');
     await expect(status).toHaveText(/离线实时播放中|运行失败/,{timeout:500000});
     expect(await status.textContent()).toContain('离线实时播放中');
+    await expect(scope).toHaveAttribute('data-scope-state','latest');
+    await scope.getByRole('button',{name:'触发',exact:true}).click();
     await expect(scope).toHaveAttribute('data-scope-state','triggered');
     await expect(scope.locator('.scope-summary-row')).toContainText('/1023');
     const ink = await paintedSignal(scope.locator('canvas'));
